@@ -31,9 +31,13 @@ fn probe_succeeds_against_local_core_socket() {
         assert!(!client.is_connected());
     });
 
-    let stream = listener.recv().unwrap().unwrap();
+    let incoming = listener.recv().unwrap().unwrap();
     // Probe disconnects right after handshake; InitialState send may see a broken pipe.
-    let _ = server::run_claimed_remote_client_session(stream, &mut runtime, &listener.client_slots());
+    let _ = server::run_claimed_remote_client_session(
+        incoming.stream,
+        &mut runtime,
+        &listener.client_slots(),
+    );
     client_thread.join().unwrap();
 
     drop(listener);

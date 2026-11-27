@@ -14,6 +14,8 @@ use std::{collections::HashMap, fs, io};
 use serde::{Deserialize, Serialize};
 use serde_yaml;
 
+use crate::mcp_access::{McpAccessGlobal, McpAccessHostOverride};
+
 use crate::enums::{CoreTransportPreference, EditMode};
 use crate::error::LkError;
 use crate::file_handler;
@@ -49,6 +51,8 @@ pub struct Configuration {
     pub display_options: DisplayOptions,
     #[serde(default)]
     pub news: NewsConfig,
+    #[serde(default, skip_serializing_if = "Configuration::is_default")]
+    pub mcp_access: McpAccessGlobal,
     // Obsolete field:
     #[serde(default, skip_serializing_if = "Configuration::always")]
     pub cache_settings: Option<serde_yaml::Value>,
@@ -375,6 +379,8 @@ pub struct HostSettings {
     /// Effective configuration after merging everything. Will not be stored in config file, but is available in runtime.
     #[serde(default, skip_serializing_if = "Configuration::is_default")]
     pub effective: ConfigGroup,
+    #[serde(default, skip_serializing_if = "Configuration::is_default")]
+    pub mcp_access: McpAccessHostOverride,
 
     /// Deprecated.
     #[serde(default, skip_serializing_if = "Configuration::always")]
@@ -1052,6 +1058,7 @@ impl Configuration {
                 let config_without_display_options = Configuration {
                     preferences: config.preferences.clone(),
                     news: config.news.clone(),
+                    mcp_access: config.mcp_access.clone(),
                     cache_settings: config.cache_settings.clone(),
                     display_options: actual_display_options,
                     schema_version: config.schema_version.clone(),

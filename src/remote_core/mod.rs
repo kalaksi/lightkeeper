@@ -8,5 +8,6 @@ pub mod runtime;
 pub mod server;
 pub mod session;
 pub mod session_registry;
+pub mod session_role;
 pub mod socket;
 pub mod update_router;

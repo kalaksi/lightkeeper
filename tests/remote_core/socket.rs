@@ -82,17 +82,17 @@ fn second_client_is_accepted_while_first_is_connected() {
         drop(stream);
     });
 
-    let first_stream = listener.recv().unwrap().unwrap();
+    let first = listener.recv().unwrap().unwrap();
     assert_eq!(slots.active_count(), 1);
 
     let second_path = socket_path.clone();
     let second_client = thread::spawn(move || UnixStream::connect(second_path).unwrap());
-    let second_stream = listener.recv().unwrap().unwrap();
+    let second = listener.recv().unwrap().unwrap();
     let _second = second_client.join().unwrap();
     assert_eq!(slots.active_count(), 2);
 
-    drop(first_stream);
-    drop(second_stream);
+    drop(first);
+    drop(second);
     listener.release_session_claim();
     listener.release_session_claim();
     first_client.thread().unpark();
@@ -132,14 +132,15 @@ fn failed_handshake_releases_session_claim() {
         }
     });
 
-    let stream = listener.recv().unwrap().unwrap();
+    let incoming = listener.recv().unwrap().unwrap();
     assert_eq!(
         listener.client_slots().active_count(),
         1,
         "accept thread should claim a slot before handoff"
     );
 
-    server::run_claimed_remote_client_session(stream, &mut runtime, &listener.client_slots()).unwrap();
+    server::run_claimed_remote_client_session(incoming.stream, &mut runtime, &listener.client_slots())
+        .unwrap();
     bad_client.join().unwrap();
 
     assert_eq!(
@@ -202,7 +203,8 @@ fn older_same_major_client_is_accepted() {
     });
 
     let incoming = listener.recv().unwrap().unwrap();
-    server::run_claimed_remote_client_session(incoming, &mut runtime, &listener.client_slots()).unwrap();
+    server::run_claimed_remote_client_session(incoming.stream, &mut runtime, &listener.client_slots())
+        .unwrap();
     client.join().unwrap();
     drop(listener);
 }

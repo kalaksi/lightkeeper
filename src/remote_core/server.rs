@@ -26,15 +26,21 @@ use crate::remote_core::session::RemoteSession;
 use crate::remote_core::session_registry::{
     ClientSlots, RegisteredSession, SessionRegistry, SlotGuard, MAX_GUI_CLIENTS,
 };
+use crate::remote_core::session_role::{client_message_request_id, SessionRole};
 use crate::remote_core::socket;
 use crate::remote_core::update_router::{server_message_for_update, update_recipients, UpdateRecipients};
 use crate::secrets_manager::{self, SecretStoreStatus};
+
+pub struct IncomingClient {
+    pub stream: UnixStream,
+    pub role: SessionRole,
+}
 
 const HANDSHAKE_READ_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Events for the runtime-owned session loop.
 enum RuntimeEvent {
-    IncomingClient(UnixStream),
+    IncomingClient(IncomingClient),
     ClientMessage {
         client_id: u64,
         message: ClientMessage,
@@ -60,7 +66,7 @@ pub fn run_remote_client_session(
     runtime: &mut CoreRuntime,
     client_slots: &Arc<ClientSlots>,
 ) -> Result<(), LkError> {
-    run_remote_client_session_with_claim(stream, runtime, client_slots, SessionClaim::Claim)
+    run_remote_client_session_with_claim(stream, runtime, client_slots, SessionClaim::Claim, SessionRole::Full)
 }
 
 /// Runs several already-paired client streams on one runtime (integration tests).
@@ -86,7 +92,13 @@ pub fn run_clients_for_test(runtime: &mut CoreRuntime, streams: Vec<UnixStream>)
             let _ = update_bridge.join();
             return Err(LkError::other("Client limit reached"));
         }
-        if let Err(error) = handshake_and_admit(stream, runtime, &mut registry, event_tx.clone()) {
+        if let Err(error) = handshake_and_admit(
+            stream,
+            runtime,
+            &mut registry,
+            event_tx.clone(),
+            SessionRole::Full,
+        ) {
             client_slots.release();
             runtime.clear_session_update_sender();
             let _ = update_bridge.join();
@@ -108,7 +120,22 @@ pub fn run_claimed_remote_client_session(
     runtime: &mut CoreRuntime,
     client_slots: &Arc<ClientSlots>,
 ) -> Result<(), LkError> {
-    run_remote_client_session_with_claim(stream, runtime, client_slots, SessionClaim::AlreadyClaimed)
+    run_claimed_remote_client_session_as(stream, runtime, client_slots, SessionRole::Full)
+}
+
+pub fn run_claimed_remote_client_session_as(
+    stream: UnixStream,
+    runtime: &mut CoreRuntime,
+    client_slots: &Arc<ClientSlots>,
+    role: SessionRole,
+) -> Result<(), LkError> {
+    run_remote_client_session_with_claim(
+        stream,
+        runtime,
+        client_slots,
+        SessionClaim::AlreadyClaimed,
+        role,
+    )
 }
 
 fn run_remote_client_session_with_claim(
@@ -116,6 +143,7 @@ fn run_remote_client_session_with_claim(
     runtime: &mut CoreRuntime,
     client_slots: &Arc<ClientSlots>,
     claim: SessionClaim,
+    role: SessionRole,
 ) -> Result<(), LkError> {
     let mut slot_guard = match claim {
         SessionClaim::AlreadyClaimed => SlotGuard::armed(client_slots.clone()),
@@ -169,7 +197,7 @@ fn run_remote_client_session_with_claim(
     }
 
     stream.set_read_timeout(None)?;
-    handle_connected_client_loop(stream, runtime, protocol_version)
+    handle_connected_client_loop(stream, runtime, protocol_version, role)
 }
 
 /// Returns hosts whose state was reset, for the GUI to re-initialize like local reload.
@@ -206,6 +234,7 @@ fn handle_connected_client_loop(
     stream: UnixStream,
     runtime: &mut CoreRuntime,
     negotiated_version: u16,
+    role: SessionRole,
 ) -> Result<(), LkError> {
     let mut registry = SessionRegistry::new();
     let (event_tx, event_rx) = mpsc::channel();
@@ -220,8 +249,14 @@ fn handle_connected_client_loop(
         }
     });
 
-    let client_id = match admit_connected_client(stream, runtime, &mut registry, event_tx, negotiated_version)
-    {
+    let client_id = match admit_connected_client(
+        stream,
+        runtime,
+        &mut registry,
+        event_tx,
+        negotiated_version,
+        role,
+    ) {
         Ok(client_id) => client_id,
         Err(error) => {
             runtime.clear_session_update_sender();
@@ -245,15 +280,17 @@ fn admit_connected_client(
     registry: &mut SessionRegistry,
     event_tx: mpsc::Sender<RuntimeEvent>,
     negotiated_version: u16,
+    role: SessionRole,
 ) -> Result<u64, LkError> {
-    let writable = !registry.has_writable_session();
+    // MCP sessions never take the GUI writable flag.
+    let writable = role == SessionRole::Full && !registry.has_writable_session();
     let shutdown_stream = stream.try_clone()?;
     let session = RemoteSession::new(stream.try_clone()?);
     session.send_message(&ServerMessage::Connect {
         protocol_version: negotiated_version,
         secret_store_status: runtime.secret_store.status()?,
     })?;
-    if protocol_minor(negotiated_version) >= SESSION_ACCESS_MINOR {
+    if role == SessionRole::Full && protocol_minor(negotiated_version) >= SESSION_ACCESS_MINOR {
         session.send_message(&ServerMessage::SessionAccess { writable })?;
     }
 
@@ -267,6 +304,7 @@ fn admit_connected_client(
         shutdown_stream,
         writable,
         negotiated_version,
+        role,
     });
     thread::spawn(move || client_read_loop(stream, client_id, event_tx));
     Ok(client_id)
@@ -306,42 +344,6 @@ fn client_message_is_mutating(message: &ClientMessage) -> bool {
         | ClientMessage::StoreSecret { .. }
         | ClientMessage::RemoveSecret { .. }
         | ClientMessage::SecretStoreAction { .. } => true,
-    }
-}
-
-fn client_message_request_id(message: &ClientMessage) -> Option<u64> {
-    match message {
-        ClientMessage::Disconnect | ClientMessage::Connect { .. } => None,
-        ClientMessage::ExecuteCommand { request_id, .. }
-        | ClientMessage::CommandsForHost { request_id, .. }
-        | ClientMessage::CommandForHost { request_id, .. }
-        | ClientMessage::CustomCommandsForHost { request_id, .. }
-        | ClientMessage::AllHostCategories { request_id, .. }
-        | ClientMessage::VerifyHostKey { request_id, .. }
-        | ClientMessage::InterruptInvocation { request_id, .. }
-        | ClientMessage::RefreshHostMonitors { request_id, .. }
-        | ClientMessage::RefreshPlatformInfo { request_id, .. }
-        | ClientMessage::RefreshPlatformInfoAll { request_id, .. }
-        | ClientMessage::RefreshMonitorsForCommand { request_id, .. }
-        | ClientMessage::RefreshMonitorsOfCategory { request_id, .. }
-        | ClientMessage::RefreshCertificateMonitors { request_id, .. }
-        | ClientMessage::ResolveTextEditorPath { request_id, .. }
-        | ClientMessage::DownloadEditableFile { request_id, .. }
-        | ClientMessage::WriteCachedFile { request_id, .. }
-        | ClientMessage::RemoveCachedFile { request_id, .. }
-        | ClientMessage::HasCachedFileChanged { request_id, .. }
-        | ClientMessage::UploadFileFromCache { request_id, .. }
-        | ClientMessage::GetConfig { request_id, .. }
-        | ClientMessage::WriteConfig { request_id, .. }
-        | ClientMessage::ApplyConfig { request_id, .. }
-        | ClientMessage::StoreSecret { request_id, .. }
-        | ClientMessage::RemoveSecret { request_id, .. }
-        | ClientMessage::SecretStoreAction { request_id, .. }
-        | ClientMessage::TerminalShellPlan { request_id, .. }
-        | ClientMessage::RemoteEditorShellPlan { request_id, .. }
-        | ClientMessage::FileTransferPlan { request_id, .. }
-        | ClientMessage::GetMetrics { request_id, .. }
-        | ClientMessage::GetAlerts { request_id, .. } => Some(*request_id),
     }
 }
 
@@ -469,6 +471,7 @@ fn run_registry_event_loop(
                     client_id,
                     registered.writable,
                     registered.negotiated_version,
+                    registered.role,
                     message,
                 )?;
                 if keep {
@@ -493,8 +496,19 @@ fn handle_one_client_message(
     client_id: u64,
     writable: bool,
     negotiated_version: u16,
+    role: SessionRole,
     message: ClientMessage,
 ) -> Result<bool, LkError> {
+    if let Some(reason) = role.denial_reason(&message) {
+        if let Some(request_id) = client_message_request_id(&message) {
+            session.send_request_error(request_id, RemoteErrorCode::InvalidRequest, reason)?;
+        }
+        else {
+            session.send_error(RemoteErrorCode::InvalidRequest, reason)?;
+        }
+        return Ok(true);
+    }
+
     if !writable && client_message_is_mutating(&message) {
         let detail = "This desktop is read-only; another client holds write access";
         let code = if protocol_minor(negotiated_version) >= SESSION_ACCESS_MINOR {
@@ -958,70 +972,58 @@ fn handle_one_client_message(
 }
 
 pub struct CoreListener {
-    socket_path: PathBuf,
+    socket_paths: Vec<PathBuf>,
     client_slots: Arc<ClientSlots>,
     /// None is sent to wake up the receiver for shutdown.
-    incoming: Option<mpsc::Receiver<Option<UnixStream>>>,
-    incoming_sender: mpsc::Sender<Option<UnixStream>>,
-    _accept_thread: thread::JoinHandle<()>,
+    incoming: Option<mpsc::Receiver<Option<IncomingClient>>>,
+    incoming_sender: mpsc::Sender<Option<IncomingClient>>,
+    _accept_threads: Vec<thread::JoinHandle<()>>,
 }
 
 impl CoreListener {
     pub fn bind(socket_path: PathBuf) -> Result<Self, LkError> {
-        socket::prepare_socket_path(&socket_path)?;
-        let listener = socket::bind_listener(&socket_path)?;
+        Self::bind_sockets(vec![(socket_path, SessionRole::Full, None)])
+    }
+
+    /// Each entry is `(path, role, optional MCP socket_group)`. Group is required for `SessionRole::Mcp`.
+    pub fn bind_sockets(sockets: Vec<(PathBuf, SessionRole, Option<String>)>) -> Result<Self, LkError> {
+        if sockets.is_empty() {
+            return Err(LkError::other("At least one core socket is required"));
+        }
 
         let (incoming_tx, incoming_rx) = mpsc::channel();
         let incoming_sender = incoming_tx.clone();
         let client_slots = Arc::new(ClientSlots::new());
-        let accept_slots = client_slots.clone();
+        let mut socket_paths = Vec::new();
+        let mut accept_threads = Vec::new();
 
-        let accept_thread = thread::spawn(move || loop {
-            let stream = match listener.accept() {
-                Ok((stream, _)) => stream,
-                Err(error) => match error.kind() {
-                    io::ErrorKind::Interrupted
-                    | io::ErrorKind::ConnectionAborted
-                    | io::ErrorKind::ConnectionReset
-                    | io::ErrorKind::WouldBlock => {
-                        log::debug!("Ignoring transient accept error: {}", error);
-                        continue;
-                    }
-                    _ => {
-                        log::error!("Accept failed: {}", error);
-                        break;
-                    }
-                },
-            };
-
-            if let Err(error) = socket::verify_peer_uid(&stream) {
-                log::warn!("Rejecting core client: {}", error);
-                let _ = stream.shutdown(Shutdown::Both);
-                continue;
+        for (socket_path, role, socket_group) in sockets {
+            let listener = socket::prepare_and_bind(&socket_path, role)?;
+            if role == SessionRole::Mcp {
+                let group = socket_group.ok_or_else(|| LkError::other("MCP socket requires socket_group"))?;
+                socket::apply_socket_group(&socket_path, &group)?;
             }
 
-            if !accept_slots.try_acquire() {
-                reject_busy_client(stream);
-                continue;
-            }
-
-            if incoming_tx.send(Some(stream)).is_err() {
-                accept_slots.release();
-                break;
-            }
-        });
+            let accept_slots = client_slots.clone();
+            let incoming_tx = incoming_tx.clone();
+            let path_for_log = socket_path.clone();
+            accept_threads.push(thread::spawn(move || {
+                accept_loop(listener, role, path_for_log, accept_slots, incoming_tx)
+            }));
+            socket_paths.push(socket_path);
+        }
 
         Ok(CoreListener {
-            socket_path,
+            socket_paths,
             client_slots,
             incoming: Some(incoming_rx),
             incoming_sender,
-            _accept_thread: accept_thread,
+            _accept_threads: accept_threads,
         })
     }
 
     /// Returns None when shutdown was requested.
-    pub fn recv(&self) -> Result<Option<UnixStream>, LkError> {
+    pub fn recv(&self) -> Result<Option<IncomingClient>, LkError> {
         let incoming = self
             .incoming
             .as_ref()
@@ -1029,7 +1031,7 @@ impl CoreListener {
         incoming.recv().map_err(|_| LkError::other("Accept thread stopped"))
     }
 
-    pub fn take_incoming(&mut self) -> Result<mpsc::Receiver<Option<UnixStream>>, LkError> {
+    pub fn take_incoming(&mut self) -> Result<mpsc::Receiver<Option<IncomingClient>>, LkError> {
         self.incoming
             .take()
             .ok_or_else(|| LkError::other("Incoming receiver already taken"))
@@ -1040,19 +1042,73 @@ impl CoreListener {
     }
 
     pub fn release_session_claim(&self) {
-        self.client_slots.release();
+        self.client_slots.release()
     }
 
     pub fn socket_path(&self) -> &Path {
-        &self.socket_path
+        &self.socket_paths[0]
+    }
+
+    pub fn socket_paths(&self) -> &[PathBuf] {
+        &self.socket_paths
+    }
+}
+
+fn accept_loop(
+    listener: std::os::unix::net::UnixListener,
+    role: SessionRole,
+    socket_path: PathBuf,
+    accept_slots: Arc<ClientSlots>,
+    incoming_tx: mpsc::Sender<Option<IncomingClient>>,
+) {
+    loop {
+        let stream = match listener.accept() {
+            Ok((stream, _)) => stream,
+            Err(error) => match error.kind() {
+                io::ErrorKind::Interrupted
+                | io::ErrorKind::ConnectionAborted
+                | io::ErrorKind::ConnectionReset
+                | io::ErrorKind::WouldBlock => {
+                    log::debug!("Ignoring transient accept error on {}: {}", socket_path.display(), error);
+                    continue;
+                }
+                _ => {
+                    log::error!("Accept failed on {}: {}", socket_path.display(), error);
+                    break;
+                }
+            },
+        };
+
+        if role == SessionRole::Full {
+            if let Err(error) = socket::verify_peer_uid(&stream) {
+                log::warn!("Rejecting core client: {}", error);
+                let _ = stream.shutdown(Shutdown::Both);
+                continue;
+            }
+        }
+
+        if !accept_slots.try_acquire() {
+            reject_busy_client(stream);
+            continue;
+        }
+
+        if incoming_tx
+            .send(Some(IncomingClient { stream, role }))
+            .is_err()
+        {
+            accept_slots.release();
+            break;
+        }
     }
 }
 
 impl Drop for CoreListener {
     fn drop(&mut self) {
-        if let Err(error) = fs::remove_file(&self.socket_path) {
-            if error.kind() != io::ErrorKind::NotFound {
-                log::warn!("Failed to remove socket {}: {}", self.socket_path.display(), error);
+        for socket_path in &self.socket_paths {
+            if let Err(error) = fs::remove_file(socket_path) {
+                if error.kind() != io::ErrorKind::NotFound {
+                    log::warn!("Failed to remove socket {}: {}", socket_path.display(), error);
+                }
             }
         }
     }
@@ -1096,7 +1152,21 @@ pub struct CoreServer {
 
 impl CoreServer {
     pub fn start(socket_path: PathBuf, runtime: CoreRuntime, shutdown_signals: ShutdownSignals) -> Result<(), LkError> {
-        let listener = CoreListener::bind(socket_path)?;
+        Self::start_with_mcp(socket_path, None, runtime, shutdown_signals)
+    }
+
+    /// When `mcp` is set, also listens on that path with an MCP session role (group-owned socket).
+    pub fn start_with_mcp(
+        socket_path: PathBuf,
+        mcp: Option<(PathBuf, String)>,
+        runtime: CoreRuntime,
+        shutdown_signals: ShutdownSignals,
+    ) -> Result<(), LkError> {
+        let mut sockets = vec![(socket_path, SessionRole::Full, None)];
+        if let Some((mcp_path, socket_group)) = mcp {
+            sockets.push((mcp_path, SessionRole::Mcp, Some(socket_group)));
+        }
+        let listener = CoreListener::bind_sockets(sockets)?;
         let active_sessions = Arc::new(Mutex::new(ActiveSessions::default()));
 
         let wake_sender = listener.incoming_sender.clone();
@@ -1127,11 +1197,9 @@ impl CoreServer {
     }
 
     fn run(&mut self) -> Result<(), LkError> {
-        log::info!(
-            "Listening on {} (max {} GUI clients)",
-            self.listener.socket_path().display(),
-            MAX_GUI_CLIENTS
-        );
+        for path in self.listener.socket_paths() {
+            log::info!("Listening on {} (max {} GUI clients)", path.display(), MAX_GUI_CLIENTS);
+        }
 
         let (event_tx, event_rx) = mpsc::channel();
         let (update_tx, update_rx) = mpsc::channel();
@@ -1150,9 +1218,9 @@ impl CoreServer {
         thread::spawn(move || {
             while let Ok(message) = incoming.recv() {
                 match message {
-                    Some(stream) => {
+                    Some(client) => {
                         if incoming_event_tx
-                            .send(RuntimeEvent::IncomingClient(stream))
+                            .send(RuntimeEvent::IncomingClient(client))
                             .is_err()
                         {
                             break;
@@ -1191,7 +1259,7 @@ impl CoreServer {
 
             match event {
                 RuntimeEvent::Shutdown => break,
-                RuntimeEvent::IncomingClient(stream) => {
+                RuntimeEvent::IncomingClient(incoming) => {
                     {
                         let sessions = self.active_sessions.lock().unwrap();
                         if sessions.shutdown_requested {
@@ -1200,7 +1268,13 @@ impl CoreServer {
                         }
                     }
 
-                    match handshake_and_admit(stream, &mut self.runtime, registry, event_tx.clone()) {
+                    match handshake_and_admit(
+                        incoming.stream,
+                        &mut self.runtime,
+                        registry,
+                        event_tx.clone(),
+                        incoming.role,
+                    ) {
                         Ok(client_id) => {
                             if let Some(registered) = registry.get(client_id) {
                                 if let Ok(clone) = registered.shutdown_stream.try_clone() {
@@ -1246,6 +1320,7 @@ impl CoreServer {
                         client_id,
                         registered.writable,
                         registered.negotiated_version,
+                        registered.role,
                         message,
                     ) {
                         Ok(true) => {
@@ -1280,6 +1355,7 @@ fn handshake_and_admit(
     runtime: &mut CoreRuntime,
     registry: &mut SessionRegistry,
     event_tx: mpsc::Sender<RuntimeEvent>,
+    role: SessionRole,
 ) -> Result<u64, LkError> {
     stream.set_read_timeout(Some(HANDSHAKE_READ_TIMEOUT))?;
 
@@ -1328,5 +1404,5 @@ fn handshake_and_admit(
             let _ = event_tx.send(RuntimeEvent::Update(update));
         }
     }
-    admit_connected_client(stream, runtime, registry, event_tx, protocol_version)
+    admit_connected_client(stream, runtime, registry, event_tx, protocol_version, role)
 }

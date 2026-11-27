@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use crate::remote_core::session::RemoteSession;
+use crate::remote_core::session_role::SessionRole;
 
 pub const MAX_GUI_CLIENTS: usize = 8;
 
@@ -57,6 +58,7 @@ pub struct RegisteredSession {
     pub writable: bool,
     /// Client dialect echoed at Connect (major.minor compatibility).
     pub negotiated_version: u16,
+    pub role: SessionRole,
 }
 
 pub struct SessionRegistry {

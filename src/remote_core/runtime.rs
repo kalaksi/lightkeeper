@@ -109,6 +109,10 @@ impl CoreRuntime {
         Ok(file_handler::get_data_dir()?.join("core.sock"))
     }
 
+    pub fn default_mcp_socket_path() -> Result<PathBuf, LkError> {
+        Ok(file_handler::get_data_dir()?.join("mcp").join("mcp.sock"))
+    }
+
     /// `send_config_errors` should be false when reconfigure follows, since it sends the new errors itself.
     pub fn attach_session_updates(&self, sender: mpsc::Sender<frontend::UIUpdate>, send_config_errors: bool) {
         if send_config_errors {

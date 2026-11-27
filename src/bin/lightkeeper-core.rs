@@ -90,7 +90,20 @@ fn main() {
         }
     };
 
-    if let Err(error) = CoreServer::start(socket_path, runtime, shutdown_signals) {
+    let mcp_listener = if main_config.mcp_access.enabled {
+        match CoreRuntime::default_mcp_socket_path() {
+            Ok(path) => Some((path, main_config.mcp_access.socket_group.clone())),
+            Err(error) => {
+                log::error!("Failed to determine MCP socket path: {}", error);
+                std::process::exit(1);
+            }
+        }
+    }
+    else {
+        None
+    };
+
+    if let Err(error) = CoreServer::start_with_mcp(socket_path, mcp_listener, runtime, shutdown_signals) {
         log::error!("Core server stopped: {}", error);
         std::process::exit(1);
     }

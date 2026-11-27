@@ -10,6 +10,7 @@ mod file_transfer;
 mod multi_client;
 mod protocol;
 mod session;
+mod session_role;
 mod socket;
 mod ssh_transport;
 mod update_router;
