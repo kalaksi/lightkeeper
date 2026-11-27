@@ -8,6 +8,7 @@ extern crate openssl;
 pub mod error;
 pub mod module;
 pub mod configuration;
+pub mod mcp_access;
 // Made public for integration tests
 pub mod host_manager;
 pub mod connection_manager;
