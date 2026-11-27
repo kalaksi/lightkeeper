@@ -31,6 +31,9 @@ use crate::remote_core::socket;
 use crate::remote_core::update_router::{server_message_for_update, update_recipients, UpdateRecipients};
 use crate::secrets_manager::{self, SecretStoreStatus};
 
+/// Minor that introduced `GetMcpCapabilities` (kept if `PROTOCOL_MINOR` moves on).
+const GET_MCP_CAPABILITIES_MINOR: u8 = 20;
+
 pub struct IncomingClient {
     pub stream: UnixStream,
     pub role: SessionRole,
@@ -321,6 +324,7 @@ fn client_message_is_mutating(message: &ClientMessage) -> bool {
         | ClientMessage::GetConfig { .. }
         | ClientMessage::GetMetrics { .. }
         | ClientMessage::GetAlerts { .. }
+        | ClientMessage::GetMcpCapabilities { .. }
         | ClientMessage::TerminalShellPlan { .. }
         | ClientMessage::RemoteEditorShellPlan { .. }
         | ClientMessage::FileTransferPlan { .. }
@@ -967,6 +971,26 @@ fn handle_one_client_message(
                     session.send_request_error(request_id, RemoteErrorCode::Internal, error.to_string())?;
                 }
             },
+            ClientMessage::GetMcpCapabilities { request_id } => {
+                if protocol_minor(negotiated_version) < GET_MCP_CAPABILITIES_MINOR {
+                    session.send_request_error(
+                        request_id,
+                        RemoteErrorCode::InvalidRequest,
+                        format!(
+                            "GetMcpCapabilities requires protocol 0.{}; negotiated {}.{}",
+                            GET_MCP_CAPABILITIES_MINOR,
+                            protocol_major(negotiated_version),
+                            protocol_minor(negotiated_version),
+                        ),
+                    )?;
+                }
+                else {
+                    session.send_message(&ServerMessage::McpCapabilities {
+                        request_id,
+                        capabilities: runtime.mcp_capabilities(),
+                    })?;
+                }
+            }
     }
     Ok(true)
 }

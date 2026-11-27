@@ -122,6 +122,28 @@ pub struct EffectiveMcpHost {
     pub commands: BTreeSet<String>,
 }
 
+/// Compact module entry for `GetMcpCapabilities`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McpModuleCapability {
+    pub id: String,
+    pub access: String,
+    pub description: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McpHostCapability {
+    pub host_id: String,
+    pub mode: McpAccessMode,
+    pub monitors: Vec<McpModuleCapability>,
+    pub commands: Vec<McpModuleCapability>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McpCapabilities {
+    pub enabled: bool,
+    pub hosts: Vec<McpHostCapability>,
+}
+
 pub fn resolve_host_mode(global: &McpAccessGlobal, host: &McpAccessHostOverride) -> McpAccessMode {
     host.mode.unwrap_or(global.default_mode)
 }

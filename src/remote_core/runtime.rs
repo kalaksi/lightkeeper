@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
@@ -12,7 +13,11 @@ use crate::configuration;
 use crate::error::LkError;
 use crate::file_handler;
 use crate::frontend;
+use crate::mcp_access::{
+    resolve_effective_host, HostModuleCatalog, McpCapabilities, McpHostCapability, McpModuleCapability,
+};
 use crate::metrics::MetricsManager;
+use crate::module::{ModuleAccess, ModuleType};
 use crate::secrets_manager::SecretStore;
 use crate::Configuration;
 use crate::CoreComponents;
@@ -111,6 +116,30 @@ impl CoreRuntime {
 
     pub fn default_mcp_socket_path() -> Result<PathBuf, LkError> {
         Ok(file_handler::get_data_dir()?.join("mcp").join("mcp.sock"))
+    }
+
+    /// Per-host MCP capability view from applied config + module metadata (not full GetConfig).
+    pub fn mcp_capabilities(&self) -> McpCapabilities {
+        let (main_config, hosts_config) = &self.applied_config;
+        let (monitor_meta, command_meta) = module_capability_maps(&self.core.module_factory);
+        let mut hosts = Vec::new();
+
+        for (host_id, settings) in &hosts_config.hosts {
+            let catalog = host_module_catalog(settings, &monitor_meta, &command_meta);
+            let effective = resolve_effective_host(&main_config.mcp_access, &settings.mcp_access, &catalog);
+            hosts.push(McpHostCapability {
+                host_id: host_id.clone(),
+                mode: effective.mode,
+                monitors: module_capabilities(&effective.monitors, &monitor_meta),
+                commands: module_capabilities(&effective.commands, &command_meta),
+            });
+        }
+
+        hosts.sort_by(|left, right| left.host_id.cmp(&right.host_id));
+        McpCapabilities {
+            enabled: main_config.mcp_access.enabled,
+            hosts,
+        }
     }
 
     /// `send_config_errors` should be false when reconfigure follows, since it sends the new errors itself.
@@ -306,4 +335,74 @@ impl Drop for CoreRuntime {
         }
         self.stop();
     }
+}
+
+struct ModuleMeta {
+    access: ModuleAccess,
+    description: String,
+}
+
+fn module_capability_maps(factory: &ModuleFactory) -> (HashMap<String, ModuleMeta>, HashMap<String, ModuleMeta>) {
+    let mut monitors = HashMap::new();
+    let mut commands = HashMap::new();
+    for metadata in factory.get_module_metadatas() {
+        let access = metadata.access.unwrap_or(ModuleAccess::Write);
+        let entry = ModuleMeta {
+            access,
+            description: metadata.description.clone(),
+        };
+        match metadata.module_spec.module_type {
+            ModuleType::Monitor => {
+                monitors.insert(metadata.module_spec.id.clone(), entry);
+            }
+            ModuleType::Command => {
+                commands.insert(metadata.module_spec.id.clone(), entry);
+            }
+            ModuleType::Connector | ModuleType::Unknown => {}
+        }
+    }
+    (monitors, commands)
+}
+
+fn host_module_catalog(
+    settings: &configuration::HostSettings,
+    monitor_meta: &HashMap<String, ModuleMeta>,
+    command_meta: &HashMap<String, ModuleMeta>,
+) -> HostModuleCatalog {
+    let mut monitors = HashMap::new();
+    for id in settings.effective.monitors.keys() {
+        let access = monitor_meta
+            .get(id)
+            .map(|meta| meta.access)
+            .unwrap_or(ModuleAccess::Write);
+        monitors.insert(id.clone(), access);
+    }
+    let mut commands = HashMap::new();
+    for id in settings.effective.commands.keys() {
+        let access = command_meta
+            .get(id)
+            .map(|meta| meta.access)
+            .unwrap_or(ModuleAccess::Write);
+        commands.insert(id.clone(), access);
+    }
+    HostModuleCatalog { monitors, commands }
+}
+
+fn module_capabilities(
+    ids: &std::collections::BTreeSet<String>,
+    meta: &HashMap<String, ModuleMeta>,
+) -> Vec<McpModuleCapability> {
+    ids.iter()
+        .map(|id| {
+            let (access, description) = match meta.get(id) {
+                Some(entry) => (entry.access.as_str().to_string(), entry.description.clone()),
+                None => (ModuleAccess::Write.as_str().to_string(), String::new()),
+            };
+            McpModuleCapability {
+                id: id.clone(),
+                access,
+                description,
+            }
+        })
+        .collect()
 }

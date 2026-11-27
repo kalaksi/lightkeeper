@@ -1144,6 +1144,9 @@ impl RemoteCoreClient {
                         disconnect(&format!("Core server error [{}]: {}", code, message), true);
                         return;
                     }
+                    ServerMessage::McpCapabilities { .. } => {
+                        ::log::warn!("Ignoring unexpected McpCapabilities on desktop session");
+                    }
                 }
             }
         });

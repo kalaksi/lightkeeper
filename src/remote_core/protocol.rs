@@ -13,6 +13,7 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use crate::command_handler::CommandButtonData;
 use crate::configuration::CustomCommandConfig;
 use crate::frontend::{DisplayData, HostDisplayData};
+use crate::mcp_access::McpCapabilities;
 use crate::metrics::lmserver::LMSResponse;
 use crate::module::command::internal::filebrowser::download::RsyncSsh;
 use crate::secrets_manager::SecretStoreStatus;
@@ -265,6 +266,10 @@ pub enum ClientMessage {
         start_time: i64,
         end_time: i64,
     },
+    /// Filtered MCP capability view (hosts / monitors / commands). Prefer over GetConfig on MCP sessions.
+    GetMcpCapabilities {
+        request_id: u64,
+    },
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -387,6 +392,10 @@ pub enum ServerMessage {
     /// Separate from Connect so minor 19 stays wire-compatible; drop after next major folds it in.
     SessionAccess {
         writable: bool,
+    },
+    McpCapabilities {
+        request_id: u64,
+        capabilities: McpCapabilities,
     },
 }
 
