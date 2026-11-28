@@ -20,22 +20,31 @@ use crate::frontend::UIUpdate;
 use crate::remote_core::protocol::{read_message, ClientMessage, RemoteErrorCode, SecretStoreAction, ServerMessage, PROTOCOL_VERSION};
 use crate::remote_core::runtime::CoreRuntime;
 use crate::remote_core::session::RemoteSession;
-use crate::remote_core::socket;
-use crate::remote_core::update_router::{
-    client_should_receive, server_message_for_update, update_recipients, UpdateRecipients,
+use crate::remote_core::session_registry::{
+    ClientSlots, RegisteredSession, SessionRegistry, SlotGuard, MAX_GUI_CLIENTS,
 };
+use crate::remote_core::socket;
+use crate::remote_core::update_router::{server_message_for_update, update_recipients, UpdateRecipients};
 use crate::secrets_manager::{self, SecretStoreStatus};
 
 const HANDSHAKE_READ_TIMEOUT: Duration = Duration::from_secs(5);
-/// TODO: assign real ids in session registry.
-const SESSION_CLIENT_ID: u64 = 1;
 
 /// Events for the runtime-owned session loop.
 enum RuntimeEvent {
-    ClientMessage(ClientMessage),
+    IncomingClient(UnixStream),
+    ClientMessage {
+        client_id: u64,
+        message: ClientMessage,
+    },
     Update(UIUpdate),
-    ClientDisconnected,
-    ClientReadError(String),
+    ClientDisconnected {
+        client_id: u64,
+    },
+    ClientReadError {
+        client_id: u64,
+        message: String,
+    },
+    Shutdown,
 }
 
 enum SessionClaim {
@@ -43,50 +52,71 @@ enum SessionClaim {
     AlreadyClaimed,
 }
 
-/// Clears the accept-thread session claim when dropped, if armed.
-/// Armed immediately for streams already claimed by the accept thread so failed
-/// handshakes still release Busy; armed after a successful in-band claim otherwise.
-struct SessionClaimGuard {
-    flag: Arc<Mutex<bool>>,
-    armed: bool,
-}
-
-impl Drop for SessionClaimGuard {
-    fn drop(&mut self) {
-        if self.armed {
-            if let Ok(mut active) = self.flag.lock() {
-                *active = false;
-            }
-        }
-    }
-}
-
 pub fn run_remote_client_session(
     stream: UnixStream,
     runtime: &mut CoreRuntime,
-    client_session_active: &Arc<Mutex<bool>>,
+    client_slots: &Arc<ClientSlots>,
 ) -> Result<(), LkError> {
-    run_remote_client_session_with_claim(stream, runtime, client_session_active, SessionClaim::Claim)
+    run_remote_client_session_with_claim(stream, runtime, client_slots, SessionClaim::Claim)
 }
 
-/// Runs a session for a stream whose session claim was already taken by the accept thread.
+/// Runs several already-paired client streams on one runtime (integration tests).
+/// Each stream must send `Connect` before its turn in the handshake sequence.
+pub fn run_clients_for_test(runtime: &mut CoreRuntime, streams: Vec<UnixStream>) -> Result<(), LkError> {
+    let client_slots = ClientSlots::new();
+    let mut registry = SessionRegistry::new();
+    let (event_tx, event_rx) = mpsc::channel();
+    let (update_tx, update_rx) = mpsc::channel();
+    runtime.attach_session_updates(update_tx, true);
+    let update_event_tx = event_tx.clone();
+    let update_bridge = thread::spawn(move || {
+        while let Ok(update) = update_rx.recv() {
+            if update_event_tx.send(RuntimeEvent::Update(update)).is_err() {
+                break;
+            }
+        }
+    });
+
+    for stream in streams {
+        if !client_slots.try_acquire() {
+            runtime.clear_session_update_sender();
+            let _ = update_bridge.join();
+            return Err(LkError::other("Client limit reached"));
+        }
+        if let Err(error) = handshake_and_admit(stream, runtime, &mut registry, event_tx.clone()) {
+            client_slots.release();
+            runtime.clear_session_update_sender();
+            let _ = update_bridge.join();
+            return Err(error);
+        }
+    }
+
+    let result = run_registry_event_loop(&event_rx, runtime, &mut registry);
+    runtime.clear_session_update_sender();
+    drop(registry);
+    drop(event_rx);
+    let _ = update_bridge.join();
+    result
+}
+
+/// Runs a session for a stream whose session slot was already taken by the accept thread.
 pub fn run_claimed_remote_client_session(
     stream: UnixStream,
     runtime: &mut CoreRuntime,
-    client_session_active: &Arc<Mutex<bool>>,
+    client_slots: &Arc<ClientSlots>,
 ) -> Result<(), LkError> {
-    run_remote_client_session_with_claim(stream, runtime, client_session_active, SessionClaim::AlreadyClaimed)
+    run_remote_client_session_with_claim(stream, runtime, client_slots, SessionClaim::AlreadyClaimed)
 }
 
 fn run_remote_client_session_with_claim(
     mut stream: UnixStream,
     runtime: &mut CoreRuntime,
-    client_session_active: &Arc<Mutex<bool>>,
+    client_slots: &Arc<ClientSlots>,
     claim: SessionClaim,
 ) -> Result<(), LkError> {
-    let mut claim_guard = SessionClaimGuard {
-        flag: client_session_active.clone(),
-        armed: matches!(claim, SessionClaim::AlreadyClaimed),
+    let mut slot_guard = match claim {
+        SessionClaim::AlreadyClaimed => SlotGuard::armed(client_slots.clone()),
+        SessionClaim::Claim => SlotGuard::unarmed(client_slots.clone()),
     };
 
     stream.set_read_timeout(Some(HANDSHAKE_READ_TIMEOUT))?;
@@ -121,14 +151,12 @@ fn run_remote_client_session_with_claim(
 
     match claim {
         SessionClaim::Claim => {
-            let mut active = client_session_active.lock().unwrap();
-            if *active {
+            if !client_slots.try_acquire() {
                 let session = RemoteSession::new(stream.try_clone()?);
                 session.send_error(RemoteErrorCode::Busy, "Another desktop client is already connected")?;
                 return Ok(());
             }
-            *active = true;
-            claim_guard.armed = true;
+            slot_guard.arm();
         }
         SessionClaim::AlreadyClaimed => {}
     }
@@ -158,18 +186,7 @@ fn reject_busy_client(stream: UnixStream) {
 }
 
 fn handle_connected_client_loop(stream: UnixStream, runtime: &mut CoreRuntime) -> Result<(), LkError> {
-    // Writer owns a clone; the reader thread owns `stream` for subsequent ClientMessages.
-    let mut session = RemoteSession::new(stream.try_clone()?);
-    session.send_message(&ServerMessage::Connect {
-        protocol_version: PROTOCOL_VERSION,
-        secret_store_status: runtime.secret_store.status()?,
-    })?;
-
-    let display_data = runtime.core.host_manager.borrow().get_display_data();
-    session.send_message(&ServerMessage::InitialState(display_data))?;
-    let (hosts_secs_left, certs_secs_left) = runtime.core.monitor_manager.timers_secs_left();
-    session.send_message(&ServerMessage::Timers { hosts_secs_left, certs_secs_left })?;
-
+    let mut registry = SessionRegistry::new();
     let (event_tx, event_rx) = mpsc::channel();
     let (update_tx, update_rx) = mpsc::channel();
     runtime.attach_session_updates(update_tx, true);
@@ -181,86 +198,133 @@ fn handle_connected_client_loop(stream: UnixStream, runtime: &mut CoreRuntime) -
             }
         }
     });
-    let reader = thread::spawn(move || client_read_loop(stream, event_tx));
 
-    let mut ownership = HashMap::new();
-    let result = handle_client_messages(&event_rx, runtime, &mut session, &mut ownership);
+    let client_id = match admit_connected_client(stream, runtime, &mut registry, event_tx) {
+        Ok(client_id) => client_id,
+        Err(error) => {
+            runtime.clear_session_update_sender();
+            let _ = update_bridge.join();
+            return Err(error);
+        }
+    };
+
+    let result = run_registry_event_loop(&event_rx, runtime, &mut registry);
+    let _ = client_id;
     runtime.clear_session_update_sender();
-    // Unblocks a reader still waiting on the socket, then join so the claim guard can drop cleanly.
-    drop(session);
+    drop(registry);
     drop(event_rx);
     let _ = update_bridge.join();
-    if let Err(error) = reader.join() {
-        log::error!("Client reader thread failed: {:?}", error);
-    }
     result
 }
 
-fn client_read_loop(mut stream: UnixStream, event_tx: mpsc::Sender<RuntimeEvent>) {
+fn admit_connected_client(
+    stream: UnixStream,
+    runtime: &mut CoreRuntime,
+    registry: &mut SessionRegistry,
+    event_tx: mpsc::Sender<RuntimeEvent>,
+) -> Result<u64, LkError> {
+    let shutdown_stream = stream.try_clone()?;
+    let session = RemoteSession::new(stream.try_clone()?);
+    session.send_message(&ServerMessage::Connect {
+        protocol_version: PROTOCOL_VERSION,
+        secret_store_status: runtime.secret_store.status()?,
+    })?;
+
+    let display_data = runtime.core.host_manager.borrow().get_display_data();
+    session.send_message(&ServerMessage::InitialState(display_data))?;
+    let (hosts_secs_left, certs_secs_left) = runtime.core.monitor_manager.timers_secs_left();
+    session.send_message(&ServerMessage::Timers { hosts_secs_left, certs_secs_left })?;
+
+    let client_id = registry.insert(RegisteredSession {
+        session,
+        shutdown_stream,
+    });
+    thread::spawn(move || client_read_loop(stream, client_id, event_tx));
+    Ok(client_id)
+}
+
+fn client_read_loop(mut stream: UnixStream, client_id: u64, event_tx: mpsc::Sender<RuntimeEvent>) {
     loop {
         match read_message::<ClientMessage, _>(&mut stream) {
             Ok(message) => {
-                if event_tx.send(RuntimeEvent::ClientMessage(message)).is_err() {
+                if event_tx
+                    .send(RuntimeEvent::ClientMessage { client_id, message })
+                    .is_err()
+                {
                     break;
                 }
             }
             Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => {
-                let _ = event_tx.send(RuntimeEvent::ClientDisconnected);
+                let _ = event_tx.send(RuntimeEvent::ClientDisconnected { client_id });
                 break;
             }
             Err(error) => {
-                let _ = event_tx.send(RuntimeEvent::ClientReadError(error.to_string()));
+                let _ = event_tx.send(RuntimeEvent::ClientReadError {
+                    client_id,
+                    message: error.to_string(),
+                });
                 break;
             }
         }
     }
 }
 
-fn note_owned(ownership: &mut HashMap<u64, u64>, invocation_ids: impl IntoIterator<Item = u64>) {
+fn note_owned(ownership: &mut HashMap<u64, u64>, client_id: u64, invocation_ids: impl IntoIterator<Item = u64>) {
     for invocation_id in invocation_ids {
-        ownership.insert(invocation_id, SESSION_CLIENT_ID);
+        ownership.insert(invocation_id, client_id);
     }
 }
 
-fn dispatch_update(
-    session: &RemoteSession,
-    ownership: &mut HashMap<u64, u64>,
-    update: UIUpdate,
-) -> Result<(), LkError> {
-    let recipients = update_recipients(&update, ownership);
-    if !client_should_receive(&recipients, SESSION_CLIENT_ID) {
-        return Ok(());
+fn forget_delivered_ownership(ownership: &mut HashMap<u64, u64>, update: &UIUpdate) {
+    match update {
+        UIUpdate::Host(data) => {
+            if let Some((id, _)) = &data.new_command_result {
+                ownership.remove(id);
+            }
+            else if let Some((id, _)) = &data.new_monitoring_data {
+                ownership.remove(id);
+            }
+        }
+        UIUpdate::Chart(response) => {
+            ownership.remove(&response.request_id);
+        }
+        _ => {}
     }
+}
+
+fn dispatch_update(registry: &mut SessionRegistry, update: UIUpdate) -> Result<(), LkError> {
+    let recipients = update_recipients(&update, &registry.ownership);
     if let UpdateRecipients::Owner(_) = &recipients {
-        match &update {
-            UIUpdate::Host(data) => {
-                if let Some((id, _)) = &data.new_command_result {
-                    ownership.remove(id);
-                }
-                else if let Some((id, _)) = &data.new_monitoring_data {
-                    ownership.remove(id);
-                }
-            }
-            UIUpdate::Chart(response) => {
-                ownership.remove(&response.request_id);
-            }
-            _ => {}
-        }
+        forget_delivered_ownership(&mut registry.ownership, &update);
     }
-    if let Some(message) = server_message_for_update(update) {
-        if matches!(&message, ServerMessage::Error { .. }) {
-            log::error!("Stopping client session after a fatal core error");
+    let Some(message) = server_message_for_update(update)
+    else {
+        return Ok(());
+    };
+    if matches!(&message, ServerMessage::Error { .. }) {
+        log::error!("Stopping client sessions after a fatal core error");
+    }
+
+    match recipients {
+        UpdateRecipients::All => {
+            for (_id, registered) in registry.sessions() {
+                registered.session.send_update(message.clone())?;
+            }
         }
-        session.send_update(message)?;
+        UpdateRecipients::Owner(client_id) => {
+            if let Some(registered) = registry.get(client_id) {
+                registered.session.send_update(message)?;
+            }
+        }
+        UpdateRecipients::None => {}
     }
     Ok(())
 }
 
-fn handle_client_messages(
+fn run_registry_event_loop(
     events: &mpsc::Receiver<RuntimeEvent>,
     runtime: &mut CoreRuntime,
-    session: &mut RemoteSession,
-    ownership: &mut HashMap<u64, u64>,
+    registry: &mut SessionRegistry,
 ) -> Result<(), LkError> {
     loop {
         let event = match events.recv() {
@@ -268,20 +332,60 @@ fn handle_client_messages(
             Err(_) => return Ok(()),
         };
 
-        let message = match event {
-            RuntimeEvent::ClientMessage(message) => message,
-            RuntimeEvent::Update(update) => {
-                dispatch_update(session, ownership, update)?;
+        match event {
+            RuntimeEvent::IncomingClient(_) | RuntimeEvent::Shutdown => {
+                // Single-session helper ignores server-level events.
                 continue;
             }
-            RuntimeEvent::ClientDisconnected => return Ok(()),
-            RuntimeEvent::ClientReadError(message) => {
-                return Err(LkError::other(format!("Client read failed: {}", message)));
+            RuntimeEvent::Update(update) => {
+                dispatch_update(registry, update)?;
             }
-        };
+            RuntimeEvent::ClientDisconnected { client_id } => {
+                registry.remove(client_id);
+                if registry.is_empty() {
+                    return Ok(());
+                }
+            }
+            RuntimeEvent::ClientReadError { client_id, message } => {
+                registry.remove(client_id);
+                return Err(LkError::other(format!("Client {client_id} read failed: {message}")));
+            }
+            RuntimeEvent::ClientMessage { client_id, message } => {
+                let Some(mut registered) = registry.remove_session_keeping_ownership(client_id)
+                else {
+                    continue;
+                };
+                let keep = handle_one_client_message(
+                    runtime,
+                    &mut registered.session,
+                    &mut registry.ownership,
+                    client_id,
+                    message,
+                )?;
+                if keep {
+                    registry.reinsert(client_id, registered);
+                }
+                else {
+                    // Socket shutdown from Drop triggers ClientDisconnected; session already gone.
+                    registry.ownership.retain(|_, owner| *owner != client_id);
+                    if registry.is_empty() {
+                        return Ok(());
+                    }
+                }
+            }
+        }
+    }
+}
 
-        match message {
-            ClientMessage::Disconnect => return Ok(()),
+fn handle_one_client_message(
+    runtime: &mut CoreRuntime,
+    session: &mut RemoteSession,
+    ownership: &mut HashMap<u64, u64>,
+    client_id: u64,
+    message: ClientMessage,
+) -> Result<bool, LkError> {
+    match message {
+            ClientMessage::Disconnect => return Ok(false),
             ClientMessage::Connect { .. } => {
                 session.send_error(RemoteErrorCode::InvalidRequest, "Connect may only be sent once")?;
             }
@@ -292,7 +396,7 @@ fn handle_client_messages(
                 parameters,
             } => match runtime.core.command_handler.execute(&host_id, &command_id, &parameters) {
                 Ok(invocation_id) => {
-                    note_owned(ownership, [invocation_id]);
+                    note_owned(ownership, client_id, [invocation_id]);
                     session.send_message(&ServerMessage::ExecuteCommand { request_id, invocation_id })?;
                 }
                 Err(error) => {
@@ -338,8 +442,20 @@ fn handle_client_messages(
                 session.send_message(&ServerMessage::Ack { request_id })?;
             }
             ClientMessage::InterruptInvocation { request_id, invocation_id } => {
-                runtime.core.command_handler.interrupt_invocation(invocation_id);
-                session.send_message(&ServerMessage::Ack { request_id })?;
+                match ownership.get(&invocation_id) {
+                    Some(owner) if *owner != client_id => {
+                        session.send_request_error(
+                            request_id,
+                            RemoteErrorCode::InvalidRequest,
+                            "invocation is owned by another client",
+                        )?;
+                    }
+                    _ => {
+                        // Unowned (e.g. scheduled) or owned by this client.
+                        runtime.core.command_handler.interrupt_invocation(invocation_id);
+                        session.send_message(&ServerMessage::Ack { request_id })?;
+                    }
+                }
             }
             ClientMessage::RefreshHostMonitors { request_id, host_id } => {
                 let mut invocation_ids = Vec::new();
@@ -348,7 +464,7 @@ fn handle_client_messages(
                         runtime.core.monitor_manager.refresh_monitors_of_category(&host_id, &category),
                     );
                 }
-                note_owned(ownership, invocation_ids);
+                note_owned(ownership, client_id, invocation_ids);
                 session.send_message(&ServerMessage::Ack { request_id })?;
             }
             ClientMessage::RefreshPlatformInfo { request_id, host_id } => {
@@ -377,17 +493,17 @@ fn handle_client_messages(
                         }
                     }
                 };
-                note_owned(ownership, invocation_ids.iter().copied());
+                note_owned(ownership, client_id, invocation_ids.iter().copied());
                 session.send_message(&ServerMessage::RefreshInvocationIds { request_id, invocation_ids })?;
             }
             ClientMessage::RefreshMonitorsOfCategory { request_id, host_id, category } => {
                 let invocation_ids = runtime.core.monitor_manager.refresh_monitors_of_category(&host_id, &category);
-                note_owned(ownership, invocation_ids.iter().copied());
+                note_owned(ownership, client_id, invocation_ids.iter().copied());
                 session.send_message(&ServerMessage::RefreshInvocationIds { request_id, invocation_ids })?;
             }
             ClientMessage::RefreshCertificateMonitors { request_id } => {
                 let invocation_ids = runtime.core.monitor_manager.refresh_certificate_monitors();
-                note_owned(ownership, invocation_ids.iter().copied());
+                note_owned(ownership, client_id, invocation_ids.iter().copied());
                 session.send_message(&ServerMessage::RefreshInvocationIds { request_id, invocation_ids })?;
             }
             ClientMessage::ResolveTextEditorPath {
@@ -416,7 +532,7 @@ fn handle_client_messages(
                     .download_editable_file(&host_id, &command_id, &remote_file_path)
                 {
                     Ok((invocation_id, _)) => {
-                        note_owned(ownership, [invocation_id]);
+                        note_owned(ownership, client_id, [invocation_id]);
                         session.send_message(&ServerMessage::DownloadEditableFileResult { request_id, invocation_id })?;
                     }
                     Err(error) => {
@@ -492,7 +608,7 @@ fn handle_client_messages(
                     .and_then(|path| runtime.core.command_handler.upload_file(&host_id, &command_id, &path, force))
                 {
                     Ok(invocation_id) => {
-                        note_owned(ownership, [invocation_id]);
+                        note_owned(ownership, client_id, [invocation_id]);
                         session.send_message(&ServerMessage::UploadFileFromCacheResult { request_id, invocation_id })?;
                     }
                     Err(error) => {
@@ -541,14 +657,14 @@ fn handle_client_messages(
                     Ok(configs) => configs,
                     Err(error) => {
                         session.send_request_error(request_id, RemoteErrorCode::Internal, error.to_string())?;
-                        continue;
+                        return Ok(true);
                     }
                 };
 
                 // Applying is done separately with ApplyConfig, like local reload.
                 if let Err(error) = Configuration::write_all_configs_transactional(&runtime.config_dir, &main, &hosts, &groups) {
                     session.send_request_error(request_id, RemoteErrorCode::Internal, error.to_string())?;
-                    continue;
+                    return Ok(true);
                 }
                 session.send_message(&ServerMessage::WriteConfigOk { request_id })?;
             }
@@ -557,7 +673,7 @@ fn handle_client_messages(
                     Ok((main_config, hosts_config, _groups)) => (main_config, hosts_config),
                     Err(error) => {
                         session.send_request_error(request_id, RemoteErrorCode::Internal, error.to_string())?;
-                        continue;
+                        return Ok(true);
                     }
                 };
 
@@ -632,7 +748,7 @@ fn handle_client_messages(
                 if let Err(error) = result {
                     log::warn!("Secret store action failed: {}", error);
                     session.send_request_error(request_id, RemoteErrorCode::Internal, error.to_string())?;
-                    continue;
+                    return Ok(true);
                 }
 
                 // Reset hosts are intentionally not re-initialized; user or timer refreshes them.
@@ -697,7 +813,7 @@ fn handle_client_messages(
                 end_time,
             } => match runtime.get_metrics(&host_id, &monitor_id, start_time, end_time) {
                 Ok(invocation_id) => {
-                    note_owned(ownership, [invocation_id]);
+                    note_owned(ownership, client_id, [invocation_id]);
                     session.send_message(&ServerMessage::MetricsQuery { request_id, invocation_id })?;
                 }
                 Err(error) => {
@@ -713,22 +829,22 @@ fn handle_client_messages(
                 end_time,
             } => match runtime.get_alerts(&host_id, &monitor_id, &search_text, start_time, end_time) {
                 Ok(invocation_id) => {
-                    note_owned(ownership, [invocation_id]);
+                    note_owned(ownership, client_id, [invocation_id]);
                     session.send_message(&ServerMessage::MetricsQuery { request_id, invocation_id })?;
                 }
                 Err(error) => {
                     session.send_request_error(request_id, RemoteErrorCode::Internal, error.to_string())?;
                 }
             },
-        }
     }
+    Ok(true)
 }
 
 pub struct CoreListener {
     socket_path: PathBuf,
-    client_session_active: Arc<Mutex<bool>>,
+    client_slots: Arc<ClientSlots>,
     /// None is sent to wake up the receiver for shutdown.
-    incoming: mpsc::Receiver<Option<UnixStream>>,
+    incoming: Option<mpsc::Receiver<Option<UnixStream>>>,
     incoming_sender: mpsc::Sender<Option<UnixStream>>,
     _accept_thread: thread::JoinHandle<()>,
 }
@@ -740,8 +856,8 @@ impl CoreListener {
 
         let (incoming_tx, incoming_rx) = mpsc::channel();
         let incoming_sender = incoming_tx.clone();
-        let client_session_active = Arc::new(Mutex::new(false));
-        let accept_active = client_session_active.clone();
+        let client_slots = Arc::new(ClientSlots::new());
+        let accept_slots = client_slots.clone();
 
         let accept_thread = thread::spawn(move || loop {
             let stream = match listener.accept() {
@@ -767,28 +883,21 @@ impl CoreListener {
                 continue;
             }
 
-            {
-                let mut active = accept_active.lock().unwrap();
-                if *active {
-                    drop(active);
-                    reject_busy_client(stream);
-                    continue;
-                }
-                *active = true;
+            if !accept_slots.try_acquire() {
+                reject_busy_client(stream);
+                continue;
             }
 
             if incoming_tx.send(Some(stream)).is_err() {
-                if let Ok(mut active) = accept_active.lock() {
-                    *active = false;
-                }
+                accept_slots.release();
                 break;
             }
         });
 
         Ok(CoreListener {
             socket_path,
-            client_session_active,
-            incoming: incoming_rx,
+            client_slots,
+            incoming: Some(incoming_rx),
             incoming_sender,
             _accept_thread: accept_thread,
         })
@@ -796,17 +905,25 @@ impl CoreListener {
 
     /// Returns None when shutdown was requested.
     pub fn recv(&self) -> Result<Option<UnixStream>, LkError> {
-        self.incoming.recv().map_err(|_| LkError::other("Accept thread stopped"))
+        let incoming = self
+            .incoming
+            .as_ref()
+            .ok_or_else(|| LkError::other("Incoming receiver already taken"))?;
+        incoming.recv().map_err(|_| LkError::other("Accept thread stopped"))
     }
 
-    pub fn session_active_flag(&self) -> Arc<Mutex<bool>> {
-        self.client_session_active.clone()
+    pub fn take_incoming(&mut self) -> Result<mpsc::Receiver<Option<UnixStream>>, LkError> {
+        self.incoming
+            .take()
+            .ok_or_else(|| LkError::other("Incoming receiver already taken"))
+    }
+
+    pub fn client_slots(&self) -> Arc<ClientSlots> {
+        self.client_slots.clone()
     }
 
     pub fn release_session_claim(&self) {
-        if let Ok(mut active) = self.client_session_active.lock() {
-            *active = false;
-        }
+        self.client_slots.release();
     }
 
     pub fn socket_path(&self) -> &Path {
@@ -849,24 +966,24 @@ impl ShutdownSignals {
 
 /// Kept under one lock so a session starting during shutdown can't miss the shutdown request.
 #[derive(Default)]
-struct ActiveSession {
-    stream: Option<UnixStream>,
+struct ActiveSessions {
+    streams: HashMap<u64, UnixStream>,
     shutdown_requested: bool,
 }
 
 pub struct CoreServer {
     listener: CoreListener,
     runtime: CoreRuntime,
-    active_session: Arc<Mutex<ActiveSession>>,
+    active_sessions: Arc<Mutex<ActiveSessions>>,
 }
 
 impl CoreServer {
     pub fn start(socket_path: PathBuf, runtime: CoreRuntime, shutdown_signals: ShutdownSignals) -> Result<(), LkError> {
         let listener = CoreListener::bind(socket_path)?;
-        let active_session = Arc::new(Mutex::new(ActiveSession::default()));
+        let active_sessions = Arc::new(Mutex::new(ActiveSessions::default()));
 
         let wake_sender = listener.incoming_sender.clone();
-        let signal_session = active_session.clone();
+        let signal_sessions = active_sessions.clone();
         thread::spawn(move || {
             let mut signal = 0;
             let result = unsafe { libc::sigwait(&shutdown_signals.signal_set, &mut signal) };
@@ -876,38 +993,160 @@ impl CoreServer {
             }
 
             log::info!("Received signal {}, shutting down", signal);
-            let mut session = signal_session.lock().unwrap();
-            session.shutdown_requested = true;
-            if let Some(stream) = session.stream.take() {
+            let mut sessions = signal_sessions.lock().unwrap();
+            sessions.shutdown_requested = true;
+            for (_client_id, stream) in sessions.streams.drain() {
                 let _ = stream.shutdown(Shutdown::Both);
             }
             let _ = wake_sender.send(None);
         });
 
-        let mut server = CoreServer { listener, runtime, active_session };
+        let mut server = CoreServer {
+            listener,
+            runtime,
+            active_sessions,
+        };
         server.run()
     }
 
     fn run(&mut self) -> Result<(), LkError> {
-        log::info!("Listening on {}", self.listener.socket_path().display());
+        log::info!(
+            "Listening on {} (max {} GUI clients)",
+            self.listener.socket_path().display(),
+            MAX_GUI_CLIENTS
+        );
 
-        while let Some(stream) = self.listener.recv()? {
-            {
-                let mut session = self.active_session.lock().unwrap();
-                if session.shutdown_requested {
+        let (event_tx, event_rx) = mpsc::channel();
+        let (update_tx, update_rx) = mpsc::channel();
+        self.runtime.attach_session_updates(update_tx, false);
+        let update_event_tx = event_tx.clone();
+        let update_bridge = thread::spawn(move || {
+            while let Ok(update) = update_rx.recv() {
+                if update_event_tx.send(RuntimeEvent::Update(update)).is_err() {
                     break;
                 }
-                session.stream = Some(stream.try_clone()?);
             }
+        });
 
-            let session_active = self.listener.session_active_flag();
-            let result = run_claimed_remote_client_session(stream, &mut self.runtime, &session_active);
-            self.active_session.lock().unwrap().stream = None;
+        let incoming = self.listener.take_incoming()?;
+        let incoming_event_tx = event_tx.clone();
+        thread::spawn(move || {
+            while let Ok(message) = incoming.recv() {
+                match message {
+                    Some(stream) => {
+                        if incoming_event_tx
+                            .send(RuntimeEvent::IncomingClient(stream))
+                            .is_err()
+                        {
+                            break;
+                        }
+                    }
+                    None => {
+                        let _ = incoming_event_tx.send(RuntimeEvent::Shutdown);
+                        break;
+                    }
+                }
+            }
+        });
 
-            if let Err(error) = result {
-                log::error!("Client session failed: {}", error);
-                if error.kind == ErrorKind::Fatal {
-                    return Err(error);
+        let client_slots = self.listener.client_slots();
+        let mut registry = SessionRegistry::new();
+        let result = self.run_multi_client_loop(&event_rx, &mut registry, &client_slots, event_tx);
+
+        self.runtime.clear_session_update_sender();
+        drop(event_rx);
+        let _ = update_bridge.join();
+        result
+    }
+
+    fn run_multi_client_loop(
+        &mut self,
+        events: &mpsc::Receiver<RuntimeEvent>,
+        registry: &mut SessionRegistry,
+        client_slots: &Arc<ClientSlots>,
+        event_tx: mpsc::Sender<RuntimeEvent>,
+    ) -> Result<(), LkError> {
+        loop {
+            let event = match events.recv() {
+                Ok(event) => event,
+                Err(_) => break,
+            };
+
+            match event {
+                RuntimeEvent::Shutdown => break,
+                RuntimeEvent::IncomingClient(stream) => {
+                    {
+                        let sessions = self.active_sessions.lock().unwrap();
+                        if sessions.shutdown_requested {
+                            client_slots.release();
+                            break;
+                        }
+                    }
+
+                    match handshake_and_admit(stream, &mut self.runtime, registry, event_tx.clone()) {
+                        Ok(client_id) => {
+                            if let Some(registered) = registry.get(client_id) {
+                                if let Ok(clone) = registered.shutdown_stream.try_clone() {
+                                    self.active_sessions.lock().unwrap().streams.insert(client_id, clone);
+                                }
+                            }
+                        }
+                        Err(error) => {
+                            client_slots.release();
+                            log::error!("Client admit failed: {}", error);
+                            if error.kind == ErrorKind::Fatal {
+                                return Err(error);
+                            }
+                        }
+                    }
+                }
+                RuntimeEvent::Update(update) => {
+                    dispatch_update(registry, update)?;
+                }
+                RuntimeEvent::ClientDisconnected { client_id } => {
+                    self.active_sessions.lock().unwrap().streams.remove(&client_id);
+                    // Only release when the session was still registered (Disconnect path already released).
+                    if registry.remove(client_id).is_some() {
+                        client_slots.release();
+                    }
+                }
+                RuntimeEvent::ClientReadError { client_id, message } => {
+                    self.active_sessions.lock().unwrap().streams.remove(&client_id);
+                    if registry.remove(client_id).is_some() {
+                        client_slots.release();
+                    }
+                    log::error!("Client {client_id} read failed: {message}");
+                }
+                RuntimeEvent::ClientMessage { client_id, message } => {
+                    let Some(mut registered) = registry.remove_session_keeping_ownership(client_id)
+                    else {
+                        continue;
+                    };
+                    match handle_one_client_message(
+                        &mut self.runtime,
+                        &mut registered.session,
+                        &mut registry.ownership,
+                        client_id,
+                        message,
+                    ) {
+                        Ok(true) => {
+                            registry.reinsert(client_id, registered);
+                        }
+                        Ok(false) => {
+                            self.active_sessions.lock().unwrap().streams.remove(&client_id);
+                            registry.ownership.retain(|_, owner| *owner != client_id);
+                            client_slots.release();
+                        }
+                        Err(error) => {
+                            self.active_sessions.lock().unwrap().streams.remove(&client_id);
+                            registry.ownership.retain(|_, owner| *owner != client_id);
+                            client_slots.release();
+                            log::error!("Client {client_id} failed: {}", error);
+                            if error.kind == ErrorKind::Fatal {
+                                return Err(error);
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -915,4 +1154,56 @@ impl CoreServer {
         log::info!("Core server stopped");
         Ok(())
     }
+}
+
+fn handshake_and_admit(
+    mut stream: UnixStream,
+    runtime: &mut CoreRuntime,
+    registry: &mut SessionRegistry,
+    event_tx: mpsc::Sender<RuntimeEvent>,
+) -> Result<u64, LkError> {
+    stream.set_read_timeout(Some(HANDSHAKE_READ_TIMEOUT))?;
+
+    let protocol_version = match read_message::<ClientMessage, _>(&mut stream) {
+        Ok(ClientMessage::Connect { protocol_version }) => protocol_version,
+        Ok(_) => {
+            let session = RemoteSession::new(stream.try_clone()?);
+            session.send_error(RemoteErrorCode::InvalidRequest, "Expected connect as the first message")?;
+            return Err(LkError::other("Invalid first message"));
+        }
+        Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => {
+            return Err(LkError::other("Client disconnected during handshake"));
+        }
+        Err(error) if error.kind() == io::ErrorKind::TimedOut || error.kind() == io::ErrorKind::WouldBlock => {
+            return Err(LkError::other("Client handshake timed out"));
+        }
+        Err(error) => return Err(error.into()),
+    };
+
+    if protocol_version != PROTOCOL_VERSION {
+        let session = RemoteSession::new(stream.try_clone()?);
+        session.send_error(
+            RemoteErrorCode::UnsupportedVersion,
+            format!(
+                "Unsupported protocol version {}. lightkeeper-core {} uses protocol {}.",
+                protocol_version,
+                env!("CARGO_PKG_VERSION"),
+                PROTOCOL_VERSION,
+            ),
+        )?;
+        return Err(LkError::other("Unsupported protocol version"));
+    }
+
+    stream.set_read_timeout(None)?;
+    let send_config_errors = registry.is_empty();
+    if send_config_errors {
+        // Config errors were not attached at server start; send to the first client via host_manager.
+        let (config_tx, config_rx) = mpsc::channel();
+        runtime.core.host_manager.borrow().send_config_errors(&config_tx);
+        drop(config_tx);
+        while let Ok(update) = config_rx.try_recv() {
+            let _ = event_tx.send(RuntimeEvent::Update(update));
+        }
+    }
+    admit_connected_client(stream, runtime, registry, event_tx)
 }

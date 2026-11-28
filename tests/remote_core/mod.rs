@@ -7,6 +7,7 @@ mod client;
 mod commands;
 mod config;
 mod file_transfer;
+mod multi_client;
 mod protocol;
 mod socket;
 mod ssh_transport;

@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::{mpsc, Arc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -27,6 +27,7 @@ use lightkeeper::module::platform_info::{Flavor, PlatformInfo};
 use lightkeeper::module::MetadataSupport;
 use lightkeeper::remote_core::runtime::CoreRuntime;
 use lightkeeper::remote_core::server::run_remote_client_session;
+use lightkeeper::remote_core::session_registry::ClientSlots;
 use lightkeeper::HostSetting;
 use lightkeeper::ModuleFactory;
 
@@ -170,7 +171,7 @@ fn with_remote_core_session(
     ).unwrap();
 
     let (client_stream, server) = UnixStream::pair().unwrap();
-    let session_active = Arc::new(Mutex::new(false));
+    let client_slots = Arc::new(ClientSlots::new());
 
     let client_thread = thread::spawn(move || {
         let (ui_tx, ui_rx) = mpsc::channel();
@@ -184,7 +185,7 @@ fn with_remote_core_session(
         client_body(backend, config_backend, ui_rx);
     });
 
-    run_remote_client_session(server, &mut runtime, &session_active).unwrap();
+    run_remote_client_session(server, &mut runtime, &client_slots).unwrap();
     client_thread.join().unwrap();
 }
 

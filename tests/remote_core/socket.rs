@@ -151,25 +151,28 @@ fn failed_handshake_releases_session_claim() {
     });
 
     let stream = listener.recv().unwrap().unwrap();
-    assert!(
-        *listener.session_active_flag().lock().unwrap(),
-        "accept thread should claim the session before handoff"
+    assert_eq!(
+        listener.client_slots().active_count(),
+        1,
+        "accept thread should claim a slot before handoff"
     );
 
-    server::run_claimed_remote_client_session(stream, &mut runtime, &listener.session_active_flag()).unwrap();
+    server::run_claimed_remote_client_session(stream, &mut runtime, &listener.client_slots()).unwrap();
     bad_client.join().unwrap();
 
-    assert!(
-        !*listener.session_active_flag().lock().unwrap(),
-        "failed handshake must release the session claim"
+    assert_eq!(
+        listener.client_slots().active_count(),
+        0,
+        "failed handshake must release the session slot"
     );
 
     let connect_path = socket_path.clone();
     let second_client = thread::spawn(move || UnixStream::connect(&connect_path).unwrap());
     let accepted = listener.recv().unwrap().unwrap();
     second_client.join().unwrap();
-    assert!(
-        *listener.session_active_flag().lock().unwrap(),
+    assert_eq!(
+        listener.client_slots().active_count(),
+        1,
         "a new client should be able to claim after recovery"
     );
     drop(accepted);

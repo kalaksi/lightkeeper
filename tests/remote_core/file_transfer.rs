@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::{mpsc, Arc};
 use std::thread;
 use std::time::Duration;
 
@@ -22,6 +22,7 @@ use lightkeeper::module::command::internal::filebrowser::download::RsyncSsh;
 use lightkeeper::remote_core::protocol::{FileTransferDirection, FileTransferPlan, RemoteShellPlan};
 use lightkeeper::remote_core::runtime::CoreRuntime;
 use lightkeeper::remote_core::server::run_remote_client_session;
+use lightkeeper::remote_core::session_registry::ClientSlots;
 
 use crate::remote_core::commands::{stub_ssh_factory, temp_config_dir_for_remote_core};
 use crate::MemorySecretStore;
@@ -221,7 +222,7 @@ fn remote_core_builds_file_transfer_plan() {
     let mut runtime = CoreRuntime::new_with(&main_config, &hosts, factory, config_dir, secret_store).unwrap();
 
     let (client_stream, server) = UnixStream::pair().unwrap();
-    let session_active = Arc::new(Mutex::new(false));
+    let client_slots = Arc::new(ClientSlots::new());
 
     let client_thread = thread::spawn(move || {
         let (ui_tx, ui_rx) = mpsc::channel();
@@ -252,6 +253,6 @@ fn remote_core_builds_file_transfer_plan() {
         backend.stop();
     });
 
-    run_remote_client_session(server, &mut runtime, &session_active).unwrap();
+    run_remote_client_session(server, &mut runtime, &client_slots).unwrap();
     client_thread.join().unwrap();
 }

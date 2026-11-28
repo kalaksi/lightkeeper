@@ -7,5 +7,6 @@ pub mod protocol;
 pub mod runtime;
 pub mod server;
 pub mod session;
+pub mod session_registry;
 pub mod socket;
 pub mod update_router;
