@@ -7,7 +7,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use lightkeeper::configuration::Configuration;
 use lightkeeper::remote_core::protocol::{
@@ -66,12 +66,13 @@ fn verify_peer_uid_accepts_same_uid() {
 }
 
 #[test]
-fn second_client_is_rejected_while_first_is_connected() {
+fn second_client_is_accepted_while_first_is_connected() {
     let _ = env_logger::Builder::from_default_env().is_test(true).try_init();
 
     let socket_dir = crate::unique_target_dir("core-server-sock");
     let socket_path = socket_dir.join("core.sock");
     let listener = CoreListener::bind(socket_path.clone()).unwrap();
+    let slots = listener.client_slots();
 
     let connect_path = socket_path.clone();
     let first_client = thread::spawn(move || {
@@ -81,38 +82,18 @@ fn second_client_is_rejected_while_first_is_connected() {
         drop(stream);
     });
 
-    let _first_stream = listener.recv().unwrap().unwrap();
+    let first_stream = listener.recv().unwrap().unwrap();
+    assert_eq!(slots.active_count(), 1);
 
-    let mut second = UnixStream::connect(&socket_path).unwrap();
-    second
-        .set_read_timeout(Some(Duration::from_secs(2)))
-        .unwrap();
-    write_message(
-        &mut second,
-        &ClientMessage::Connect {
-            protocol_version: PROTOCOL_VERSION,
-        },
-    )
-    .unwrap();
+    let second_path = socket_path.clone();
+    let second_client = thread::spawn(move || UnixStream::connect(second_path).unwrap());
+    let second_stream = listener.recv().unwrap().unwrap();
+    let _second = second_client.join().unwrap();
+    assert_eq!(slots.active_count(), 2);
 
-    let mut saw_busy_error = false;
-    let read_deadline = Instant::now() + Duration::from_secs(2);
-    while Instant::now() < read_deadline {
-        match read_message::<ServerMessage, _>(&mut second) {
-            Ok(ServerMessage::Error { message, code, .. }) => {
-                assert!(message.contains("already connected"), "unexpected error: {}", message);
-                assert_eq!(code, RemoteErrorCode::Busy);
-                saw_busy_error = true;
-                break;
-            }
-            Ok(_) => panic!("unexpected message while busy"),
-            Err(error) if error.kind() == std::io::ErrorKind::TimedOut => break,
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => continue,
-            Err(error) => panic!("read failed: {}", error),
-        }
-    }
-    assert!(saw_busy_error, "second client did not receive busy rejection");
-
+    drop(first_stream);
+    drop(second_stream);
+    listener.release_session_claim();
     listener.release_session_claim();
     first_client.thread().unpark();
     first_client.join().unwrap();
