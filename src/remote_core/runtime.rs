@@ -15,7 +15,7 @@ use crate::file_handler;
 use crate::frontend;
 use crate::mcp_access::{
     resolve_effective_host, EffectiveMcpHost, HostModuleCatalog, McpAccessMode, McpCapabilities,
-    McpHostCapability, McpModuleCapability,
+    McpHostCapability, McpModuleCapability, McpPolicy,
 };
 use crate::metrics::MetricsManager;
 use crate::module::{ModuleAccess, ModuleType};
@@ -30,6 +30,8 @@ pub struct CoreRuntime {
     pub secret_store: Arc<dyn SecretStore>,
     /// Configuration that the running managers were last configured with.
     pub applied_config: (Configuration, configuration::Hosts),
+    /// MCP allowlist resolved from `applied_config` (rebuilt on apply/startup).
+    pub mcp_policy: McpPolicy,
     metrics_manager: Option<Arc<Mutex<MetricsManager>>>,
     /// Permanent HostManager/metrics observer. Producers always send here.
     /// A bridge thread forwards each update to `session_update_sink` when set, otherwise drops it.
@@ -102,10 +104,12 @@ impl CoreRuntime {
             config_dir,
             secret_store,
             applied_config: (main_config.clone(), hosts_config.clone()),
+            mcp_policy: McpPolicy::default(),
             metrics_manager,
             update_bus_tx,
             session_update_sink,
         };
+        runtime.rebuild_mcp_policy();
         runtime.attach_metrics_ingest();
 
         Ok(runtime)
@@ -119,45 +123,35 @@ impl CoreRuntime {
         Ok(file_handler::get_data_dir()?.join("mcp").join("mcp.sock"))
     }
 
-    /// Per-host MCP capability view from applied config + module metadata (not full GetConfig).
+    /// Per-host MCP capability view from cached policy + module metadata (not full GetConfig).
     pub fn mcp_capabilities(&self) -> McpCapabilities {
-        let (main_config, hosts_config) = &self.applied_config;
         let (monitor_meta, command_meta) = module_capability_maps(&self.core.module_factory);
-        let mut hosts = Vec::new();
-
-        for (host_id, settings) in &hosts_config.hosts {
-            let catalog = host_module_catalog(settings, &monitor_meta, &command_meta);
-            let effective = resolve_effective_host(&main_config.mcp_access, &settings.mcp_access, &catalog);
-            hosts.push(McpHostCapability {
+        let mut hosts: Vec<_> = self
+            .mcp_policy
+            .hosts
+            .iter()
+            .map(|(host_id, effective)| McpHostCapability {
                 host_id: host_id.clone(),
                 mode: effective.mode,
                 monitors: module_capabilities(&effective.monitors, &monitor_meta),
                 commands: module_capabilities(&effective.commands, &command_meta),
-            });
-        }
+            })
+            .collect();
 
         hosts.sort_by(|left, right| left.host_id.cmp(&right.host_id));
         McpCapabilities {
-            enabled: main_config.mcp_access.enabled,
+            enabled: self.mcp_policy.enabled,
             hosts,
         }
     }
 
-    pub fn mcp_effective_for_host(&self, host_id: &str) -> Option<EffectiveMcpHost> {
-        let (main_config, hosts_config) = &self.applied_config;
-        let settings = hosts_config.hosts.get(host_id)?;
-        let (monitor_meta, command_meta) = module_capability_maps(&self.core.module_factory);
-        let catalog = host_module_catalog(settings, &monitor_meta, &command_meta);
-        Some(resolve_effective_host(
-            &main_config.mcp_access,
-            &settings.mcp_access,
-            &catalog,
-        ))
+    pub fn mcp_effective_for_host(&self, host_id: &str) -> Option<&EffectiveMcpHost> {
+        self.mcp_policy.hosts.get(host_id)
     }
 
     /// Denial reason when an MCP session must not touch this host.
     pub fn mcp_deny_host(&self, host_id: &str) -> Option<String> {
-        if !self.applied_config.0.mcp_access.enabled {
+        if !self.mcp_policy.enabled {
             return Some("MCP access is disabled".to_string());
         }
         match self.mcp_effective_for_host(host_id) {
@@ -200,17 +194,34 @@ impl CoreRuntime {
 
     pub fn mcp_allowed_command_ids(&self, host_id: &str) -> std::collections::BTreeSet<String> {
         self.mcp_effective_for_host(host_id)
-            .map(|effective| effective.commands)
+            .map(|effective| effective.commands.clone())
             .unwrap_or_default()
     }
 
     pub fn mcp_exposed_host_ids(&self) -> Vec<String> {
-        self.mcp_capabilities()
+        self.mcp_policy
             .hosts
-            .into_iter()
-            .filter(|host| host.mode != McpAccessMode::Off)
-            .map(|host| host.host_id)
+            .iter()
+            .filter(|(_, effective)| effective.mode != McpAccessMode::Off)
+            .map(|(host_id, _)| host_id.clone())
             .collect()
+    }
+
+    fn rebuild_mcp_policy(&mut self) {
+        let (main_config, hosts_config) = &self.applied_config;
+        let (monitor_meta, command_meta) = module_capability_maps(&self.core.module_factory);
+        let mut hosts = HashMap::new();
+        for (host_id, settings) in &hosts_config.hosts {
+            let catalog = host_module_catalog(settings, &monitor_meta, &command_meta);
+            hosts.insert(
+                host_id.clone(),
+                resolve_effective_host(&main_config.mcp_access, &settings.mcp_access, &catalog),
+            );
+        }
+        self.mcp_policy = McpPolicy {
+            enabled: main_config.mcp_access.enabled,
+            hosts,
+        };
     }
 
     /// `send_config_errors` should be false when reconfigure follows, since it sends the new errors itself.
@@ -321,6 +332,7 @@ impl CoreRuntime {
     pub fn reconfigure(&mut self, main_config: &Configuration, hosts_config: &configuration::Hosts) -> Vec<String> {
         let reset_hosts = self.core.reconfigure(main_config, hosts_config, self.secret_store.clone(), true);
         self.applied_config = (main_config.clone(), hosts_config.clone());
+        self.rebuild_mcp_policy();
         if let Err(error) = self.refresh_metrics(main_config) {
             log::error!("Failed to refresh metrics after config update: {}", error);
         }
@@ -349,6 +361,7 @@ impl CoreRuntime {
             log::error!("Failed to refresh metrics after config update: {}", error);
         }
         self.applied_config = (main_config.clone(), hosts_config.clone());
+        self.rebuild_mcp_policy();
         true
     }
 

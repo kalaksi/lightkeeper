@@ -122,6 +122,13 @@ pub struct EffectiveMcpHost {
     pub commands: BTreeSet<String>,
 }
 
+/// Resolved MCP policy for the currently applied configuration.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct McpPolicy {
+    pub enabled: bool,
+    pub hosts: HashMap<String, EffectiveMcpHost>,
+}
+
 /// Compact module entry for `GetMcpCapabilities`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct McpModuleCapability {
