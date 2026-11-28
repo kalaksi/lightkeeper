@@ -14,12 +14,11 @@ use std::{collections::HashMap, fs, io};
 use serde::{Deserialize, Serialize};
 use serde_yaml;
 
-use crate::mcp_access::{McpAccessGlobal, McpAccessHostOverride};
-
 use crate::enums::{CoreTransportPreference, EditMode};
 use crate::error::LkError;
 use crate::file_handler;
 use crate::host::HostSetting;
+use crate::mcp_access::{McpAccessGlobal, McpAccessHostOverride};
 use crate::module::PlatformInfo;
 use crate::secrets_manager;
 use crate::secrets_manager::{Secret, SecretStore};

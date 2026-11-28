@@ -17,14 +17,28 @@ use std::time::Duration;
 use crate::configuration::{Configuration, Groups, Hosts};
 use crate::error::{ErrorKind, LkError};
 use crate::frontend::UIUpdate;
+use crate::remote_core::authorize::authorize;
 use crate::remote_core::protocol::{
-    is_compatible_client, protocol_major, protocol_minor, read_message, ClientMessage, RemoteErrorCode,
-    SecretStoreAction, ServerMessage, PROTOCOL_VERSION, SESSION_ACCESS_MINOR,
+    is_compatible_client,
+    protocol_major,
+    protocol_minor,
+    read_message,
+    ClientMessage,
+    RemoteErrorCode,
+    SecretStoreAction,
+    ServerMessage,
+    PROTOCOL_VERSION,
+    SESSION_ACCESS_MINOR,
 };
 use crate::remote_core::runtime::CoreRuntime;
 use crate::remote_core::session::RemoteSession;
 use crate::remote_core::session_registry::{
-    ClientSlots, RegisteredSession, SessionRegistry, SlotGuard, MAX_GUI_CLIENTS, MAX_MCP_CLIENTS,
+    ClientSlots,
+    RegisteredSession,
+    SessionRegistry,
+    SlotGuard,
+    MAX_GUI_CLIENTS,
+    MAX_MCP_CLIENTS,
 };
 use crate::remote_core::session_role::{client_message_request_id, SessionRole};
 use crate::remote_core::socket;
@@ -44,18 +58,10 @@ const HANDSHAKE_READ_TIMEOUT: Duration = Duration::from_secs(5);
 /// Events for the runtime-owned session loop.
 enum RuntimeEvent {
     IncomingClient(IncomingClient),
-    ClientMessage {
-        client_id: u64,
-        message: ClientMessage,
-    },
+    ClientMessage { client_id: u64, message: ClientMessage },
     Update(UIUpdate),
-    ClientDisconnected {
-        client_id: u64,
-    },
-    ClientReadError {
-        client_id: u64,
-        message: String,
-    },
+    ClientDisconnected { client_id: u64 },
+    ClientReadError { client_id: u64, message: String },
     Shutdown,
 }
 
@@ -71,13 +77,7 @@ pub fn run_remote_client_session(
     runtime: &mut CoreRuntime,
     client_slots: &Arc<ClientSlots>,
 ) -> Result<(), LkError> {
-    run_remote_client_session_with_claim(
-        stream,
-        runtime,
-        client_slots,
-        ClientSlotLease::AcquireOnConnect,
-        SessionRole::Full,
-    )
+    run_remote_client_session_with_claim(stream, runtime, client_slots, ClientSlotLease::AcquireOnConnect, SessionRole::Full)
 }
 
 /// Runs several already-paired client streams on one runtime (integration tests).
@@ -103,13 +103,7 @@ pub fn run_clients_for_test(runtime: &mut CoreRuntime, streams: Vec<UnixStream>)
             let _ = update_bridge.join();
             return Err(LkError::other("Client limit reached"));
         }
-        if let Err(error) = handshake_and_admit(
-            stream,
-            runtime,
-            &mut registry,
-            event_tx.clone(),
-            SessionRole::Full,
-        ) {
+        if let Err(error) = handshake_and_admit(stream, runtime, &mut registry, event_tx.clone(), SessionRole::Full) {
             client_slots.release(SessionRole::Full);
             runtime.clear_session_update_sender();
             let _ = update_bridge.join();
@@ -140,13 +134,7 @@ pub fn run_claimed_remote_client_session_as(
     client_slots: &Arc<ClientSlots>,
     role: SessionRole,
 ) -> Result<(), LkError> {
-    run_remote_client_session_with_claim(
-        stream,
-        runtime,
-        client_slots,
-        ClientSlotLease::AlreadyHeld,
-        role,
-    )
+    run_remote_client_session_with_claim(stream, runtime, client_slots, ClientSlotLease::AlreadyHeld, role)
 }
 
 fn run_remote_client_session_with_claim(
@@ -227,6 +215,9 @@ fn reconfigure_and_resend_state(
     // Requester is temporarily removed from the registry while its message is handled.
     for client_id in registry.client_ids() {
         if let Some(other) = registry.get_mut(client_id) {
+            if other.role != SessionRole::Full {
+                continue;
+            }
             other.session.send_message(&initial_state)?;
         }
     }
@@ -265,14 +256,7 @@ fn handle_connected_client_loop(
         }
     });
 
-    let client_id = match admit_connected_client(
-        stream,
-        runtime,
-        &mut registry,
-        event_tx,
-        negotiated_version,
-        role,
-    ) {
+    let client_id = match admit_connected_client(stream, runtime, &mut registry, event_tx, negotiated_version, role) {
         Ok(client_id) => client_id,
         Err(error) => {
             runtime.clear_session_update_sender();
@@ -330,56 +314,11 @@ fn admit_connected_client(
     Ok(client_id)
 }
 
-fn send_mcp_denial(session: &RemoteSession, request_id: u64, reason: String) -> Result<(), LkError> {
-    session.send_request_error(request_id, RemoteErrorCode::InvalidRequest, reason)
-}
-
-fn client_message_is_mutating(message: &ClientMessage) -> bool {
-    match message {
-        ClientMessage::Disconnect
-        | ClientMessage::Connect { .. }
-        | ClientMessage::CommandsForHost { .. }
-        | ClientMessage::CommandForHost { .. }
-        | ClientMessage::CustomCommandsForHost { .. }
-        | ClientMessage::AllHostCategories { .. }
-        | ClientMessage::GetConfig { .. }
-        | ClientMessage::GetMetrics { .. }
-        | ClientMessage::GetAlerts { .. }
-        | ClientMessage::GetMcpCapabilities { .. }
-        | ClientMessage::TerminalShellPlan { .. }
-        | ClientMessage::RemoteEditorShellPlan { .. }
-        | ClientMessage::FileTransferPlan { .. }
-        | ClientMessage::ResolveTextEditorPath { .. }
-        | ClientMessage::HasCachedFileChanged { .. }
-        | ClientMessage::VerifyHostKey { .. } => false,
-        ClientMessage::ExecuteCommand { .. }
-        | ClientMessage::InterruptInvocation { .. }
-        | ClientMessage::RefreshHostMonitors { .. }
-        | ClientMessage::RefreshPlatformInfo { .. }
-        | ClientMessage::RefreshPlatformInfoAll { .. }
-        | ClientMessage::RefreshMonitorsForCommand { .. }
-        | ClientMessage::RefreshMonitorsOfCategory { .. }
-        | ClientMessage::RefreshCertificateMonitors { .. }
-        | ClientMessage::DownloadEditableFile { .. }
-        | ClientMessage::WriteCachedFile { .. }
-        | ClientMessage::RemoveCachedFile { .. }
-        | ClientMessage::UploadFileFromCache { .. }
-        | ClientMessage::WriteConfig { .. }
-        | ClientMessage::ApplyConfig { .. }
-        | ClientMessage::StoreSecret { .. }
-        | ClientMessage::RemoveSecret { .. }
-        | ClientMessage::SecretStoreAction { .. } => true,
-    }
-}
-
 fn client_read_loop(mut stream: UnixStream, client_id: u64, event_tx: mpsc::Sender<RuntimeEvent>) {
     loop {
         match read_message::<ClientMessage, _>(&mut stream) {
             Ok(message) => {
-                if event_tx
-                    .send(RuntimeEvent::ClientMessage { client_id, message })
-                    .is_err()
-                {
+                if event_tx.send(RuntimeEvent::ClientMessage { client_id, message }).is_err() {
                     break;
                 }
             }
@@ -388,10 +327,7 @@ fn client_read_loop(mut stream: UnixStream, client_id: u64, event_tx: mpsc::Send
                 break;
             }
             Err(error) => {
-                let _ = event_tx.send(RuntimeEvent::ClientReadError {
-                    client_id,
-                    message: error.to_string(),
-                });
+                let _ = event_tx.send(RuntimeEvent::ClientReadError { client_id, message: error.to_string() });
                 break;
             }
         }
@@ -421,11 +357,7 @@ fn forget_delivered_ownership(ownership: &mut HashMap<u64, u64>, update: &UIUpda
     }
 }
 
-fn dispatch_update(
-    runtime: &CoreRuntime,
-    registry: &mut SessionRegistry,
-    update: UIUpdate,
-) -> Result<(), LkError> {
+fn dispatch_update(runtime: &CoreRuntime, registry: &mut SessionRegistry, update: UIUpdate) -> Result<(), LkError> {
     let recipients = update_recipients(&update, &registry.ownership, registry.writable_client_id());
     if let UpdateRecipients::Owner(_) = &recipients {
         forget_delivered_ownership(&mut registry.ownership, &update);
@@ -534,575 +466,531 @@ fn handle_one_client_message(
     role: SessionRole,
     message: ClientMessage,
 ) -> Result<bool, LkError> {
-    if let Some(reason) = role.denial_reason(&message) {
-        if let Some(request_id) = client_message_request_id(&message) {
-            session.send_request_error(request_id, RemoteErrorCode::InvalidRequest, reason)?;
-        }
-        else {
-            session.send_error(RemoteErrorCode::InvalidRequest, reason)?;
-        }
-        return Ok(true);
-    }
-
-    if !writable && client_message_is_mutating(&message) {
-        let detail = "This desktop is read-only; another client holds write access";
-        let code = if protocol_minor(negotiated_version) >= SESSION_ACCESS_MINOR {
-            RemoteErrorCode::ReadOnly
-        }
-        else {
+    if let Err(denial) = authorize(runtime, role, client_id, writable, &registry.ownership, &message) {
+        let code = if denial.code == RemoteErrorCode::ReadOnly && protocol_minor(negotiated_version) < SESSION_ACCESS_MINOR {
             RemoteErrorCode::InvalidRequest
+        }
+        else {
+            denial.code
         };
         if let Some(request_id) = client_message_request_id(&message) {
-            session.send_request_error(request_id, code, detail)?;
+            session.send_request_error(request_id, code, denial.detail)?;
         }
         else {
-            session.send_error(code, detail)?;
+            session.send_error(code, denial.detail)?;
         }
         return Ok(true);
     }
 
     match message {
-            ClientMessage::Disconnect => return Ok(false),
-            ClientMessage::Connect { .. } => {
-                session.send_error(RemoteErrorCode::InvalidRequest, "Connect may only be sent once")?;
+        ClientMessage::Disconnect => return Ok(false),
+        ClientMessage::Connect { .. } => {
+            session.send_error(RemoteErrorCode::InvalidRequest, "Connect may only be sent once")?;
+        }
+        ClientMessage::ExecuteCommand {
+            request_id,
+            host_id,
+            command_id,
+            parameters,
+        } => match runtime.core.command_handler.execute(&host_id, &command_id, &parameters) {
+            Ok(invocation_id) => {
+                note_owned(&mut registry.ownership, client_id, [invocation_id]);
+                session.send_message(&ServerMessage::ExecuteCommand { request_id, invocation_id })?;
             }
-            ClientMessage::ExecuteCommand {
+            Err(error) => {
+                session.send_request_error(request_id, RemoteErrorCode::Internal, error.to_string())?;
+            }
+        },
+        ClientMessage::CommandsForHost { request_id, host_id } => {
+            let mut commands = runtime.core.command_handler.get_commands_for_host(host_id.clone());
+            if role == SessionRole::Mcp {
+                let allowed = runtime.mcp_allowed_command_ids(&host_id);
+                commands.retain(|command_id, _| allowed.contains(command_id));
+            }
+            session.send_message(&ServerMessage::CommandsForHost {
                 request_id,
-                host_id,
-                command_id,
-                parameters,
-            } => {
-                if role == SessionRole::Mcp {
-                    if let Some(reason) = runtime.mcp_deny_command(&host_id, &command_id) {
-                        send_mcp_denial(session, request_id, reason)?;
-                        return Ok(true);
-                    }
-                }
-                match runtime.core.command_handler.execute(&host_id, &command_id, &parameters) {
-                    Ok(invocation_id) => {
-                        note_owned(&mut registry.ownership, client_id, [invocation_id]);
-                        session.send_message(&ServerMessage::ExecuteCommand { request_id, invocation_id })?;
-                    }
-                    Err(error) => {
-                        session.send_request_error(request_id, RemoteErrorCode::Internal, error.to_string())?;
-                    }
-                }
-            },
-            ClientMessage::CommandsForHost { request_id, host_id } => {
-                if role == SessionRole::Mcp {
-                    if let Some(reason) = runtime.mcp_deny_host(&host_id) {
-                        send_mcp_denial(session, request_id, reason)?;
-                        return Ok(true);
-                    }
-                }
-                let mut commands = runtime.core.command_handler.get_commands_for_host(host_id.clone());
-                if role == SessionRole::Mcp {
-                    let allowed = runtime.mcp_allowed_command_ids(&host_id);
-                    commands.retain(|command_id, _| allowed.contains(command_id));
-                }
-                session.send_message(&ServerMessage::CommandsForHost {
-                    request_id,
-                    host_id: host_id.clone(),
-                    commands,
-                })?;
-            }
-            ClientMessage::CommandForHost { request_id, host_id, command_id } => {
-                if role == SessionRole::Mcp {
-                    if let Some(reason) = runtime.mcp_deny_command(&host_id, &command_id) {
-                        send_mcp_denial(session, request_id, reason)?;
-                        return Ok(true);
-                    }
-                }
-                session.send_message(&ServerMessage::CommandForHost {
-                    request_id,
-                    host_id: host_id.clone(),
-                    command_id: command_id.clone(),
-                    command: runtime.core.command_handler.get_command_for_host(&host_id, &command_id),
-                })?;
-            }
-            ClientMessage::CustomCommandsForHost { request_id, host_id } => {
-                session.send_message(&ServerMessage::CustomCommandsForHost {
-                    request_id,
-                    host_id: host_id.clone(),
-                    commands: runtime.core.command_handler.get_custom_commands_for_host(&host_id),
-                })?;
-            }
-            ClientMessage::AllHostCategories { request_id, host_id } => {
-                if role == SessionRole::Mcp {
-                    if let Some(reason) = runtime.mcp_deny_host(&host_id) {
-                        send_mcp_denial(session, request_id, reason)?;
-                        return Ok(true);
-                    }
-                }
-                session.send_message(&ServerMessage::AllHostCategories {
-                    request_id,
-                    host_id: host_id.clone(),
-                    categories: runtime.core.monitor_manager.get_all_host_categories(&host_id),
-                })?;
-            }
-            ClientMessage::VerifyHostKey {
+                host_id: host_id.clone(),
+                commands,
+            })?;
+        }
+        ClientMessage::CommandForHost { request_id, host_id, command_id } => {
+            session.send_message(&ServerMessage::CommandForHost {
                 request_id,
-                host_id,
-                connector_id,
-                key_id,
-            } => {
-                runtime.core.command_handler.verify_host_key(&host_id, &connector_id, &key_id);
-                session.send_message(&ServerMessage::Ack { request_id })?;
-            }
-            ClientMessage::InterruptInvocation { request_id, invocation_id } => {
-                // GUI may interrupt any invocation (including other clients' / MCP later). RO still blocked above.
-                runtime.core.command_handler.interrupt_invocation(invocation_id);
-                session.send_message(&ServerMessage::Ack { request_id })?;
-            }
-            ClientMessage::RefreshHostMonitors { request_id, host_id } => {
-                if role == SessionRole::Mcp {
-                    if let Some(reason) = runtime.mcp_deny_host(&host_id) {
-                        send_mcp_denial(session, request_id, reason)?;
-                        return Ok(true);
-                    }
+                host_id: host_id.clone(),
+                command_id: command_id.clone(),
+                command: runtime.core.command_handler.get_command_for_host(&host_id, &command_id),
+            })?;
+        }
+        ClientMessage::CustomCommandsForHost { request_id, host_id } => {
+            session.send_message(&ServerMessage::CustomCommandsForHost {
+                request_id,
+                host_id: host_id.clone(),
+                commands: runtime.core.command_handler.get_custom_commands_for_host(&host_id),
+            })?;
+        }
+        ClientMessage::AllHostCategories { request_id, host_id } => {
+            session.send_message(&ServerMessage::AllHostCategories {
+                request_id,
+                host_id: host_id.clone(),
+                categories: runtime.core.monitor_manager.get_all_host_categories(&host_id),
+            })?;
+        }
+        ClientMessage::VerifyHostKey {
+            request_id,
+            host_id,
+            connector_id,
+            key_id,
+        } => {
+            runtime.core.command_handler.verify_host_key(&host_id, &connector_id, &key_id);
+            session.send_message(&ServerMessage::Ack { request_id })?;
+        }
+        ClientMessage::InterruptInvocation { request_id, invocation_id } => {
+            // Full: any invocation. MCP: only own (checked in authorize).
+            runtime.core.command_handler.interrupt_invocation(invocation_id);
+            session.send_message(&ServerMessage::Ack { request_id })?;
+        }
+        ClientMessage::RefreshHostMonitors { request_id, host_id } => {
+            let mut invocation_ids = Vec::new();
+            if role == SessionRole::Mcp {
+                let monitor_ids = runtime
+                    .mcp_effective_for_host(&host_id)
+                    .map(|effective| effective.monitors.iter().cloned().collect::<Vec<_>>())
+                    .unwrap_or_default();
+                for monitor_id in &monitor_ids {
+                    invocation_ids.extend(runtime.core.monitor_manager.refresh_monitors_by_id(&host_id, monitor_id));
                 }
-                let mut invocation_ids = Vec::new();
+            }
+            else {
                 for category in runtime.core.monitor_manager.get_all_host_categories(&host_id) {
-                    invocation_ids.extend(
-                        runtime.core.monitor_manager.refresh_monitors_of_category(&host_id, &category),
-                    );
+                    invocation_ids.extend(runtime.core.monitor_manager.refresh_monitors_of_category(&host_id, &category));
                 }
-                note_owned(&mut registry.ownership, client_id, invocation_ids);
-                session.send_message(&ServerMessage::Ack { request_id })?;
             }
-            ClientMessage::RefreshPlatformInfo { request_id, host_id } => {
-                if role == SessionRole::Mcp {
-                    if let Some(reason) = runtime.mcp_deny_host(&host_id) {
-                        send_mcp_denial(session, request_id, reason)?;
-                        return Ok(true);
+            note_owned(&mut registry.ownership, client_id, invocation_ids);
+            session.send_message(&ServerMessage::Ack { request_id })?;
+        }
+        ClientMessage::RefreshPlatformInfo { request_id, host_id } => {
+            runtime.core.monitor_manager.refresh_platform_info(&host_id);
+            session.send_message(&ServerMessage::Ack { request_id })?;
+        }
+        ClientMessage::RefreshPlatformInfoAll { request_id } => {
+            let host_ids = if role == SessionRole::Mcp {
+                let mut refreshed = Vec::new();
+                for host_id in runtime.mcp_exposed_host_ids() {
+                    runtime.core.monitor_manager.refresh_platform_info(&host_id);
+                    refreshed.push(host_id);
+                }
+                refreshed
+            }
+            else {
+                runtime.core.monitor_manager.refresh_platform_info_all()
+            };
+            session.send_message(&ServerMessage::InitializeHostsResult { request_id, host_ids })?;
+        }
+        ClientMessage::RefreshMonitorsForCommand { request_id, host_id, command_id } => {
+            let allowed_monitors = if role == SessionRole::Mcp {
+                runtime.mcp_effective_for_host(&host_id).map(|effective| effective.monitors.clone())
+            }
+            else {
+                None
+            };
+            let invocation_ids = match runtime.core.command_handler.get_command_for_host(&host_id, &command_id) {
+                None => Vec::new(),
+                Some(command) => {
+                    if command.display_options.parent_id.is_empty() {
+                        runtime.core.monitor_manager.refresh_monitors_of_category_filtered(
+                            &host_id,
+                            &command.display_options.category,
+                            allowed_monitors.as_ref(),
+                        )
+                    }
+                    else if allowed_monitors
+                        .as_ref()
+                        .map(|ids| ids.contains(&command.display_options.parent_id))
+                        .unwrap_or(true)
+                    {
+                        runtime
+                            .core
+                            .monitor_manager
+                            .refresh_monitors_by_id(&host_id, &command.display_options.parent_id)
+                    }
+                    else {
+                        Vec::new()
                     }
                 }
-                runtime.core.monitor_manager.refresh_platform_info(&host_id);
-                session.send_message(&ServerMessage::Ack { request_id })?;
+            };
+            note_owned(&mut registry.ownership, client_id, invocation_ids.iter().copied());
+            session.send_message(&ServerMessage::RefreshInvocationIds { request_id, invocation_ids })?;
+        }
+        ClientMessage::RefreshMonitorsOfCategory { request_id, host_id, category } => {
+            let allowed_monitors = if role == SessionRole::Mcp {
+                runtime.mcp_effective_for_host(&host_id).map(|effective| effective.monitors.clone())
             }
-            ClientMessage::RefreshPlatformInfoAll { request_id } => {
-                let host_ids = if role == SessionRole::Mcp {
-                    let mut refreshed = Vec::new();
-                    for host_id in runtime.mcp_exposed_host_ids() {
-                        runtime.core.monitor_manager.refresh_platform_info(&host_id);
-                        refreshed.push(host_id);
-                    }
-                    refreshed
-                }
-                else {
-                    runtime.core.monitor_manager.refresh_platform_info_all()
-                };
-                session.send_message(&ServerMessage::InitializeHostsResult { request_id, host_ids })?;
-            }
-            ClientMessage::RefreshMonitorsForCommand { request_id, host_id, command_id } => {
-                if role == SessionRole::Mcp {
-                    if let Some(reason) = runtime.mcp_deny_command(&host_id, &command_id) {
-                        send_mcp_denial(session, request_id, reason)?;
-                        return Ok(true);
-                    }
-                }
-                let invocation_ids = match runtime.core.command_handler.get_command_for_host(&host_id, &command_id) {
-                    None => Vec::new(),
-                    Some(command) => {
-                        if command.display_options.parent_id.is_empty() {
-                            runtime
-                                .core
-                                .monitor_manager
-                                .refresh_monitors_of_category(&host_id, &command.display_options.category)
-                        }
-                        else {
-                            runtime
-                                .core
-                                .monitor_manager
-                                .refresh_monitors_by_id(&host_id, &command.display_options.parent_id)
-                        }
-                    }
-                };
-                note_owned(&mut registry.ownership, client_id, invocation_ids.iter().copied());
-                session.send_message(&ServerMessage::RefreshInvocationIds { request_id, invocation_ids })?;
-            }
-            ClientMessage::RefreshMonitorsOfCategory { request_id, host_id, category } => {
-                if role == SessionRole::Mcp {
-                    if let Some(reason) = runtime.mcp_deny_host(&host_id) {
-                        send_mcp_denial(session, request_id, reason)?;
-                        return Ok(true);
-                    }
-                }
-                let invocation_ids = runtime.core.monitor_manager.refresh_monitors_of_category(&host_id, &category);
-                note_owned(&mut registry.ownership, client_id, invocation_ids.iter().copied());
-                session.send_message(&ServerMessage::RefreshInvocationIds { request_id, invocation_ids })?;
-            }
-            ClientMessage::RefreshCertificateMonitors { request_id } => {
-                let invocation_ids = runtime.core.monitor_manager.refresh_certificate_monitors();
-                note_owned(&mut registry.ownership, client_id, invocation_ids.iter().copied());
-                session.send_message(&ServerMessage::RefreshInvocationIds { request_id, invocation_ids })?;
-            }
-            ClientMessage::ResolveTextEditorPath {
-                request_id,
-                host_id,
-                command_id,
-                parameters,
-            } => {
-                let path = if let Some(path) = parameters.first().cloned() {
-                    Some(path)
-                }
-                else {
-                    runtime.core.command_handler.get_connector_message(&host_id, &command_id)
-                };
-                session.send_message(&ServerMessage::ResolveTextEditorPath { request_id, path })?;
-            }
-            ClientMessage::DownloadEditableFile {
-                request_id,
-                host_id,
-                command_id,
-                remote_file_path,
-            } => {
-                match runtime
+            else {
+                None
+            };
+            let invocation_ids =
+                runtime
                     .core
-                    .command_handler
-                    .download_editable_file(&host_id, &command_id, &remote_file_path)
-                {
-                    Ok((invocation_id, _)) => {
-                        note_owned(&mut registry.ownership, client_id, [invocation_id]);
-                        session.send_message(&ServerMessage::DownloadEditableFileResult { request_id, invocation_id })?;
-                    }
-                    Err(error) => {
-                        session.send_request_error(request_id, RemoteErrorCode::Internal, error.to_string())?;
-                    }
-                }
+                    .monitor_manager
+                    .refresh_monitors_of_category_filtered(&host_id, &category, allowed_monitors.as_ref());
+            note_owned(&mut registry.ownership, client_id, invocation_ids.iter().copied());
+            session.send_message(&ServerMessage::RefreshInvocationIds { request_id, invocation_ids })?;
+        }
+        ClientMessage::RefreshCertificateMonitors { request_id } => {
+            let invocation_ids = runtime.core.monitor_manager.refresh_certificate_monitors();
+            note_owned(&mut registry.ownership, client_id, invocation_ids.iter().copied());
+            session.send_message(&ServerMessage::RefreshInvocationIds { request_id, invocation_ids })?;
+        }
+        ClientMessage::ResolveTextEditorPath {
+            request_id,
+            host_id,
+            command_id,
+            parameters,
+        } => {
+            let path = if let Some(path) = parameters.first().cloned() {
+                Some(path)
             }
-            ClientMessage::WriteCachedFile {
-                request_id,
-                host_id,
-                remote_file_path,
-                contents,
-            } => {
-                match runtime
-                    .core
-                    .command_handler
-                    .cache_file_path_for_remote(&host_id, &remote_file_path)
-                    .and_then(|path| runtime.core.command_handler.write_file(&path, contents))
-                {
-                    Ok(()) => {
-                        session.send_message(&ServerMessage::WriteCachedFileResult { request_id })?;
-                    }
-                    Err(error) => {
-                        session.send_request_error(request_id, RemoteErrorCode::Internal, error.to_string())?;
-                    }
-                }
-            }
-            ClientMessage::RemoveCachedFile { request_id, host_id, remote_file_path } => {
-                match runtime
-                    .core
-                    .command_handler
-                    .cache_file_path_for_remote(&host_id, &remote_file_path)
-                    .and_then(|path| runtime.core.command_handler.remove_file(&path))
-                {
-                    Ok(()) => {
-                        session.send_message(&ServerMessage::RemoveCachedFileResult { request_id })?;
-                    }
-                    Err(error) => {
-                        session.send_request_error(request_id, RemoteErrorCode::Internal, error.to_string())?;
-                    }
-                }
-            }
-            ClientMessage::HasCachedFileChanged {
-                request_id,
-                host_id,
-                remote_file_path,
-                content_hash,
-            } => {
-                match runtime
-                    .core
-                    .command_handler
-                    .has_file_changed(&host_id, &remote_file_path, &content_hash)
-                {
-                    Ok(changed) => {
-                        session.send_message(&ServerMessage::HasCachedFileChangedResult { request_id, changed })?;
-                    }
-                    Err(error) => {
-                        session.send_request_error(request_id, RemoteErrorCode::Internal, error.to_string())?;
-                    }
-                }
-            }
-            ClientMessage::UploadFileFromCache {
-                request_id,
-                host_id,
-                command_id,
-                remote_file_path,
-                force,
-            } => {
-                match runtime
-                    .core
-                    .command_handler
-                    .cache_file_path_for_remote(&host_id, &remote_file_path)
-                    .and_then(|path| runtime.core.command_handler.upload_file(&host_id, &command_id, &path, force))
-                {
-                    Ok(invocation_id) => {
-                        note_owned(&mut registry.ownership, client_id, [invocation_id]);
-                        session.send_message(&ServerMessage::UploadFileFromCacheResult { request_id, invocation_id })?;
-                    }
-                    Err(error) => {
-                        session.send_request_error(request_id, RemoteErrorCode::Internal, error.to_string())?;
-                    }
-                }
-            }
-            ClientMessage::GetConfig { request_id } => {
-                let result: Result<(String, String, String, Vec<String>), LkError> = (|| {
-                    let (main, hosts, groups) = Configuration::read(&runtime.config_dir)?;
-                    let main_yml = serde_yaml::to_string(&main)?;
-                    let hosts_yml = serde_yaml::to_string(&hosts)?;
-                    let groups_yml = serde_yaml::to_string(&groups)?;
-                    Ok((main_yml, hosts_yml, groups_yml, main.config_errors))
-                })();
-                match result {
-                    Ok((main_yml, hosts_yml, groups_yml, config_errors)) => {
-                        session.send_message(&ServerMessage::Config {
-                            request_id,
-                            main_yml,
-                            hosts_yml,
-                            groups_yml,
-                            config_errors,
-                        })?;
-                    }
-                    Err(error) => {
-                        session.send_request_error(request_id, RemoteErrorCode::Internal, error.to_string())?;
-                    }
-                }
-            }
-            ClientMessage::WriteConfig {
-                request_id,
-                main_yml,
-                hosts_yml,
-                groups_yml,
-            } => {
-                let parsed = (|| -> Result<(Configuration, Hosts, Groups), LkError> {
-                    Ok((
-                        serde_yaml::from_str(&main_yml)?,
-                        serde_yaml::from_str(&hosts_yml)?,
-                        serde_yaml::from_str(&groups_yml)?,
-                    ))
-                })();
-
-                let (main, hosts, groups) = match parsed {
-                    Ok(configs) => configs,
-                    Err(error) => {
-                        session.send_request_error(request_id, RemoteErrorCode::Internal, error.to_string())?;
-                        return Ok(true);
-                    }
-                };
-
-                // Applying is done separately with ApplyConfig, like local reload.
-                if let Err(error) = Configuration::write_all_configs_transactional(&runtime.config_dir, &main, &hosts, &groups) {
-                    session.send_request_error(request_id, RemoteErrorCode::Internal, error.to_string())?;
-                    return Ok(true);
-                }
-                session.send_message(&ServerMessage::WriteConfigOk { request_id })?;
-            }
-            ClientMessage::ApplyConfig { request_id } => {
-                let (main_config, hosts_config) = match Configuration::read(&runtime.config_dir) {
-                    Ok((main_config, hosts_config, _groups)) => (main_config, hosts_config),
-                    Err(error) => {
-                        session.send_request_error(request_id, RemoteErrorCode::Internal, error.to_string())?;
-                        return Ok(true);
-                    }
-                };
-
-                // Soft updates (e.g. alert acks, show_charts) are applied in place and streamed like in local mode.
-                // Reset hosts are returned for the GUI to re-initialize, like local reload.
-                let reset_hosts = if !runtime.apply_soft_update(&main_config, &hosts_config) {
-                    reconfigure_and_resend_state(runtime, session, registry, &main_config, &hosts_config)?
-                }
-                else {
-                    Vec::new()
-                };
-                session.send_message(&ServerMessage::ApplyConfigResult { request_id, reset_hosts })?;
-            }
-            ClientMessage::StoreSecret {
-                request_id,
-                source_id,
-                module_id,
-                setting_key,
-                secret_value,
-            } => {
-                let lookup_key = secrets_manager::secret_lookup_key(&module_id, &source_id, &setting_key);
-                match runtime.secret_store.set(&lookup_key, &secret_value) {
-                    Ok(()) => {
-                        let placeholder = format!("{}{}", runtime.secret_store.identifier_prefix(), lookup_key);
-                        session.send_message(&ServerMessage::StoreSecretResult { request_id, placeholder })?;
-                    }
-                    Err(error) => {
-                        let code = match runtime.secret_store.status() {
-                            Ok(SecretStoreStatus::Locked) => RemoteErrorCode::SecretStoreLocked,
-                            _ => RemoteErrorCode::Internal,
-                        };
-                        session.send_request_error(request_id, code, error.to_string())?;
-                    }
-                }
-            }
-            ClientMessage::RemoveSecret {
-                request_id,
-                source_id,
-                module_id,
-                setting_key,
-            } => {
-                let lookup_key = secrets_manager::secret_lookup_key(&module_id, &source_id, &setting_key);
-                match runtime.secret_store.delete(&lookup_key) {
-                    Ok(()) => {
-                        session.send_message(&ServerMessage::RemoveSecretResult { request_id })?;
-                    }
-                    Err(error) => {
-                        let code = match runtime.secret_store.status() {
-                            Ok(SecretStoreStatus::Locked) => RemoteErrorCode::SecretStoreLocked,
-                            _ => RemoteErrorCode::Internal,
-                        };
-                        session.send_request_error(request_id, code, error.to_string())?;
-                    }
-                }
-            }
-            ClientMessage::SecretStoreAction { request_id, action } => {
-                // Unlock / first init / re-init make secrets available for host config resolution.
-                let needs_reconfigure = matches!(
-                    runtime.secret_store.status(),
-                    Ok(SecretStoreStatus::Locked | SecretStoreStatus::Uninitialized | SecretStoreStatus::NoKey)
-                );
-                let result = match &action {
-                    SecretStoreAction::Unlock { passphrase } => runtime.secret_store.unlock_store(passphrase),
-                    SecretStoreAction::Protect { passphrase } => runtime.secret_store.protect_store(passphrase),
-                    SecretStoreAction::ChangePassphrase { old_passphrase, new_passphrase } => {
-                        runtime.secret_store.change_store_passphrase(old_passphrase, new_passphrase)
-                    }
-                    SecretStoreAction::Unprotect { passphrase } => runtime.secret_store.unprotect_store(passphrase),
-                    SecretStoreAction::Initialize { passphrase } => runtime.secret_store.initialize_store(passphrase),
-                };
-
-                if let Err(error) = result {
-                    log::warn!("Secret store action failed: {}", error);
-                    session.send_request_error(request_id, RemoteErrorCode::Internal, error.to_string())?;
-                    return Ok(true);
-                }
-
-                // Reset hosts are intentionally not re-initialized; user or timer refreshes them.
-                if needs_reconfigure {
-                    let (main_config, hosts_config) = runtime.applied_config.clone();
-                    reconfigure_and_resend_state(runtime, session, registry, &main_config, &hosts_config)?;
-                }
-                session.send_message(&ServerMessage::SecretStoreActionResult {
-                    request_id,
-                    status: runtime.secret_store.status()?,
-                })?;
-            }
-            ClientMessage::TerminalShellPlan {
-                request_id,
-                host_id,
-                command_id,
-                parameters,
-            } => match runtime
+            else {
+                runtime.core.command_handler.get_connector_message(&host_id, &command_id)
+            };
+            session.send_message(&ServerMessage::ResolveTextEditorPath { request_id, path })?;
+        }
+        ClientMessage::DownloadEditableFile {
+            request_id,
+            host_id,
+            command_id,
+            remote_file_path,
+        } => {
+            match runtime
                 .core
                 .command_handler
-                .build_terminal_shell_plan(&host_id, &command_id, &parameters)
+                .download_editable_file(&host_id, &command_id, &remote_file_path)
             {
+                Ok((invocation_id, _)) => {
+                    note_owned(&mut registry.ownership, client_id, [invocation_id]);
+                    session.send_message(&ServerMessage::DownloadEditableFileResult { request_id, invocation_id })?;
+                }
+                Err(error) => {
+                    session.send_request_error(request_id, RemoteErrorCode::Internal, error.to_string())?;
+                }
+            }
+        }
+        ClientMessage::WriteCachedFile {
+            request_id,
+            host_id,
+            remote_file_path,
+            contents,
+        } => {
+            match runtime
+                .core
+                .command_handler
+                .cache_file_path_for_remote(&host_id, &remote_file_path)
+                .and_then(|path| runtime.core.command_handler.write_file(&path, contents))
+            {
+                Ok(()) => {
+                    session.send_message(&ServerMessage::WriteCachedFileResult { request_id })?;
+                }
+                Err(error) => {
+                    session.send_request_error(request_id, RemoteErrorCode::Internal, error.to_string())?;
+                }
+            }
+        }
+        ClientMessage::RemoveCachedFile { request_id, host_id, remote_file_path } => {
+            match runtime
+                .core
+                .command_handler
+                .cache_file_path_for_remote(&host_id, &remote_file_path)
+                .and_then(|path| runtime.core.command_handler.remove_file(&path))
+            {
+                Ok(()) => {
+                    session.send_message(&ServerMessage::RemoveCachedFileResult { request_id })?;
+                }
+                Err(error) => {
+                    session.send_request_error(request_id, RemoteErrorCode::Internal, error.to_string())?;
+                }
+            }
+        }
+        ClientMessage::HasCachedFileChanged {
+            request_id,
+            host_id,
+            remote_file_path,
+            content_hash,
+        } => {
+            match runtime
+                .core
+                .command_handler
+                .has_file_changed(&host_id, &remote_file_path, &content_hash)
+            {
+                Ok(changed) => {
+                    session.send_message(&ServerMessage::HasCachedFileChangedResult { request_id, changed })?;
+                }
+                Err(error) => {
+                    session.send_request_error(request_id, RemoteErrorCode::Internal, error.to_string())?;
+                }
+            }
+        }
+        ClientMessage::UploadFileFromCache {
+            request_id,
+            host_id,
+            command_id,
+            remote_file_path,
+            force,
+        } => {
+            match runtime
+                .core
+                .command_handler
+                .cache_file_path_for_remote(&host_id, &remote_file_path)
+                .and_then(|path| runtime.core.command_handler.upload_file(&host_id, &command_id, &path, force))
+            {
+                Ok(invocation_id) => {
+                    note_owned(&mut registry.ownership, client_id, [invocation_id]);
+                    session.send_message(&ServerMessage::UploadFileFromCacheResult { request_id, invocation_id })?;
+                }
+                Err(error) => {
+                    session.send_request_error(request_id, RemoteErrorCode::Internal, error.to_string())?;
+                }
+            }
+        }
+        ClientMessage::GetConfig { request_id } => {
+            let result: Result<(String, String, String, Vec<String>), LkError> = (|| {
+                let (main, hosts, groups) = Configuration::read(&runtime.config_dir)?;
+                let main_yml = serde_yaml::to_string(&main)?;
+                let hosts_yml = serde_yaml::to_string(&hosts)?;
+                let groups_yml = serde_yaml::to_string(&groups)?;
+                Ok((main_yml, hosts_yml, groups_yml, main.config_errors))
+            })();
+            match result {
+                Ok((main_yml, hosts_yml, groups_yml, config_errors)) => {
+                    session.send_message(&ServerMessage::Config {
+                        request_id,
+                        main_yml,
+                        hosts_yml,
+                        groups_yml,
+                        config_errors,
+                    })?;
+                }
+                Err(error) => {
+                    session.send_request_error(request_id, RemoteErrorCode::Internal, error.to_string())?;
+                }
+            }
+        }
+        ClientMessage::WriteConfig {
+            request_id,
+            main_yml,
+            hosts_yml,
+            groups_yml,
+        } => {
+            let parsed = (|| -> Result<(Configuration, Hosts, Groups), LkError> {
+                Ok((
+                    serde_yaml::from_str(&main_yml)?,
+                    serde_yaml::from_str(&hosts_yml)?,
+                    serde_yaml::from_str(&groups_yml)?,
+                ))
+            })();
+
+            let (main, hosts, groups) = match parsed {
+                Ok(configs) => configs,
+                Err(error) => {
+                    session.send_request_error(request_id, RemoteErrorCode::Internal, error.to_string())?;
+                    return Ok(true);
+                }
+            };
+
+            // Applying is done separately with ApplyConfig, like local reload.
+            if let Err(error) = Configuration::write_all_configs_transactional(&runtime.config_dir, &main, &hosts, &groups) {
+                session.send_request_error(request_id, RemoteErrorCode::Internal, error.to_string())?;
+                return Ok(true);
+            }
+            session.send_message(&ServerMessage::WriteConfigOk { request_id })?;
+        }
+        ClientMessage::ApplyConfig { request_id } => {
+            let (main_config, hosts_config) = match Configuration::read(&runtime.config_dir) {
+                Ok((main_config, hosts_config, _groups)) => (main_config, hosts_config),
+                Err(error) => {
+                    session.send_request_error(request_id, RemoteErrorCode::Internal, error.to_string())?;
+                    return Ok(true);
+                }
+            };
+
+            // Soft updates (e.g. alert acks, show_charts) are applied in place and streamed like in local mode.
+            // Reset hosts are returned for the GUI to re-initialize, like local reload.
+            let reset_hosts = if !runtime.apply_soft_update(&main_config, &hosts_config) {
+                reconfigure_and_resend_state(runtime, session, registry, &main_config, &hosts_config)?
+            }
+            else {
+                Vec::new()
+            };
+            session.send_message(&ServerMessage::ApplyConfigResult { request_id, reset_hosts })?;
+        }
+        ClientMessage::StoreSecret {
+            request_id,
+            source_id,
+            module_id,
+            setting_key,
+            secret_value,
+        } => {
+            let lookup_key = secrets_manager::secret_lookup_key(&module_id, &source_id, &setting_key);
+            match runtime.secret_store.set(&lookup_key, &secret_value) {
+                Ok(()) => {
+                    let placeholder = format!("{}{}", runtime.secret_store.identifier_prefix(), lookup_key);
+                    session.send_message(&ServerMessage::StoreSecretResult { request_id, placeholder })?;
+                }
+                Err(error) => {
+                    let code = match runtime.secret_store.status() {
+                        Ok(SecretStoreStatus::Locked) => RemoteErrorCode::SecretStoreLocked,
+                        _ => RemoteErrorCode::Internal,
+                    };
+                    session.send_request_error(request_id, code, error.to_string())?;
+                }
+            }
+        }
+        ClientMessage::RemoveSecret {
+            request_id,
+            source_id,
+            module_id,
+            setting_key,
+        } => {
+            let lookup_key = secrets_manager::secret_lookup_key(&module_id, &source_id, &setting_key);
+            match runtime.secret_store.delete(&lookup_key) {
+                Ok(()) => {
+                    session.send_message(&ServerMessage::RemoveSecretResult { request_id })?;
+                }
+                Err(error) => {
+                    let code = match runtime.secret_store.status() {
+                        Ok(SecretStoreStatus::Locked) => RemoteErrorCode::SecretStoreLocked,
+                        _ => RemoteErrorCode::Internal,
+                    };
+                    session.send_request_error(request_id, code, error.to_string())?;
+                }
+            }
+        }
+        ClientMessage::SecretStoreAction { request_id, action } => {
+            // Unlock / first init / re-init make secrets available for host config resolution.
+            let needs_reconfigure = matches!(
+                runtime.secret_store.status(),
+                Ok(SecretStoreStatus::Locked | SecretStoreStatus::Uninitialized | SecretStoreStatus::NoKey)
+            );
+            let result = match &action {
+                SecretStoreAction::Unlock { passphrase } => runtime.secret_store.unlock_store(passphrase),
+                SecretStoreAction::Protect { passphrase } => runtime.secret_store.protect_store(passphrase),
+                SecretStoreAction::ChangePassphrase { old_passphrase, new_passphrase } => {
+                    runtime.secret_store.change_store_passphrase(old_passphrase, new_passphrase)
+                }
+                SecretStoreAction::Unprotect { passphrase } => runtime.secret_store.unprotect_store(passphrase),
+                SecretStoreAction::Initialize { passphrase } => runtime.secret_store.initialize_store(passphrase),
+            };
+
+            if let Err(error) = result {
+                log::warn!("Secret store action failed: {}", error);
+                session.send_request_error(request_id, RemoteErrorCode::Internal, error.to_string())?;
+                return Ok(true);
+            }
+
+            // Reset hosts are intentionally not re-initialized; user or timer refreshes them.
+            if needs_reconfigure {
+                let (main_config, hosts_config) = runtime.applied_config.clone();
+                reconfigure_and_resend_state(runtime, session, registry, &main_config, &hosts_config)?;
+            }
+            session.send_message(&ServerMessage::SecretStoreActionResult {
+                request_id,
+                status: runtime.secret_store.status()?,
+            })?;
+        }
+        ClientMessage::TerminalShellPlan {
+            request_id,
+            host_id,
+            command_id,
+            parameters,
+        } => match runtime
+            .core
+            .command_handler
+            .build_terminal_shell_plan(&host_id, &command_id, &parameters)
+        {
+            Ok(plan) => {
+                session.send_message(&ServerMessage::RemoteShellPlanResult { request_id, plan })?;
+            }
+            Err(error) => {
+                session.send_request_error(request_id, RemoteErrorCode::Internal, error.to_string())?;
+            }
+        },
+        ClientMessage::RemoteEditorShellPlan { request_id, host_id, remote_file_path } => {
+            match runtime.core.command_handler.build_editor_shell_plan(&host_id, &remote_file_path) {
                 Ok(plan) => {
                     session.send_message(&ServerMessage::RemoteShellPlanResult { request_id, plan })?;
                 }
                 Err(error) => {
                     session.send_request_error(request_id, RemoteErrorCode::Internal, error.to_string())?;
                 }
-            },
-            ClientMessage::RemoteEditorShellPlan { request_id, host_id, remote_file_path } => {
-                match runtime.core.command_handler.build_editor_shell_plan(&host_id, &remote_file_path) {
-                    Ok(plan) => {
-                        session.send_message(&ServerMessage::RemoteShellPlanResult { request_id, plan })?;
-                    }
-                    Err(error) => {
-                        session.send_request_error(request_id, RemoteErrorCode::Internal, error.to_string())?;
-                    }
-                }
             }
-            ClientMessage::FileTransferPlan {
-                request_id,
-                host_id,
-                command_id,
-                remote_path,
-            } => match runtime
-                .core
-                .command_handler
-                .build_file_transfer_plan(&host_id, &command_id, &remote_path)
-            {
-                Ok(plan) => {
-                    session.send_message(&ServerMessage::FileTransferPlanResult { request_id, plan })?;
-                }
-                Err(error) => {
-                    session.send_request_error(request_id, RemoteErrorCode::Internal, error.to_string())?;
-                }
-            },
-            ClientMessage::GetMetrics {
-                request_id,
-                host_id,
-                monitor_id,
-                start_time,
-                end_time,
-            } => {
-                if role == SessionRole::Mcp {
-                    if let Some(reason) = runtime.mcp_deny_monitor(&host_id, &monitor_id) {
-                        send_mcp_denial(session, request_id, reason)?;
-                        return Ok(true);
-                    }
-                }
-                match runtime.get_metrics(&host_id, &monitor_id, start_time, end_time) {
-                    Ok(invocation_id) => {
-                        note_owned(&mut registry.ownership, client_id, [invocation_id]);
-                        session.send_message(&ServerMessage::MetricsQuery { request_id, invocation_id })?;
-                    }
-                    Err(error) => {
-                        session.send_request_error(request_id, RemoteErrorCode::Internal, error.to_string())?;
-                    }
-                }
-            },
-            ClientMessage::GetAlerts {
-                request_id,
-                host_id,
-                monitor_id,
-                search_text,
-                start_time,
-                end_time,
-            } => {
-                if role == SessionRole::Mcp {
-                    if let Some(reason) = runtime.mcp_deny_monitor(&host_id, &monitor_id) {
-                        send_mcp_denial(session, request_id, reason)?;
-                        return Ok(true);
-                    }
-                }
-                match runtime.get_alerts(&host_id, &monitor_id, &search_text, start_time, end_time) {
-                    Ok(invocation_id) => {
-                        note_owned(&mut registry.ownership, client_id, [invocation_id]);
-                        session.send_message(&ServerMessage::MetricsQuery { request_id, invocation_id })?;
-                    }
-                    Err(error) => {
-                        session.send_request_error(request_id, RemoteErrorCode::Internal, error.to_string())?;
-                    }
-                }
-            },
-            ClientMessage::GetMcpCapabilities { request_id } => {
-                if protocol_minor(negotiated_version) < GET_MCP_CAPABILITIES_MINOR {
-                    session.send_request_error(
-                        request_id,
-                        RemoteErrorCode::InvalidRequest,
-                        format!(
-                            "GetMcpCapabilities requires protocol 0.{}; negotiated {}.{}",
-                            GET_MCP_CAPABILITIES_MINOR,
-                            protocol_major(negotiated_version),
-                            protocol_minor(negotiated_version),
-                        ),
-                    )?;
-                }
-                else {
-                    session.send_message(&ServerMessage::McpCapabilities {
-                        request_id,
-                        capabilities: runtime.mcp_capabilities(),
-                    })?;
-                }
+        }
+        ClientMessage::FileTransferPlan {
+            request_id,
+            host_id,
+            command_id,
+            remote_path,
+        } => match runtime
+            .core
+            .command_handler
+            .build_file_transfer_plan(&host_id, &command_id, &remote_path)
+        {
+            Ok(plan) => {
+                session.send_message(&ServerMessage::FileTransferPlanResult { request_id, plan })?;
             }
+            Err(error) => {
+                session.send_request_error(request_id, RemoteErrorCode::Internal, error.to_string())?;
+            }
+        },
+        ClientMessage::GetMetrics {
+            request_id,
+            host_id,
+            monitor_id,
+            start_time,
+            end_time,
+        } => match runtime.get_metrics(&host_id, &monitor_id, start_time, end_time) {
+            Ok(invocation_id) => {
+                note_owned(&mut registry.ownership, client_id, [invocation_id]);
+                session.send_message(&ServerMessage::MetricsQuery { request_id, invocation_id })?;
+            }
+            Err(error) => {
+                session.send_request_error(request_id, RemoteErrorCode::Internal, error.to_string())?;
+            }
+        },
+        ClientMessage::GetAlerts {
+            request_id,
+            host_id,
+            monitor_id,
+            search_text,
+            start_time,
+            end_time,
+        } => match runtime.get_alerts(&host_id, &monitor_id, &search_text, start_time, end_time) {
+            Ok(invocation_id) => {
+                note_owned(&mut registry.ownership, client_id, [invocation_id]);
+                session.send_message(&ServerMessage::MetricsQuery { request_id, invocation_id })?;
+            }
+            Err(error) => {
+                session.send_request_error(request_id, RemoteErrorCode::Internal, error.to_string())?;
+            }
+        },
+        ClientMessage::GetMcpCapabilities { request_id } => {
+            if protocol_minor(negotiated_version) < GET_MCP_CAPABILITIES_MINOR {
+                session.send_request_error(
+                    request_id,
+                    RemoteErrorCode::InvalidRequest,
+                    format!(
+                        "GetMcpCapabilities requires protocol 0.{}; negotiated {}.{}",
+                        GET_MCP_CAPABILITIES_MINOR,
+                        protocol_major(negotiated_version),
+                        protocol_minor(negotiated_version),
+                    ),
+                )?;
+            }
+            else {
+                session.send_message(&ServerMessage::McpCapabilities {
+                    request_id,
+                    capabilities: runtime.mcp_capabilities(),
+                })?;
+            }
+        }
     }
     Ok(true)
 }
@@ -1258,10 +1146,7 @@ fn accept_loop(
             continue;
         }
 
-        if incoming_tx
-            .send(Some(IncomingClient { stream, role }))
-            .is_err()
-        {
+        if incoming_tx.send(Some(IncomingClient { stream, role })).is_err() {
             accept_slots.release(role);
             break;
         }
@@ -1338,10 +1223,7 @@ impl CoreServer {
                 match CoreListener::bind_sockets(with_mcp) {
                     Ok(listener) => listener,
                     Err(error) => {
-                        log::error!(
-                            "MCP socket failed ({}); continuing with core.sock only",
-                            error
-                        );
+                        log::error!("MCP socket failed ({}); continuing with core.sock only", error);
                         CoreListener::bind(socket_path)?
                     }
                 }
@@ -1369,11 +1251,7 @@ impl CoreServer {
             let _ = wake_sender.send(None);
         });
 
-        let mut server = CoreServer {
-            listener,
-            runtime,
-            active_sessions,
-        };
+        let mut server = CoreServer { listener, runtime, active_sessions };
         server.run()
     }
 
@@ -1405,10 +1283,7 @@ impl CoreServer {
             while let Ok(message) = incoming.recv() {
                 match message {
                     Some(client) => {
-                        if incoming_event_tx
-                            .send(RuntimeEvent::IncomingClient(client))
-                            .is_err()
-                        {
+                        if incoming_event_tx.send(RuntimeEvent::IncomingClient(client)).is_err() {
                             break;
                         }
                     }
@@ -1455,13 +1330,7 @@ impl CoreServer {
                         }
                     }
 
-                    match handshake_and_admit(
-                        incoming.stream,
-                        &mut self.runtime,
-                        registry,
-                        event_tx.clone(),
-                        role,
-                    ) {
+                    match handshake_and_admit(incoming.stream, &mut self.runtime, registry, event_tx.clone(), role) {
                         Ok(client_id) => {
                             if let Some(registered) = registry.get(client_id) {
                                 if let Ok(clone) = registered.shutdown_stream.try_clone() {

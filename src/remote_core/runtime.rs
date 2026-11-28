@@ -14,8 +14,14 @@ use crate::error::LkError;
 use crate::file_handler;
 use crate::frontend;
 use crate::mcp_access::{
-    resolve_effective_host, EffectiveMcpHost, HostModuleCatalog, McpAccessMode, McpCapabilities,
-    McpHostCapability, McpModuleCapability, McpPolicy,
+    resolve_effective_host,
+    EffectiveMcpHost,
+    HostModuleCatalog,
+    McpAccessMode,
+    McpCapabilities,
+    McpHostCapability,
+    McpModuleCapability,
+    McpPolicy,
 };
 use crate::metrics::MetricsManager;
 use crate::module::{ModuleAccess, ModuleType};
@@ -80,8 +86,7 @@ impl CoreRuntime {
         let (update_bus_tx, update_bus_rx) = mpsc::channel();
         core.host_manager.borrow_mut().add_observer(update_bus_tx.clone());
 
-        let session_update_sink: Arc<Mutex<Option<mpsc::Sender<frontend::UIUpdate>>>> =
-            Arc::new(Mutex::new(None));
+        let session_update_sink: Arc<Mutex<Option<mpsc::Sender<frontend::UIUpdate>>>> = Arc::new(Mutex::new(None));
         let sink_for_bus = session_update_sink.clone();
         thread::spawn(move || {
             while let Ok(update) = update_bus_rx.recv() {
@@ -139,10 +144,7 @@ impl CoreRuntime {
             .collect();
 
         hosts.sort_by(|left, right| left.host_id.cmp(&right.host_id));
-        McpCapabilities {
-            enabled: self.mcp_policy.enabled,
-            hosts,
-        }
+        McpCapabilities { enabled: self.mcp_policy.enabled, hosts }
     }
 
     pub fn mcp_effective_for_host(&self, host_id: &str) -> Option<&EffectiveMcpHost> {
@@ -156,9 +158,7 @@ impl CoreRuntime {
         }
         match self.mcp_effective_for_host(host_id) {
             None => Some(format!("host '{host_id}' is not configured")),
-            Some(effective) if effective.mode == McpAccessMode::Off => {
-                Some(format!("host '{host_id}' is not exposed to MCP"))
-            }
+            Some(effective) if effective.mode == McpAccessMode::Off => Some(format!("host '{host_id}' is not exposed to MCP")),
             Some(_) => None,
         }
     }
@@ -172,9 +172,7 @@ impl CoreRuntime {
         }
         let effective = self.mcp_effective_for_host(host_id)?;
         if !effective.commands.contains(command_id) {
-            return Some(format!(
-                "command '{command_id}' is not allowed for host '{host_id}' over MCP"
-            ));
+            return Some(format!("command '{command_id}' is not allowed for host '{host_id}' over MCP"));
         }
         None
     }
@@ -185,9 +183,7 @@ impl CoreRuntime {
         }
         let effective = self.mcp_effective_for_host(host_id)?;
         if !effective.monitors.contains(monitor_id) {
-            return Some(format!(
-                "monitor '{monitor_id}' is not allowed for host '{host_id}' over MCP"
-            ));
+            return Some(format!("monitor '{monitor_id}' is not allowed for host '{host_id}' over MCP"));
         }
         None
     }
@@ -455,38 +451,25 @@ fn host_module_catalog(
 ) -> HostModuleCatalog {
     let mut monitors = HashMap::new();
     for id in settings.effective.monitors.keys() {
-        let access = monitor_meta
-            .get(id)
-            .map(|meta| meta.access)
-            .unwrap_or(ModuleAccess::Write);
+        let access = monitor_meta.get(id).map(|meta| meta.access).unwrap_or(ModuleAccess::Write);
         monitors.insert(id.clone(), access);
     }
     let mut commands = HashMap::new();
     for id in settings.effective.commands.keys() {
-        let access = command_meta
-            .get(id)
-            .map(|meta| meta.access)
-            .unwrap_or(ModuleAccess::Write);
+        let access = command_meta.get(id).map(|meta| meta.access).unwrap_or(ModuleAccess::Write);
         commands.insert(id.clone(), access);
     }
     HostModuleCatalog { monitors, commands }
 }
 
-fn module_capabilities(
-    ids: &std::collections::BTreeSet<String>,
-    meta: &HashMap<String, ModuleMeta>,
-) -> Vec<McpModuleCapability> {
+fn module_capabilities(ids: &std::collections::BTreeSet<String>, meta: &HashMap<String, ModuleMeta>) -> Vec<McpModuleCapability> {
     ids.iter()
         .map(|id| {
             let (access, description) = match meta.get(id) {
                 Some(entry) => (entry.access.as_str().to_string(), entry.description.clone()),
                 None => (ModuleAccess::Write.as_str().to_string(), String::new()),
             };
-            McpModuleCapability {
-                id: id.clone(),
-                access,
-                description,
-            }
+            McpModuleCapability { id: id.clone(), access, description }
         })
         .collect()
 }

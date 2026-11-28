@@ -24,11 +24,7 @@ pub enum UpdateRecipients {
 
 /// Maps an update to recipients using `ownership` (`invocation_id` / chart `request_id` -> `client_id`).
 /// `writable_client_id` is the fallback target for confirmations with no living owner (timers, disconnect).
-pub fn update_recipients(
-    update: &UIUpdate,
-    ownership: &HashMap<u64, u64>,
-    writable_client_id: Option<u64>,
-) -> UpdateRecipients {
+pub fn update_recipients(update: &UIUpdate, ownership: &HashMap<u64, u64>, writable_client_id: Option<u64>) -> UpdateRecipients {
     match update {
         UIUpdate::Host(data) => {
             if let Some(invocation_id) = data
@@ -74,15 +70,9 @@ pub fn update_recipients(
 pub fn server_message_for_update(update: UIUpdate) -> Option<ServerMessage> {
     match update {
         UIUpdate::Host(host_update) => Some(ServerMessage::HostUpdate(host_update)),
-        UIUpdate::Timers { hosts_secs_left, certs_secs_left } => {
-            Some(ServerMessage::Timers { hosts_secs_left, certs_secs_left })
-        }
+        UIUpdate::Timers { hosts_secs_left, certs_secs_left } => Some(ServerMessage::Timers { hosts_secs_left, certs_secs_left }),
         UIUpdate::Chart(response) => Some(ServerMessage::Chart(response)),
-        UIUpdate::FatalError() => Some(ServerMessage::error(
-            None,
-            RemoteErrorCode::Internal,
-            "Core runtime crashed",
-        )),
+        UIUpdate::FatalError() => Some(ServerMessage::error(None, RemoteErrorCode::Internal, "Core runtime crashed")),
         UIUpdate::Stop()
         | UIUpdate::CoreConnectionChanged()
         | UIUpdate::CommandResult(..)
@@ -92,11 +82,7 @@ pub fn server_message_for_update(update: UIUpdate) -> Option<ServerMessage> {
 }
 
 /// Wire message for one session after role-based filtering. `None` means skip this client.
-pub fn server_message_for_session(
-    runtime: &CoreRuntime,
-    role: SessionRole,
-    update: UIUpdate,
-) -> Option<ServerMessage> {
+pub fn server_message_for_session(runtime: &CoreRuntime, role: SessionRole, update: UIUpdate) -> Option<ServerMessage> {
     match role {
         SessionRole::Full => server_message_for_update(update),
         SessionRole::Mcp => match update {
@@ -113,10 +99,7 @@ pub fn server_message_for_session(
 
 /// Drops Off hosts; strips disallowed monitors/commands and confirmations. Clears invocations
 /// (they only carry category, not module id).
-pub fn redact_host_update_for_mcp(
-    mut data: HostDisplayData,
-    effective: &EffectiveMcpHost,
-) -> Option<HostDisplayData> {
+pub fn redact_host_update_for_mcp(mut data: HostDisplayData, effective: &EffectiveMcpHost) -> Option<HostDisplayData> {
     if effective.mode == McpAccessMode::Off {
         return None;
     }

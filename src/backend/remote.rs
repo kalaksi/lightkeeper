@@ -265,8 +265,7 @@ fn perform_handshake(
     reader: &mut CoreClientStream,
     requested_version: u16,
 ) -> Result<SecretStoreStatus, HandshakeError> {
-    write_message(writer, &ClientMessage::Connect { protocol_version: requested_version })
-        .map_err(|error| error.to_string())?;
+    write_message(writer, &ClientMessage::Connect { protocol_version: requested_version }).map_err(|error| error.to_string())?;
 
     loop {
         match read_message::<ServerMessage, _>(reader) {
@@ -310,8 +309,7 @@ fn perform_handshake(
                 return Err(HandshakeError {
                     message: format!(
                         "Protocol mismatch: incompatible core response (desktop expects protocol {}.{})",
-                        PROTOCOL_MAJOR,
-                        PROTOCOL_MINOR,
+                        PROTOCOL_MAJOR, PROTOCOL_MINOR,
                     ),
                     version_mismatch: true,
                 });
@@ -682,11 +680,7 @@ impl RemoteCoreClient {
                     }
                     let retry = self.status().version_mismatch && index + 1 < versions.len();
                     if retry {
-                        ::log::info!(
-                            "Core rejected protocol {}; retrying with {}",
-                            protocol_version,
-                            versions[index + 1],
-                        );
+                        ::log::info!("Core rejected protocol {}; retrying with {}", protocol_version, versions[index + 1],);
                         last_error = Some(error);
                         continue;
                     }

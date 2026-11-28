@@ -32,28 +32,18 @@ impl SessionRole {
             | ClientMessage::WriteCachedFile { .. }
             | ClientMessage::RemoveCachedFile { .. }
             | ClientMessage::HasCachedFileChanged { .. }
-            | ClientMessage::UploadFileFromCache { .. } => {
-                Some("file editing is not available on MCP sessions")
+            | ClientMessage::UploadFileFromCache { .. } => Some("file editing is not available on MCP sessions"),
+            ClientMessage::GetConfig { .. } | ClientMessage::WriteConfig { .. } | ClientMessage::ApplyConfig { .. } => {
+                Some("configuration is not available on MCP sessions")
             }
-            ClientMessage::GetConfig { .. }
-            | ClientMessage::WriteConfig { .. }
-            | ClientMessage::ApplyConfig { .. } => Some("configuration is not available on MCP sessions"),
-            ClientMessage::StoreSecret { .. }
-            | ClientMessage::RemoveSecret { .. }
-            | ClientMessage::SecretStoreAction { .. } => {
+            ClientMessage::StoreSecret { .. } | ClientMessage::RemoveSecret { .. } | ClientMessage::SecretStoreAction { .. } => {
                 Some("secrets are not available on MCP sessions")
             }
             ClientMessage::TerminalShellPlan { .. }
             | ClientMessage::RemoteEditorShellPlan { .. }
-            | ClientMessage::FileTransferPlan { .. } => {
-                Some("shell and file-transfer plans are not available on MCP sessions")
-            }
-            ClientMessage::CustomCommandsForHost { .. } => {
-                Some("GUI custom commands are not available on MCP sessions")
-            }
-            ClientMessage::RefreshCertificateMonitors { .. } => {
-                Some("certificate monitor refresh is not available on MCP sessions")
-            }
+            | ClientMessage::FileTransferPlan { .. } => Some("shell and file-transfer plans are not available on MCP sessions"),
+            ClientMessage::CustomCommandsForHost { .. } => Some("GUI custom commands are not available on MCP sessions"),
+            ClientMessage::RefreshCertificateMonitors { .. } => Some("certificate monitor refresh is not available on MCP sessions"),
             _ => None,
         }
     }

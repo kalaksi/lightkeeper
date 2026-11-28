@@ -157,19 +157,11 @@ pub struct SlotGuard {
 
 impl SlotGuard {
     pub fn armed(slots: Arc<ClientSlots>, role: SessionRole) -> Self {
-        Self {
-            slots,
-            role,
-            armed: true,
-        }
+        Self { slots, role, armed: true }
     }
 
     pub fn unarmed(slots: Arc<ClientSlots>, role: SessionRole) -> Self {
-        Self {
-            slots,
-            role,
-            armed: false,
-        }
+        Self { slots, role, armed: false }
     }
 
     pub fn arm(&mut self) {

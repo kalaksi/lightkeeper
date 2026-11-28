@@ -1,0 +1,171 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (C) 2026 kalaksi@users.noreply.github.com
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+use std::collections::HashMap;
+
+use crate::mcp_access::is_safe_mcp_custom_param;
+use crate::remote_core::protocol::{ClientMessage, RemoteErrorCode};
+use crate::remote_core::runtime::CoreRuntime;
+use crate::remote_core::session_role::SessionRole;
+
+const GUI_READ_ONLY_DETAIL: &str = "This desktop is read-only; another client holds write access";
+
+pub struct AuthorizeDenial {
+    pub code: RemoteErrorCode,
+    pub detail: String,
+}
+
+/// Single entry point before dispatch. Full sessions use desktop writable; MCP uses policy.
+pub fn authorize(
+    runtime: &CoreRuntime,
+    role: SessionRole,
+    client_id: u64,
+    writable: bool,
+    ownership: &HashMap<u64, u64>,
+    message: &ClientMessage,
+) -> Result<(), AuthorizeDenial> {
+    match role {
+        SessionRole::Full => authorize_full(writable, message),
+        SessionRole::Mcp => authorize_mcp(runtime, client_id, ownership, message),
+    }
+}
+
+fn authorize_full(writable: bool, message: &ClientMessage) -> Result<(), AuthorizeDenial> {
+    if !writable && client_message_is_mutating(message) {
+        return Err(AuthorizeDenial {
+            code: RemoteErrorCode::ReadOnly,
+            detail: GUI_READ_ONLY_DETAIL.to_string(),
+        });
+    }
+    Ok(())
+}
+
+fn authorize_mcp(
+    runtime: &CoreRuntime,
+    client_id: u64,
+    ownership: &HashMap<u64, u64>,
+    message: &ClientMessage,
+) -> Result<(), AuthorizeDenial> {
+    if let Some(reason) = SessionRole::Mcp.denial_reason(message) {
+        return Err(invalid_request(reason));
+    }
+
+    match message {
+        ClientMessage::Connect { .. } | ClientMessage::Disconnect => Ok(()),
+        ClientMessage::ExecuteCommand { host_id, command_id, parameters, .. } => {
+            if let Some(reason) = runtime.mcp_deny_command(host_id, command_id) {
+                return Err(invalid_request(reason));
+            }
+            if let Some(param) = parameters.iter().find(|param| !is_safe_mcp_custom_param(param)) {
+                return Err(invalid_request(format!(
+                    "command parameter '{param}' contains characters not allowed over MCP"
+                )));
+            }
+            Ok(())
+        }
+        ClientMessage::CommandsForHost { host_id, .. }
+        | ClientMessage::AllHostCategories { host_id, .. }
+        | ClientMessage::RefreshHostMonitors { host_id, .. }
+        | ClientMessage::RefreshPlatformInfo { host_id, .. }
+        | ClientMessage::RefreshMonitorsOfCategory { host_id, .. } => deny_host(runtime, host_id),
+        ClientMessage::CommandForHost { host_id, command_id, .. }
+        | ClientMessage::RefreshMonitorsForCommand { host_id, command_id, .. } => deny_command(runtime, host_id, command_id),
+        ClientMessage::InterruptInvocation { invocation_id, .. } => match ownership.get(invocation_id) {
+            Some(owner) if *owner == client_id => Ok(()),
+            _ => Err(invalid_request("MCP sessions may only interrupt their own invocations")),
+        },
+        ClientMessage::RefreshPlatformInfoAll { .. } | ClientMessage::GetMcpCapabilities { .. } => Ok(()),
+        ClientMessage::GetMetrics { host_id, monitor_id, .. } | ClientMessage::GetAlerts { host_id, monitor_id, .. } => {
+            deny_monitor(runtime, host_id, monitor_id)
+        }
+        // GUI-only: denial_reason above already returned. Keep arms for exhaustiveness.
+        ClientMessage::VerifyHostKey { .. }
+        | ClientMessage::CustomCommandsForHost { .. }
+        | ClientMessage::RefreshCertificateMonitors { .. }
+        | ClientMessage::ResolveTextEditorPath { .. }
+        | ClientMessage::DownloadEditableFile { .. }
+        | ClientMessage::WriteCachedFile { .. }
+        | ClientMessage::RemoveCachedFile { .. }
+        | ClientMessage::HasCachedFileChanged { .. }
+        | ClientMessage::UploadFileFromCache { .. }
+        | ClientMessage::GetConfig { .. }
+        | ClientMessage::WriteConfig { .. }
+        | ClientMessage::ApplyConfig { .. }
+        | ClientMessage::StoreSecret { .. }
+        | ClientMessage::RemoveSecret { .. }
+        | ClientMessage::SecretStoreAction { .. }
+        | ClientMessage::TerminalShellPlan { .. }
+        | ClientMessage::RemoteEditorShellPlan { .. }
+        | ClientMessage::FileTransferPlan { .. } => Err(invalid_request(
+            SessionRole::Mcp.denial_reason(message).unwrap_or("not available on MCP sessions"),
+        )),
+    }
+}
+
+fn deny_host(runtime: &CoreRuntime, host_id: &str) -> Result<(), AuthorizeDenial> {
+    match runtime.mcp_deny_host(host_id) {
+        Some(reason) => Err(invalid_request(reason)),
+        None => Ok(()),
+    }
+}
+
+fn deny_command(runtime: &CoreRuntime, host_id: &str, command_id: &str) -> Result<(), AuthorizeDenial> {
+    match runtime.mcp_deny_command(host_id, command_id) {
+        Some(reason) => Err(invalid_request(reason)),
+        None => Ok(()),
+    }
+}
+
+fn deny_monitor(runtime: &CoreRuntime, host_id: &str, monitor_id: &str) -> Result<(), AuthorizeDenial> {
+    match runtime.mcp_deny_monitor(host_id, monitor_id) {
+        Some(reason) => Err(invalid_request(reason)),
+        None => Ok(()),
+    }
+}
+
+fn invalid_request(detail: impl Into<String>) -> AuthorizeDenial {
+    AuthorizeDenial {
+        code: RemoteErrorCode::InvalidRequest,
+        detail: detail.into(),
+    }
+}
+
+fn client_message_is_mutating(message: &ClientMessage) -> bool {
+    match message {
+        ClientMessage::Disconnect
+        | ClientMessage::Connect { .. }
+        | ClientMessage::CommandsForHost { .. }
+        | ClientMessage::CommandForHost { .. }
+        | ClientMessage::CustomCommandsForHost { .. }
+        | ClientMessage::AllHostCategories { .. }
+        | ClientMessage::GetConfig { .. }
+        | ClientMessage::GetMetrics { .. }
+        | ClientMessage::GetAlerts { .. }
+        | ClientMessage::GetMcpCapabilities { .. }
+        | ClientMessage::TerminalShellPlan { .. }
+        | ClientMessage::RemoteEditorShellPlan { .. }
+        | ClientMessage::FileTransferPlan { .. }
+        | ClientMessage::ResolveTextEditorPath { .. }
+        | ClientMessage::HasCachedFileChanged { .. }
+        | ClientMessage::VerifyHostKey { .. } => false,
+        ClientMessage::ExecuteCommand { .. }
+        | ClientMessage::InterruptInvocation { .. }
+        | ClientMessage::RefreshHostMonitors { .. }
+        | ClientMessage::RefreshPlatformInfo { .. }
+        | ClientMessage::RefreshPlatformInfoAll { .. }
+        | ClientMessage::RefreshMonitorsForCommand { .. }
+        | ClientMessage::RefreshMonitorsOfCategory { .. }
+        | ClientMessage::RefreshCertificateMonitors { .. }
+        | ClientMessage::DownloadEditableFile { .. }
+        | ClientMessage::WriteCachedFile { .. }
+        | ClientMessage::RemoveCachedFile { .. }
+        | ClientMessage::UploadFileFromCache { .. }
+        | ClientMessage::WriteConfig { .. }
+        | ClientMessage::ApplyConfig { .. }
+        | ClientMessage::StoreSecret { .. }
+        | ClientMessage::RemoveSecret { .. }
+        | ClientMessage::SecretStoreAction { .. } => true,
+    }
+}

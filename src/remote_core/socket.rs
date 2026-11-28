@@ -114,8 +114,7 @@ struct GroupInfo {
 }
 
 fn lookup_group(group_name: &str) -> io::Result<GroupInfo> {
-    let c_name = CString::new(group_name)
-        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "socket_group contains NUL"))?;
+    let c_name = CString::new(group_name).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "socket_group contains NUL"))?;
     let group = unsafe { libc::getgrnam(c_name.as_ptr()) };
     if group.is_null() {
         return Err(io::Error::new(
@@ -123,9 +122,7 @@ fn lookup_group(group_name: &str) -> io::Result<GroupInfo> {
             format!("MCP socket_group '{}' not found", group_name),
         ));
     }
-    Ok(GroupInfo {
-        gid: unsafe { (*group).gr_gid },
-    })
+    Ok(GroupInfo { gid: unsafe { (*group).gr_gid } })
 }
 
 fn primary_gid(uid: u32) -> io::Result<u32> {

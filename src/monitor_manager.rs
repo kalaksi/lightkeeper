@@ -271,6 +271,16 @@ impl MonitorManager {
 
     /// Returns the invocation IDs of the refresh operations.
     pub fn refresh_monitors_of_category(&mut self, host_id: &str, category: &str) -> Vec<u64> {
+        self.refresh_monitors_of_category_filtered(host_id, category, None)
+    }
+
+    /// Like `refresh_monitors_of_category`, optionally limited to `allowed` monitor module ids.
+    pub fn refresh_monitors_of_category_filtered(
+        &mut self,
+        host_id: &str,
+        category: &str,
+        allowed: Option<&std::collections::BTreeSet<String>>,
+    ) -> Vec<u64> {
         let Some(host) = self.host_manager.borrow().try_get_host(host_id) else {
             log::error!("Host '{}' not found", host_id);
             return Vec::new();
@@ -285,8 +295,14 @@ impl MonitorManager {
             return Vec::new();
         };
 
-        let monitors_by_category = host_monitors.iter()
+        let monitors_by_category = host_monitors
+            .iter()
             .filter(|(_, monitor)| &monitor.get_display_options().category == category)
+            .filter(|(_, monitor)| {
+                allowed
+                    .map(|ids| ids.contains(&monitor.get_module_spec().id))
+                    .unwrap_or(true)
+            })
             .collect();
 
         self.refresh_monitors(host, monitors_by_category)
