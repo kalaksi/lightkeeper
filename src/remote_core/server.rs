@@ -297,7 +297,8 @@ fn admit_connected_client(
         session.send_message(&ServerMessage::SessionAccess { writable })?;
     }
 
-    // MCP uses GetMcpCapabilities instead of the full GUI InitialState / timer stream.
+    // MCP uses GetMcpCapabilities instead of GUI InitialState/Timers, but still joins the
+    // registry update fan-out for HostUpdate / Chart completions after execute and refresh.
     if role == SessionRole::Full {
         let display_data = runtime.core.host_manager.borrow().get_display_data();
         session.send_message(&ServerMessage::InitialState(display_data))?;
@@ -314,6 +315,10 @@ fn admit_connected_client(
     });
     thread::spawn(move || client_read_loop(stream, client_id, event_tx));
     Ok(client_id)
+}
+
+fn send_mcp_denial(session: &RemoteSession, request_id: u64, reason: String) -> Result<(), LkError> {
+    session.send_request_error(request_id, RemoteErrorCode::InvalidRequest, reason)
 }
 
 fn client_message_is_mutating(message: &ClientMessage) -> bool {
@@ -543,23 +548,48 @@ fn handle_one_client_message(
                 host_id,
                 command_id,
                 parameters,
-            } => match runtime.core.command_handler.execute(&host_id, &command_id, &parameters) {
-                Ok(invocation_id) => {
-                    note_owned(&mut registry.ownership, client_id, [invocation_id]);
-                    session.send_message(&ServerMessage::ExecuteCommand { request_id, invocation_id })?;
+            } => {
+                if role == SessionRole::Mcp {
+                    if let Some(reason) = runtime.mcp_deny_command(&host_id, &command_id) {
+                        send_mcp_denial(session, request_id, reason)?;
+                        return Ok(true);
+                    }
                 }
-                Err(error) => {
-                    session.send_request_error(request_id, RemoteErrorCode::Internal, error.to_string())?;
+                match runtime.core.command_handler.execute(&host_id, &command_id, &parameters) {
+                    Ok(invocation_id) => {
+                        note_owned(&mut registry.ownership, client_id, [invocation_id]);
+                        session.send_message(&ServerMessage::ExecuteCommand { request_id, invocation_id })?;
+                    }
+                    Err(error) => {
+                        session.send_request_error(request_id, RemoteErrorCode::Internal, error.to_string())?;
+                    }
                 }
             },
             ClientMessage::CommandsForHost { request_id, host_id } => {
+                if role == SessionRole::Mcp {
+                    if let Some(reason) = runtime.mcp_deny_host(&host_id) {
+                        send_mcp_denial(session, request_id, reason)?;
+                        return Ok(true);
+                    }
+                }
+                let mut commands = runtime.core.command_handler.get_commands_for_host(host_id.clone());
+                if role == SessionRole::Mcp {
+                    let allowed = runtime.mcp_allowed_command_ids(&host_id);
+                    commands.retain(|command_id, _| allowed.contains(command_id));
+                }
                 session.send_message(&ServerMessage::CommandsForHost {
                     request_id,
                     host_id: host_id.clone(),
-                    commands: runtime.core.command_handler.get_commands_for_host(host_id.clone()),
+                    commands,
                 })?;
             }
             ClientMessage::CommandForHost { request_id, host_id, command_id } => {
+                if role == SessionRole::Mcp {
+                    if let Some(reason) = runtime.mcp_deny_command(&host_id, &command_id) {
+                        send_mcp_denial(session, request_id, reason)?;
+                        return Ok(true);
+                    }
+                }
                 session.send_message(&ServerMessage::CommandForHost {
                     request_id,
                     host_id: host_id.clone(),
@@ -575,6 +605,12 @@ fn handle_one_client_message(
                 })?;
             }
             ClientMessage::AllHostCategories { request_id, host_id } => {
+                if role == SessionRole::Mcp {
+                    if let Some(reason) = runtime.mcp_deny_host(&host_id) {
+                        send_mcp_denial(session, request_id, reason)?;
+                        return Ok(true);
+                    }
+                }
                 session.send_message(&ServerMessage::AllHostCategories {
                     request_id,
                     host_id: host_id.clone(),
@@ -596,6 +632,12 @@ fn handle_one_client_message(
                 session.send_message(&ServerMessage::Ack { request_id })?;
             }
             ClientMessage::RefreshHostMonitors { request_id, host_id } => {
+                if role == SessionRole::Mcp {
+                    if let Some(reason) = runtime.mcp_deny_host(&host_id) {
+                        send_mcp_denial(session, request_id, reason)?;
+                        return Ok(true);
+                    }
+                }
                 let mut invocation_ids = Vec::new();
                 for category in runtime.core.monitor_manager.get_all_host_categories(&host_id) {
                     invocation_ids.extend(
@@ -606,14 +648,36 @@ fn handle_one_client_message(
                 session.send_message(&ServerMessage::Ack { request_id })?;
             }
             ClientMessage::RefreshPlatformInfo { request_id, host_id } => {
+                if role == SessionRole::Mcp {
+                    if let Some(reason) = runtime.mcp_deny_host(&host_id) {
+                        send_mcp_denial(session, request_id, reason)?;
+                        return Ok(true);
+                    }
+                }
                 runtime.core.monitor_manager.refresh_platform_info(&host_id);
                 session.send_message(&ServerMessage::Ack { request_id })?;
             }
             ClientMessage::RefreshPlatformInfoAll { request_id } => {
-                let host_ids = runtime.core.monitor_manager.refresh_platform_info_all();
+                let host_ids = if role == SessionRole::Mcp {
+                    let mut refreshed = Vec::new();
+                    for host_id in runtime.mcp_exposed_host_ids() {
+                        runtime.core.monitor_manager.refresh_platform_info(&host_id);
+                        refreshed.push(host_id);
+                    }
+                    refreshed
+                }
+                else {
+                    runtime.core.monitor_manager.refresh_platform_info_all()
+                };
                 session.send_message(&ServerMessage::InitializeHostsResult { request_id, host_ids })?;
             }
             ClientMessage::RefreshMonitorsForCommand { request_id, host_id, command_id } => {
+                if role == SessionRole::Mcp {
+                    if let Some(reason) = runtime.mcp_deny_command(&host_id, &command_id) {
+                        send_mcp_denial(session, request_id, reason)?;
+                        return Ok(true);
+                    }
+                }
                 let invocation_ids = match runtime.core.command_handler.get_command_for_host(&host_id, &command_id) {
                     None => Vec::new(),
                     Some(command) => {
@@ -635,6 +699,12 @@ fn handle_one_client_message(
                 session.send_message(&ServerMessage::RefreshInvocationIds { request_id, invocation_ids })?;
             }
             ClientMessage::RefreshMonitorsOfCategory { request_id, host_id, category } => {
+                if role == SessionRole::Mcp {
+                    if let Some(reason) = runtime.mcp_deny_host(&host_id) {
+                        send_mcp_denial(session, request_id, reason)?;
+                        return Ok(true);
+                    }
+                }
                 let invocation_ids = runtime.core.monitor_manager.refresh_monitors_of_category(&host_id, &category);
                 note_owned(&mut registry.ownership, client_id, invocation_ids.iter().copied());
                 session.send_message(&ServerMessage::RefreshInvocationIds { request_id, invocation_ids })?;
@@ -949,13 +1019,21 @@ fn handle_one_client_message(
                 monitor_id,
                 start_time,
                 end_time,
-            } => match runtime.get_metrics(&host_id, &monitor_id, start_time, end_time) {
-                Ok(invocation_id) => {
-                    note_owned(&mut registry.ownership, client_id, [invocation_id]);
-                    session.send_message(&ServerMessage::MetricsQuery { request_id, invocation_id })?;
+            } => {
+                if role == SessionRole::Mcp {
+                    if let Some(reason) = runtime.mcp_deny_monitor(&host_id, &monitor_id) {
+                        send_mcp_denial(session, request_id, reason)?;
+                        return Ok(true);
+                    }
                 }
-                Err(error) => {
-                    session.send_request_error(request_id, RemoteErrorCode::Internal, error.to_string())?;
+                match runtime.get_metrics(&host_id, &monitor_id, start_time, end_time) {
+                    Ok(invocation_id) => {
+                        note_owned(&mut registry.ownership, client_id, [invocation_id]);
+                        session.send_message(&ServerMessage::MetricsQuery { request_id, invocation_id })?;
+                    }
+                    Err(error) => {
+                        session.send_request_error(request_id, RemoteErrorCode::Internal, error.to_string())?;
+                    }
                 }
             },
             ClientMessage::GetAlerts {
@@ -965,13 +1043,21 @@ fn handle_one_client_message(
                 search_text,
                 start_time,
                 end_time,
-            } => match runtime.get_alerts(&host_id, &monitor_id, &search_text, start_time, end_time) {
-                Ok(invocation_id) => {
-                    note_owned(&mut registry.ownership, client_id, [invocation_id]);
-                    session.send_message(&ServerMessage::MetricsQuery { request_id, invocation_id })?;
+            } => {
+                if role == SessionRole::Mcp {
+                    if let Some(reason) = runtime.mcp_deny_monitor(&host_id, &monitor_id) {
+                        send_mcp_denial(session, request_id, reason)?;
+                        return Ok(true);
+                    }
                 }
-                Err(error) => {
-                    session.send_request_error(request_id, RemoteErrorCode::Internal, error.to_string())?;
+                match runtime.get_alerts(&host_id, &monitor_id, &search_text, start_time, end_time) {
+                    Ok(invocation_id) => {
+                        note_owned(&mut registry.ownership, client_id, [invocation_id]);
+                        session.send_message(&ServerMessage::MetricsQuery { request_id, invocation_id })?;
+                    }
+                    Err(error) => {
+                        session.send_request_error(request_id, RemoteErrorCode::Internal, error.to_string())?;
+                    }
                 }
             },
             ClientMessage::GetMcpCapabilities { request_id } => {
@@ -1018,19 +1104,45 @@ impl CoreListener {
             return Err(LkError::other("At least one core socket is required"));
         }
 
+        // Validate MCP groups before binding so a bad group never leaves a half-started listener.
+        for (_, role, socket_group) in &sockets {
+            if *role == SessionRole::Mcp {
+                let group = socket_group
+                    .as_ref()
+                    .ok_or_else(|| LkError::other("MCP socket requires socket_group"))?;
+                socket::validate_socket_group(group)?;
+            }
+        }
+
+        let mut bound: Vec<(PathBuf, SessionRole, std::os::unix::net::UnixListener)> = Vec::new();
+        for (socket_path, role, socket_group) in sockets {
+            let bind_result = (|| -> Result<std::os::unix::net::UnixListener, LkError> {
+                let listener = socket::prepare_and_bind(&socket_path, role)?;
+                if role == SessionRole::Mcp {
+                    let group = socket_group.ok_or_else(|| LkError::other("MCP socket requires socket_group"))?;
+                    socket::apply_socket_group(&socket_path, &group)?;
+                }
+                Ok(listener)
+            })();
+
+            match bind_result {
+                Ok(listener) => bound.push((socket_path, role, listener)),
+                Err(error) => {
+                    for (path, _, _) in &bound {
+                        let _ = fs::remove_file(path);
+                    }
+                    return Err(error);
+                }
+            }
+        }
+
         let (incoming_tx, incoming_rx) = mpsc::channel();
         let incoming_sender = incoming_tx.clone();
         let client_slots = Arc::new(ClientSlots::new());
         let mut socket_paths = Vec::new();
         let mut accept_threads = Vec::new();
 
-        for (socket_path, role, socket_group) in sockets {
-            let listener = socket::prepare_and_bind(&socket_path, role)?;
-            if role == SessionRole::Mcp {
-                let group = socket_group.ok_or_else(|| LkError::other("MCP socket requires socket_group"))?;
-                socket::apply_socket_group(&socket_path, &group)?;
-            }
-
+        for (socket_path, role, listener) in bound {
             let accept_slots = client_slots.clone();
             let incoming_tx = incoming_tx.clone();
             let path_for_log = socket_path.clone();
@@ -1183,17 +1295,32 @@ impl CoreServer {
     }
 
     /// When `mcp` is set, also listens on that path with an MCP session role (group-owned socket).
+    /// A bad MCP group/path disables only the MCP listener; `core.sock` still starts.
     pub fn start_with_mcp(
         socket_path: PathBuf,
         mcp: Option<(PathBuf, String)>,
         runtime: CoreRuntime,
         shutdown_signals: ShutdownSignals,
     ) -> Result<(), LkError> {
-        let mut sockets = vec![(socket_path, SessionRole::Full, None)];
-        if let Some((mcp_path, socket_group)) = mcp {
-            sockets.push((mcp_path, SessionRole::Mcp, Some(socket_group)));
-        }
-        let listener = CoreListener::bind_sockets(sockets)?;
+        let listener = match mcp {
+            Some((mcp_path, socket_group)) => {
+                let with_mcp = vec![
+                    (socket_path.clone(), SessionRole::Full, None),
+                    (mcp_path, SessionRole::Mcp, Some(socket_group)),
+                ];
+                match CoreListener::bind_sockets(with_mcp) {
+                    Ok(listener) => listener,
+                    Err(error) => {
+                        log::error!(
+                            "MCP socket failed ({}); continuing with core.sock only",
+                            error
+                        );
+                        CoreListener::bind(socket_path)?
+                    }
+                }
+            }
+            None => CoreListener::bind(socket_path)?,
+        };
         let active_sessions = Arc::new(Mutex::new(ActiveSessions::default()));
 
         let wake_sender = listener.incoming_sender.clone();

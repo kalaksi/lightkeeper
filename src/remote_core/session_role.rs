@@ -48,6 +48,12 @@ impl SessionRole {
             | ClientMessage::FileTransferPlan { .. } => {
                 Some("shell and file-transfer plans are not available on MCP sessions")
             }
+            ClientMessage::CustomCommandsForHost { .. } => {
+                Some("GUI custom commands are not available on MCP sessions")
+            }
+            ClientMessage::RefreshCertificateMonitors { .. } => {
+                Some("certificate monitor refresh is not available on MCP sessions")
+            }
             _ => None,
         }
     }

@@ -14,7 +14,8 @@ use crate::error::LkError;
 use crate::file_handler;
 use crate::frontend;
 use crate::mcp_access::{
-    resolve_effective_host, HostModuleCatalog, McpCapabilities, McpHostCapability, McpModuleCapability,
+    resolve_effective_host, EffectiveMcpHost, HostModuleCatalog, McpAccessMode, McpCapabilities,
+    McpHostCapability, McpModuleCapability,
 };
 use crate::metrics::MetricsManager;
 use crate::module::{ModuleAccess, ModuleType};
@@ -140,6 +141,76 @@ impl CoreRuntime {
             enabled: main_config.mcp_access.enabled,
             hosts,
         }
+    }
+
+    pub fn mcp_effective_for_host(&self, host_id: &str) -> Option<EffectiveMcpHost> {
+        let (main_config, hosts_config) = &self.applied_config;
+        let settings = hosts_config.hosts.get(host_id)?;
+        let (monitor_meta, command_meta) = module_capability_maps(&self.core.module_factory);
+        let catalog = host_module_catalog(settings, &monitor_meta, &command_meta);
+        Some(resolve_effective_host(
+            &main_config.mcp_access,
+            &settings.mcp_access,
+            &catalog,
+        ))
+    }
+
+    /// Denial reason when an MCP session must not touch this host.
+    pub fn mcp_deny_host(&self, host_id: &str) -> Option<String> {
+        if !self.applied_config.0.mcp_access.enabled {
+            return Some("MCP access is disabled".to_string());
+        }
+        match self.mcp_effective_for_host(host_id) {
+            None => Some(format!("host '{host_id}' is not configured")),
+            Some(effective) if effective.mode == McpAccessMode::Off => {
+                Some(format!("host '{host_id}' is not exposed to MCP"))
+            }
+            Some(_) => None,
+        }
+    }
+
+    pub fn mcp_deny_command(&self, host_id: &str, command_id: &str) -> Option<String> {
+        if command_id == "_custom-command" {
+            return Some("GUI custom commands are not available on MCP sessions".to_string());
+        }
+        if let Some(reason) = self.mcp_deny_host(host_id) {
+            return Some(reason);
+        }
+        let effective = self.mcp_effective_for_host(host_id)?;
+        if !effective.commands.contains(command_id) {
+            return Some(format!(
+                "command '{command_id}' is not allowed for host '{host_id}' over MCP"
+            ));
+        }
+        None
+    }
+
+    pub fn mcp_deny_monitor(&self, host_id: &str, monitor_id: &str) -> Option<String> {
+        if let Some(reason) = self.mcp_deny_host(host_id) {
+            return Some(reason);
+        }
+        let effective = self.mcp_effective_for_host(host_id)?;
+        if !effective.monitors.contains(monitor_id) {
+            return Some(format!(
+                "monitor '{monitor_id}' is not allowed for host '{host_id}' over MCP"
+            ));
+        }
+        None
+    }
+
+    pub fn mcp_allowed_command_ids(&self, host_id: &str) -> std::collections::BTreeSet<String> {
+        self.mcp_effective_for_host(host_id)
+            .map(|effective| effective.commands)
+            .unwrap_or_default()
+    }
+
+    pub fn mcp_exposed_host_ids(&self) -> Vec<String> {
+        self.mcp_capabilities()
+            .hosts
+            .into_iter()
+            .filter(|host| host.mode != McpAccessMode::Off)
+            .map(|host| host.host_id)
+            .collect()
     }
 
     /// `send_config_errors` should be false when reconfigure follows, since it sends the new errors itself.

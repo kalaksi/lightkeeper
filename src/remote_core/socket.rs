@@ -78,8 +78,8 @@ pub fn prepare_and_bind(socket_path: &Path, role: SessionRole) -> Result<UnixLis
     }
 }
 
-/// Sets directory and socket group ownership for MCP access. Refuses the caller's primary group.
-pub fn apply_socket_group(socket_path: &Path, group_name: &str) -> io::Result<()> {
+/// Validates MCP `socket_group` exists and is not the core user's primary group (no chown).
+pub fn validate_socket_group(group_name: &str) -> io::Result<()> {
     let group = lookup_group(group_name)?;
     let our_uid = file_handler::effective_uid()?;
     let primary_gid = primary_gid(our_uid)?;
@@ -92,6 +92,13 @@ pub fn apply_socket_group(socket_path: &Path, group_name: &str) -> io::Result<()
             ),
         ));
     }
+    Ok(())
+}
+
+/// Sets directory and socket group ownership for MCP access. Refuses the caller's primary group.
+pub fn apply_socket_group(socket_path: &Path, group_name: &str) -> io::Result<()> {
+    validate_socket_group(group_name)?;
+    let group = lookup_group(group_name)?;
 
     if let Some(parent_dir) = socket_path.parent() {
         chown_gid(parent_dir, group.gid)?;

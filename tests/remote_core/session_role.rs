@@ -41,6 +41,12 @@ fn mcp_role_denies_config_and_secrets() {
             secret_value: String::new(),
         })
         .is_some());
+    assert!(SessionRole::Mcp
+        .denial_reason(&ClientMessage::CustomCommandsForHost {
+            request_id: 1,
+            host_id: "web1".into(),
+        })
+        .is_some());
     assert!(SessionRole::Full
         .denial_reason(&ClientMessage::GetConfig { request_id: 1 })
         .is_none());
@@ -132,9 +138,12 @@ fn apply_socket_group_refuses_primary_group() {
     let _listener = socket::bind_mcp_listener(&socket_path).unwrap();
 
     let primary = primary_group_name();
-    let error = socket::apply_socket_group(&socket_path, &primary).unwrap_err();
+    let error = socket::validate_socket_group(&primary).unwrap_err();
     assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
     assert!(error.to_string().contains("primary group"), "{}", error);
+
+    let error = socket::apply_socket_group(&socket_path, &primary).unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
 }
 
 fn primary_group_name() -> String {

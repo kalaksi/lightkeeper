@@ -91,3 +91,101 @@ fn mcp_capabilities_disabled_when_global_off() {
         assert!(host.commands.is_empty());
     }
 }
+
+#[test]
+fn mcp_deny_helpers_block_custom_and_unknown() {
+    let config_dir = crate::unique_target_dir("mcp-deny-helpers");
+    let config_dir_str = config_dir.to_string_lossy().to_string();
+    Configuration::write_initial_config(&config_dir).unwrap();
+    let (mut main_config, hosts, _groups) = Configuration::read(&config_dir_str).unwrap();
+    main_config.mcp_access = McpAccessGlobal {
+        enabled: true,
+        default_mode: McpAccessMode::ReadOnly,
+        default_modules: McpModulesMode::FollowHost,
+        ..McpAccessGlobal::default()
+    };
+    let runtime = crate::test_core_runtime(&main_config, &hosts, config_dir_str);
+    let host_id = hosts.hosts.keys().next().unwrap();
+
+    assert!(runtime
+        .mcp_deny_command(host_id, "_custom-command")
+        .unwrap()
+        .contains("custom commands"));
+    assert!(runtime
+        .mcp_deny_command(host_id, "not-a-real-command")
+        .unwrap()
+        .contains("not allowed"));
+}
+
+#[test]
+fn mcp_session_rejects_disallowed_execute() {
+    let _ = env_logger::Builder::from_default_env().is_test(true).try_init();
+
+    let (mut client, server) = UnixStream::pair().unwrap();
+    client.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+
+    let config_dir = crate::unique_target_dir("mcp-deny-execute");
+    let config_dir_str = config_dir.to_string_lossy().to_string();
+    Configuration::write_initial_config(&config_dir).unwrap();
+    let (mut main_config, hosts, _groups) = Configuration::read(&config_dir_str).unwrap();
+    main_config.mcp_access = McpAccessGlobal {
+        enabled: true,
+        default_mode: McpAccessMode::ReadOnly,
+        default_modules: McpModulesMode::None,
+        ..McpAccessGlobal::default()
+    };
+    let host_id = hosts.hosts.keys().next().cloned().unwrap();
+    let mut runtime = crate::test_core_runtime(&main_config, &hosts, config_dir_str);
+    let client_slots = Arc::new(ClientSlots::new());
+    assert!(client_slots.try_acquire());
+
+    let client_thread = thread::spawn(move || {
+        write_message(
+            &mut client,
+            &ClientMessage::Connect {
+                protocol_version: PROTOCOL_VERSION,
+            },
+        )
+        .unwrap();
+        let _ = read_message::<ServerMessage, _>(&mut client).unwrap();
+
+        write_message(
+            &mut client,
+            &ClientMessage::ExecuteCommand {
+                request_id: 9,
+                host_id,
+                command_id: "logs".into(),
+                parameters: Vec::new(),
+            },
+        )
+        .unwrap();
+
+        match read_message::<ServerMessage, _>(&mut client).unwrap() {
+            ServerMessage::Error {
+                request_id: Some(9),
+                code: lightkeeper::remote_core::protocol::RemoteErrorCode::InvalidRequest,
+                message,
+            } => {
+                assert!(
+                    message.contains("not allowed") || message.contains("not exposed"),
+                    "{}",
+                    message
+                );
+            }
+            _ => panic!("expected ExecuteCommand denial"),
+        }
+
+        write_message(&mut client, &ClientMessage::Disconnect).unwrap();
+        let mut buf = [0u8; 64];
+        loop {
+            match client.read(&mut buf) {
+                Ok(0) => break,
+                Ok(_) => continue,
+                Err(_) => break,
+            }
+        }
+    });
+
+    run_claimed_remote_client_session_as(server, &mut runtime, &client_slots, SessionRole::Mcp).unwrap();
+    client_thread.join().unwrap();
+}
