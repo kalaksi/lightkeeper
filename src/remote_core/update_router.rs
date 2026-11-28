@@ -23,15 +23,31 @@ pub enum UpdateRecipients {
 pub fn update_recipients(update: &UIUpdate, ownership: &HashMap<u64, u64>) -> UpdateRecipients {
     match update {
         UIUpdate::Host(data) => {
-            let invocation_id = data
-                .new_command_result
-                .as_ref()
-                .map(|(id, _)| *id)
-                .or_else(|| data.new_monitoring_data.as_ref().map(|(id, _)| *id).filter(|id| *id != 0))
-                .or_else(|| data.confirmation_requests.first().map(|request| request.invocation_id).filter(|id| *id != 0));
-            match invocation_id.and_then(|id| ownership.get(&id).copied()) {
-                Some(client_id) => UpdateRecipients::Owner(client_id),
-                None => UpdateRecipients::All,
+            if let Some((invocation_id, _)) = data.new_command_result.as_ref() {
+                match ownership.get(invocation_id).copied() {
+                    Some(client_id) => UpdateRecipients::Owner(client_id),
+                    None => UpdateRecipients::None,
+                }
+            }
+            else if let Some((invocation_id, _)) = data.new_monitoring_data.as_ref().filter(|(id, _)| *id != 0) {
+                match ownership.get(invocation_id).copied() {
+                    Some(client_id) => UpdateRecipients::Owner(client_id),
+                    None => UpdateRecipients::All,
+                }
+            }
+            else if let Some(invocation_id) = data
+                .confirmation_requests
+                .first()
+                .map(|request| request.invocation_id)
+                .filter(|id| *id != 0)
+            {
+                match ownership.get(&invocation_id).copied() {
+                    Some(client_id) => UpdateRecipients::Owner(client_id),
+                    None => UpdateRecipients::All,
+                }
+            }
+            else {
+                UpdateRecipients::All
             }
         }
         UIUpdate::Chart(response) => match ownership.get(&response.request_id).copied() {

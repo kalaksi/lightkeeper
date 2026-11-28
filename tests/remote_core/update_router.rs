@@ -42,6 +42,16 @@ fn unowned_monitor_update_is_shared() {
 }
 
 #[test]
+fn unowned_command_result_is_dropped() {
+    let ownership = HashMap::new();
+    let update = UIUpdate::Host(HostDisplayData {
+        new_command_result: Some((42, CommandResult::default())),
+        ..HostDisplayData::default()
+    });
+    assert_eq!(update_recipients(&update, &ownership), UpdateRecipients::None);
+}
+
+#[test]
 fn chart_response_goes_only_to_owner() {
     let mut ownership = HashMap::new();
     ownership.insert(7, 2);
