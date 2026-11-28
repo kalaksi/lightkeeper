@@ -129,12 +129,14 @@ impl CoreRuntime {
     }
 
     /// Per-host MCP capability view from cached policy + module metadata (not full GetConfig).
+    /// Hosts with MCP mode Off are omitted.
     pub fn mcp_capabilities(&self) -> McpCapabilities {
         let (monitor_meta, command_meta) = module_capability_maps(&self.core.module_factory);
         let mut hosts: Vec<_> = self
             .mcp_policy
             .hosts
             .iter()
+            .filter(|(_, effective)| effective.mode != McpAccessMode::Off)
             .map(|(host_id, effective)| McpHostCapability {
                 host_id: host_id.clone(),
                 mode: effective.mode,

@@ -85,11 +85,7 @@ fn mcp_capabilities_disabled_when_global_off() {
     let runtime = crate::test_core_runtime(&main_config, &hosts, config_dir_str);
     let capabilities = runtime.mcp_capabilities();
     assert!(!capabilities.enabled);
-    for host in &capabilities.hosts {
-        assert_eq!(host.mode, McpAccessMode::Off);
-        assert!(host.monitors.is_empty());
-        assert!(host.commands.is_empty());
-    }
+    assert!(capabilities.hosts.is_empty());
 }
 
 #[test]
