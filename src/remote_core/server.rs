@@ -174,15 +174,24 @@ fn run_remote_client_session_with_claim(
 }
 
 /// Returns hosts whose state was reset, for the GUI to re-initialize like local reload.
+/// Sends `InitialState` to the requesting session and every other connected GUI.
 fn reconfigure_and_resend_state(
     runtime: &mut CoreRuntime,
     session: &mut RemoteSession,
+    registry: &mut SessionRegistry,
     main_config: &Configuration,
     hosts_config: &Hosts,
 ) -> Result<Vec<String>, LkError> {
     // Update bus stays attached; start_timers pushes Timers through RuntimeEvent::Update.
     let reset_hosts = runtime.reconfigure(main_config, hosts_config);
-    session.send_message(&ServerMessage::InitialState(runtime.core.host_manager.borrow().get_display_data()))?;
+    let initial_state = ServerMessage::InitialState(runtime.core.host_manager.borrow().get_display_data());
+    session.send_message(&initial_state)?;
+    // Requester is temporarily removed from the registry while its message is handled.
+    for client_id in registry.client_ids() {
+        if let Some(other) = registry.get_mut(client_id) {
+            other.session.send_message(&initial_state)?;
+        }
+    }
     Ok(reset_hosts)
 }
 
@@ -451,7 +460,7 @@ fn run_registry_event_loop(
                 let keep = handle_one_client_message(
                     runtime,
                     &mut registered.session,
-                    &mut registry.ownership,
+                    registry,
                     client_id,
                     registered.writable,
                     registered.negotiated_version,
@@ -475,7 +484,7 @@ fn run_registry_event_loop(
 fn handle_one_client_message(
     runtime: &mut CoreRuntime,
     session: &mut RemoteSession,
-    ownership: &mut HashMap<u64, u64>,
+    registry: &mut SessionRegistry,
     client_id: u64,
     writable: bool,
     negotiated_version: u16,
@@ -510,7 +519,7 @@ fn handle_one_client_message(
                 parameters,
             } => match runtime.core.command_handler.execute(&host_id, &command_id, &parameters) {
                 Ok(invocation_id) => {
-                    note_owned(ownership, client_id, [invocation_id]);
+                    note_owned(&mut registry.ownership, client_id, [invocation_id]);
                     session.send_message(&ServerMessage::ExecuteCommand { request_id, invocation_id })?;
                 }
                 Err(error) => {
@@ -556,7 +565,7 @@ fn handle_one_client_message(
                 session.send_message(&ServerMessage::Ack { request_id })?;
             }
             ClientMessage::InterruptInvocation { request_id, invocation_id } => {
-                match ownership.get(&invocation_id) {
+                match registry.ownership.get(&invocation_id) {
                     Some(owner) if *owner != client_id => {
                         session.send_request_error(
                             request_id,
@@ -578,7 +587,7 @@ fn handle_one_client_message(
                         runtime.core.monitor_manager.refresh_monitors_of_category(&host_id, &category),
                     );
                 }
-                note_owned(ownership, client_id, invocation_ids);
+                note_owned(&mut registry.ownership, client_id, invocation_ids);
                 session.send_message(&ServerMessage::Ack { request_id })?;
             }
             ClientMessage::RefreshPlatformInfo { request_id, host_id } => {
@@ -607,17 +616,17 @@ fn handle_one_client_message(
                         }
                     }
                 };
-                note_owned(ownership, client_id, invocation_ids.iter().copied());
+                note_owned(&mut registry.ownership, client_id, invocation_ids.iter().copied());
                 session.send_message(&ServerMessage::RefreshInvocationIds { request_id, invocation_ids })?;
             }
             ClientMessage::RefreshMonitorsOfCategory { request_id, host_id, category } => {
                 let invocation_ids = runtime.core.monitor_manager.refresh_monitors_of_category(&host_id, &category);
-                note_owned(ownership, client_id, invocation_ids.iter().copied());
+                note_owned(&mut registry.ownership, client_id, invocation_ids.iter().copied());
                 session.send_message(&ServerMessage::RefreshInvocationIds { request_id, invocation_ids })?;
             }
             ClientMessage::RefreshCertificateMonitors { request_id } => {
                 let invocation_ids = runtime.core.monitor_manager.refresh_certificate_monitors();
-                note_owned(ownership, client_id, invocation_ids.iter().copied());
+                note_owned(&mut registry.ownership, client_id, invocation_ids.iter().copied());
                 session.send_message(&ServerMessage::RefreshInvocationIds { request_id, invocation_ids })?;
             }
             ClientMessage::ResolveTextEditorPath {
@@ -646,7 +655,7 @@ fn handle_one_client_message(
                     .download_editable_file(&host_id, &command_id, &remote_file_path)
                 {
                     Ok((invocation_id, _)) => {
-                        note_owned(ownership, client_id, [invocation_id]);
+                        note_owned(&mut registry.ownership, client_id, [invocation_id]);
                         session.send_message(&ServerMessage::DownloadEditableFileResult { request_id, invocation_id })?;
                     }
                     Err(error) => {
@@ -722,7 +731,7 @@ fn handle_one_client_message(
                     .and_then(|path| runtime.core.command_handler.upload_file(&host_id, &command_id, &path, force))
                 {
                     Ok(invocation_id) => {
-                        note_owned(ownership, client_id, [invocation_id]);
+                        note_owned(&mut registry.ownership, client_id, [invocation_id]);
                         session.send_message(&ServerMessage::UploadFileFromCacheResult { request_id, invocation_id })?;
                     }
                     Err(error) => {
@@ -794,7 +803,7 @@ fn handle_one_client_message(
                 // Soft updates (e.g. alert acks, show_charts) are applied in place and streamed like in local mode.
                 // Reset hosts are returned for the GUI to re-initialize, like local reload.
                 let reset_hosts = if !runtime.apply_soft_update(&main_config, &hosts_config) {
-                    reconfigure_and_resend_state(runtime, session, &main_config, &hosts_config)?
+                    reconfigure_and_resend_state(runtime, session, registry, &main_config, &hosts_config)?
                 }
                 else {
                     Vec::new()
@@ -868,7 +877,7 @@ fn handle_one_client_message(
                 // Reset hosts are intentionally not re-initialized; user or timer refreshes them.
                 if needs_reconfigure {
                     let (main_config, hosts_config) = runtime.applied_config.clone();
-                    reconfigure_and_resend_state(runtime, session, &main_config, &hosts_config)?;
+                    reconfigure_and_resend_state(runtime, session, registry, &main_config, &hosts_config)?;
                 }
                 session.send_message(&ServerMessage::SecretStoreActionResult {
                     request_id,
@@ -927,7 +936,7 @@ fn handle_one_client_message(
                 end_time,
             } => match runtime.get_metrics(&host_id, &monitor_id, start_time, end_time) {
                 Ok(invocation_id) => {
-                    note_owned(ownership, client_id, [invocation_id]);
+                    note_owned(&mut registry.ownership, client_id, [invocation_id]);
                     session.send_message(&ServerMessage::MetricsQuery { request_id, invocation_id })?;
                 }
                 Err(error) => {
@@ -943,7 +952,7 @@ fn handle_one_client_message(
                 end_time,
             } => match runtime.get_alerts(&host_id, &monitor_id, &search_text, start_time, end_time) {
                 Ok(invocation_id) => {
-                    note_owned(ownership, client_id, [invocation_id]);
+                    note_owned(&mut registry.ownership, client_id, [invocation_id]);
                     session.send_message(&ServerMessage::MetricsQuery { request_id, invocation_id })?;
                 }
                 Err(error) => {
@@ -1239,7 +1248,7 @@ impl CoreServer {
                     match handle_one_client_message(
                         &mut self.runtime,
                         &mut registered.session,
-                        &mut registry.ownership,
+                        registry,
                         client_id,
                         registered.writable,
                         registered.negotiated_version,
