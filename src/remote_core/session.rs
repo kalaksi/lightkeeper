@@ -6,16 +6,13 @@
 use std::collections::VecDeque;
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
-use std::sync::mpsc;
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::Duration;
 
 use crate::error::LkError;
-use crate::frontend;
 use crate::remote_core::protocol::{write_message, RemoteErrorCode, ServerMessage};
 
-const STOP_POLL_INTERVAL: Duration = Duration::from_millis(100);
 /// A client that doesn't read for this long is disconnected.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(30);
 /// Host updates can't be coalesced since they carry one-off results, so a client that falls this far behind
@@ -35,8 +32,6 @@ type SharedOutbox = Arc<(Mutex<Outbox>, Condvar)>;
 pub struct RemoteSession {
     outbox: SharedOutbox,
     writer_thread: Option<thread::JoinHandle<()>>,
-    stop_sender: Option<mpsc::Sender<()>>,
-    update_thread: Option<thread::JoinHandle<()>>,
 }
 
 impl RemoteSession {
@@ -50,8 +45,6 @@ impl RemoteSession {
         RemoteSession {
             outbox,
             writer_thread: Some(thread::spawn(move || Self::write_loop(stream, writer_outbox))),
-            stop_sender: None,
-            update_thread: None,
         }
     }
 
@@ -74,50 +67,14 @@ impl RemoteSession {
         self.send_message(&ServerMessage::error(Some(request_id), code, message))
     }
 
-    pub fn start_update_stream(&mut self, receiver: mpsc::Receiver<frontend::UIUpdate>) {
-        let (stop_sender, stop_receiver) = mpsc::channel();
-        let outbox = self.outbox.clone();
-        let thread = thread::spawn(move || loop {
-            match stop_receiver.try_recv() {
-                Ok(()) | Err(mpsc::TryRecvError::Disconnected) => return,
-                Err(mpsc::TryRecvError::Empty) => {}
-            }
-
-            let update = match receiver.recv_timeout(STOP_POLL_INTERVAL) {
-                Ok(update) => update,
-                Err(mpsc::RecvTimeoutError::Timeout) => continue,
-                Err(mpsc::RecvTimeoutError::Disconnected) => return,
-            };
-
-            let message = match update {
-                frontend::UIUpdate::Host(host_update) => ServerMessage::HostUpdate(host_update),
-                frontend::UIUpdate::Timers { hosts_secs_left, certs_secs_left } => {
-                    ServerMessage::Timers { hosts_secs_left, certs_secs_left }
-                }
-                frontend::UIUpdate::Chart(response) => ServerMessage::Chart(response),
-                frontend::UIUpdate::FatalError() => {
-                    log::error!("Stopping client session after a fatal core error");
-                    ServerMessage::error(None, RemoteErrorCode::Internal, "Core runtime crashed")
-                }
-                frontend::UIUpdate::Stop() => return,
-                frontend::UIUpdate::CoreConnectionChanged()
-                | frontend::UIUpdate::CommandResult(..)
-                | frontend::UIUpdate::ReplaceHosts(_)
-                | frontend::UIUpdate::NewsUpdated => continue,
-            };
-
-            if !Self::queue_update(&outbox, message) {
-                log::debug!("Stopping remote session update stream");
-                return;
-            }
-        });
-
-        self.stop_sender = Some(stop_sender);
-        self.update_thread = Some(thread);
-    }
-
-    pub(crate) fn halt_update_stream(&mut self) {
-        self.stop_updates();
+    /// Queues a pushed update (host/chart/timers). Disconnects the client if it falls too far behind.
+    pub fn send_update(&self, message: ServerMessage) -> Result<(), LkError> {
+        if Self::queue_update(&self.outbox, message) {
+            Ok(())
+        }
+        else {
+            Err(LkError::other("Client session is closed"))
+        }
     }
 
     /// Returns false if the session is closed.
@@ -182,24 +139,10 @@ impl RemoteSession {
         // Also ends the session's read loop.
         let _ = stream.shutdown(Shutdown::Both);
     }
-
-    fn stop_updates(&mut self) {
-        if let Some(stop_sender) = self.stop_sender.take() {
-            let _ = stop_sender.send(());
-        }
-
-        if let Some(thread) = self.update_thread.take() {
-            if let Err(error) = thread.join() {
-                log::error!("Remote session update thread failed: {:?}", error);
-            }
-        }
-    }
 }
 
 impl Drop for RemoteSession {
     fn drop(&mut self) {
-        self.stop_updates();
-
         let (lock, condvar) = &*self.outbox;
         if let Ok(mut outbox) = lock.lock() {
             outbox.closed = true;

@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
+use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::net::Shutdown;
@@ -15,18 +16,24 @@ use std::time::Duration;
 
 use crate::configuration::{Configuration, Groups, Hosts};
 use crate::error::{ErrorKind, LkError};
+use crate::frontend::UIUpdate;
 use crate::remote_core::protocol::{read_message, ClientMessage, RemoteErrorCode, SecretStoreAction, ServerMessage, PROTOCOL_VERSION};
 use crate::remote_core::runtime::CoreRuntime;
 use crate::remote_core::session::RemoteSession;
 use crate::remote_core::socket;
+use crate::remote_core::update_router::{
+    client_should_receive, server_message_for_update, update_recipients, UpdateRecipients,
+};
 use crate::secrets_manager::{self, SecretStoreStatus};
 
 const HANDSHAKE_READ_TIMEOUT: Duration = Duration::from_secs(5);
+/// TODO: assign real ids in session registry.
+const SESSION_CLIENT_ID: u64 = 1;
 
-/// Events for the runtime-owned session loop. Single client only until multi-client registry (A3);
-/// `client_id` and `Update` arrive in later steps.
+/// Events for the runtime-owned session loop.
 enum RuntimeEvent {
     ClientMessage(ClientMessage),
+    Update(UIUpdate),
     ClientDisconnected,
     ClientReadError(String),
 }
@@ -137,12 +144,9 @@ fn reconfigure_and_resend_state(
     main_config: &Configuration,
     hosts_config: &Hosts,
 ) -> Result<Vec<String>, LkError> {
-    session.halt_update_stream();
-    // Attach the observer before reconfigure so start_timers' first Timers push is not missed.
-    let update_receiver = runtime.new_update_receiver(false);
+    // Update bus stays attached; start_timers pushes Timers through RuntimeEvent::Update.
     let reset_hosts = runtime.reconfigure(main_config, hosts_config);
     session.send_message(&ServerMessage::InitialState(runtime.core.host_manager.borrow().get_display_data()))?;
-    session.start_update_stream(update_receiver);
     Ok(reset_hosts)
 }
 
@@ -154,7 +158,6 @@ fn reject_busy_client(stream: UnixStream) {
 }
 
 fn handle_connected_client_loop(stream: UnixStream, runtime: &mut CoreRuntime) -> Result<(), LkError> {
-    let update_receiver = runtime.new_update_receiver(true);
     // Writer owns a clone; the reader thread owns `stream` for subsequent ClientMessages.
     let mut session = RemoteSession::new(stream.try_clone()?);
     session.send_message(&ServerMessage::Connect {
@@ -166,16 +169,27 @@ fn handle_connected_client_loop(stream: UnixStream, runtime: &mut CoreRuntime) -
     session.send_message(&ServerMessage::InitialState(display_data))?;
     let (hosts_secs_left, certs_secs_left) = runtime.core.monitor_manager.timers_secs_left();
     session.send_message(&ServerMessage::Timers { hosts_secs_left, certs_secs_left })?;
-    session.start_update_stream(update_receiver);
 
     let (event_tx, event_rx) = mpsc::channel();
+    let (update_tx, update_rx) = mpsc::channel();
+    runtime.attach_session_updates(update_tx, true);
+    let update_event_tx = event_tx.clone();
+    let update_bridge = thread::spawn(move || {
+        while let Ok(update) = update_rx.recv() {
+            if update_event_tx.send(RuntimeEvent::Update(update)).is_err() {
+                break;
+            }
+        }
+    });
     let reader = thread::spawn(move || client_read_loop(stream, event_tx));
 
-    let result = handle_client_messages(&event_rx, runtime, &mut session);
+    let mut ownership = HashMap::new();
+    let result = handle_client_messages(&event_rx, runtime, &mut session, &mut ownership);
     runtime.clear_session_update_sender();
     // Unblocks a reader still waiting on the socket, then join so the claim guard can drop cleanly.
     drop(session);
     drop(event_rx);
+    let _ = update_bridge.join();
     if let Err(error) = reader.join() {
         log::error!("Client reader thread failed: {:?}", error);
     }
@@ -202,19 +216,68 @@ fn client_read_loop(mut stream: UnixStream, event_tx: mpsc::Sender<RuntimeEvent>
     }
 }
 
+fn note_owned(ownership: &mut HashMap<u64, u64>, invocation_ids: impl IntoIterator<Item = u64>) {
+    for invocation_id in invocation_ids {
+        ownership.insert(invocation_id, SESSION_CLIENT_ID);
+    }
+}
+
+fn dispatch_update(
+    session: &RemoteSession,
+    ownership: &mut HashMap<u64, u64>,
+    update: UIUpdate,
+) -> Result<(), LkError> {
+    let recipients = update_recipients(&update, ownership);
+    if !client_should_receive(&recipients, SESSION_CLIENT_ID) {
+        return Ok(());
+    }
+    if let UpdateRecipients::Owner(_) = &recipients {
+        match &update {
+            UIUpdate::Host(data) => {
+                if let Some((id, _)) = &data.new_command_result {
+                    ownership.remove(id);
+                }
+                else if let Some((id, _)) = &data.new_monitoring_data {
+                    ownership.remove(id);
+                }
+            }
+            UIUpdate::Chart(response) => {
+                ownership.remove(&response.request_id);
+            }
+            _ => {}
+        }
+    }
+    if let Some(message) = server_message_for_update(update) {
+        if matches!(&message, ServerMessage::Error { .. }) {
+            log::error!("Stopping client session after a fatal core error");
+        }
+        session.send_update(message)?;
+    }
+    Ok(())
+}
+
 fn handle_client_messages(
     events: &mpsc::Receiver<RuntimeEvent>,
     runtime: &mut CoreRuntime,
     session: &mut RemoteSession,
+    ownership: &mut HashMap<u64, u64>,
 ) -> Result<(), LkError> {
     loop {
-        let message = match events.recv() {
-            Ok(RuntimeEvent::ClientMessage(message)) => message,
-            Ok(RuntimeEvent::ClientDisconnected) => return Ok(()),
-            Ok(RuntimeEvent::ClientReadError(message)) => {
+        let event = match events.recv() {
+            Ok(event) => event,
+            Err(_) => return Ok(()),
+        };
+
+        let message = match event {
+            RuntimeEvent::ClientMessage(message) => message,
+            RuntimeEvent::Update(update) => {
+                dispatch_update(session, ownership, update)?;
+                continue;
+            }
+            RuntimeEvent::ClientDisconnected => return Ok(()),
+            RuntimeEvent::ClientReadError(message) => {
                 return Err(LkError::other(format!("Client read failed: {}", message)));
             }
-            Err(_) => return Ok(()),
         };
 
         match message {
@@ -229,6 +292,7 @@ fn handle_client_messages(
                 parameters,
             } => match runtime.core.command_handler.execute(&host_id, &command_id, &parameters) {
                 Ok(invocation_id) => {
+                    note_owned(ownership, [invocation_id]);
                     session.send_message(&ServerMessage::ExecuteCommand { request_id, invocation_id })?;
                 }
                 Err(error) => {
@@ -278,9 +342,13 @@ fn handle_client_messages(
                 session.send_message(&ServerMessage::Ack { request_id })?;
             }
             ClientMessage::RefreshHostMonitors { request_id, host_id } => {
+                let mut invocation_ids = Vec::new();
                 for category in runtime.core.monitor_manager.get_all_host_categories(&host_id) {
-                    let _invocation_ids = runtime.core.monitor_manager.refresh_monitors_of_category(&host_id, &category);
+                    invocation_ids.extend(
+                        runtime.core.monitor_manager.refresh_monitors_of_category(&host_id, &category),
+                    );
                 }
+                note_owned(ownership, invocation_ids);
                 session.send_message(&ServerMessage::Ack { request_id })?;
             }
             ClientMessage::RefreshPlatformInfo { request_id, host_id } => {
@@ -309,14 +377,17 @@ fn handle_client_messages(
                         }
                     }
                 };
+                note_owned(ownership, invocation_ids.iter().copied());
                 session.send_message(&ServerMessage::RefreshInvocationIds { request_id, invocation_ids })?;
             }
             ClientMessage::RefreshMonitorsOfCategory { request_id, host_id, category } => {
                 let invocation_ids = runtime.core.monitor_manager.refresh_monitors_of_category(&host_id, &category);
+                note_owned(ownership, invocation_ids.iter().copied());
                 session.send_message(&ServerMessage::RefreshInvocationIds { request_id, invocation_ids })?;
             }
             ClientMessage::RefreshCertificateMonitors { request_id } => {
                 let invocation_ids = runtime.core.monitor_manager.refresh_certificate_monitors();
+                note_owned(ownership, invocation_ids.iter().copied());
                 session.send_message(&ServerMessage::RefreshInvocationIds { request_id, invocation_ids })?;
             }
             ClientMessage::ResolveTextEditorPath {
@@ -345,6 +416,7 @@ fn handle_client_messages(
                     .download_editable_file(&host_id, &command_id, &remote_file_path)
                 {
                     Ok((invocation_id, _)) => {
+                        note_owned(ownership, [invocation_id]);
                         session.send_message(&ServerMessage::DownloadEditableFileResult { request_id, invocation_id })?;
                     }
                     Err(error) => {
@@ -420,6 +492,7 @@ fn handle_client_messages(
                     .and_then(|path| runtime.core.command_handler.upload_file(&host_id, &command_id, &path, force))
                 {
                     Ok(invocation_id) => {
+                        note_owned(ownership, [invocation_id]);
                         session.send_message(&ServerMessage::UploadFileFromCacheResult { request_id, invocation_id })?;
                     }
                     Err(error) => {
@@ -624,6 +697,7 @@ fn handle_client_messages(
                 end_time,
             } => match runtime.get_metrics(&host_id, &monitor_id, start_time, end_time) {
                 Ok(invocation_id) => {
+                    note_owned(ownership, [invocation_id]);
                     session.send_message(&ServerMessage::MetricsQuery { request_id, invocation_id })?;
                 }
                 Err(error) => {
@@ -639,6 +713,7 @@ fn handle_client_messages(
                 end_time,
             } => match runtime.get_alerts(&host_id, &monitor_id, &search_text, start_time, end_time) {
                 Ok(invocation_id) => {
+                    note_owned(ownership, [invocation_id]);
                     session.send_message(&ServerMessage::MetricsQuery { request_id, invocation_id })?;
                 }
                 Err(error) => {

@@ -25,7 +25,11 @@ pub struct CoreRuntime {
     /// Configuration that the running managers were last configured with.
     pub applied_config: (Configuration, configuration::Hosts),
     metrics_manager: Option<Arc<Mutex<MetricsManager>>>,
-    chart_session_sender: Arc<Mutex<Option<mpsc::Sender<frontend::UIUpdate>>>>,
+    /// Permanent HostManager/metrics observer. Producers always send here.
+    /// A bridge thread forwards each update to `session_update_sink` when set, otherwise drops it.
+    update_bus_tx: mpsc::Sender<frontend::UIUpdate>,
+    /// TODO: fan out to multiple session sinks in session registry.
+    session_update_sink: Arc<Mutex<Option<mpsc::Sender<frontend::UIUpdate>>>>,
 }
 
 impl CoreRuntime {
@@ -65,9 +69,22 @@ impl CoreRuntime {
             log::info!("Initialized {} host(s)", host_ids.len());
         }
 
-        let chart_session_sender = Arc::new(Mutex::new(None));
+        let (update_bus_tx, update_bus_rx) = mpsc::channel();
+        core.host_manager.borrow_mut().add_observer(update_bus_tx.clone());
+
+        let session_update_sink: Arc<Mutex<Option<mpsc::Sender<frontend::UIUpdate>>>> =
+            Arc::new(Mutex::new(None));
+        let sink_for_bus = session_update_sink.clone();
+        thread::spawn(move || {
+            while let Ok(update) = update_bus_rx.recv() {
+                if let Some(sender) = sink_for_bus.lock().unwrap().as_ref() {
+                    let _ = sender.send(update);
+                }
+            }
+        });
+
         let metrics_manager = if main_config.preferences.show_charts {
-            Some(Self::start_metrics(chart_session_sender.clone())?)
+            Some(Self::start_metrics(update_bus_tx.clone())?)
         }
         else {
             log::debug!("Charts are disabled.");
@@ -80,7 +97,8 @@ impl CoreRuntime {
             secret_store,
             applied_config: (main_config.clone(), hosts_config.clone()),
             metrics_manager,
-            chart_session_sender,
+            update_bus_tx,
+            session_update_sink,
         };
         runtime.attach_metrics_ingest();
 
@@ -92,18 +110,15 @@ impl CoreRuntime {
     }
 
     /// `send_config_errors` should be false when reconfigure follows, since it sends the new errors itself.
-    pub fn new_update_receiver(&mut self, send_config_errors: bool) -> mpsc::Receiver<frontend::UIUpdate> {
-        let (sender, receiver) = mpsc::channel();
-        self.core.host_manager.borrow_mut().add_observer(sender.clone());
+    pub fn attach_session_updates(&self, sender: mpsc::Sender<frontend::UIUpdate>, send_config_errors: bool) {
         if send_config_errors {
             self.core.host_manager.borrow().send_config_errors(&sender);
         }
-        *self.chart_session_sender.lock().unwrap() = Some(sender);
-        receiver
+        *self.session_update_sink.lock().unwrap() = Some(sender);
     }
 
     pub fn clear_session_update_sender(&self) {
-        *self.chart_session_sender.lock().unwrap() = None;
+        *self.session_update_sink.lock().unwrap() = None;
     }
 
     pub fn get_metrics(&self, host_id: &str, monitor_id: &str, start_time: i64, end_time: i64) -> Result<u64, LkError> {
@@ -238,7 +253,7 @@ impl CoreRuntime {
     pub fn refresh_metrics(&mut self, main_config: &Configuration) -> Result<(), LkError> {
         match (self.metrics_manager.is_some(), main_config.preferences.show_charts) {
             (false, true) => {
-                self.metrics_manager = Some(Self::start_metrics(self.chart_session_sender.clone())?);
+                self.metrics_manager = Some(Self::start_metrics(self.update_bus_tx.clone())?);
                 self.attach_metrics_ingest();
             }
             (true, false) => {
@@ -253,15 +268,11 @@ impl CoreRuntime {
         Ok(())
     }
 
-    fn start_metrics(
-        chart_session_sender: Arc<Mutex<Option<mpsc::Sender<frontend::UIUpdate>>>>,
-    ) -> Result<Arc<Mutex<MetricsManager>>, LkError> {
+    fn start_metrics(update_bus_tx: mpsc::Sender<frontend::UIUpdate>) -> Result<Arc<Mutex<MetricsManager>>, LkError> {
         let (metrics_update_sender, metrics_update_receiver) = mpsc::channel();
         thread::spawn(move || {
             while let Ok(update) = metrics_update_receiver.recv() {
-                if let Some(sender) = chart_session_sender.lock().unwrap().as_ref() {
-                    let _ = sender.send(update);
-                }
+                let _ = update_bus_tx.send(update);
             }
         });
 
