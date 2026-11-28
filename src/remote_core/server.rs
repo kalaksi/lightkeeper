@@ -410,12 +410,17 @@ fn dispatch_update(registry: &mut SessionRegistry, update: UIUpdate) -> Result<(
     match recipients {
         UpdateRecipients::All => {
             for (_id, registered) in registry.sessions() {
-                registered.session.send_update(message.clone())?;
+                // Slow / closed clients are dropped; keep fan-out going for the rest.
+                if registered.session.send_update(message.clone()).is_err() {
+                    let _ = registered.shutdown_stream.shutdown(Shutdown::Both);
+                }
             }
         }
         UpdateRecipients::Owner(client_id) => {
             if let Some(registered) = registry.get(client_id) {
-                registered.session.send_update(message)?;
+                if registered.session.send_update(message).is_err() {
+                    let _ = registered.shutdown_stream.shutdown(Shutdown::Both);
+                }
             }
         }
         UpdateRecipients::None => {}
