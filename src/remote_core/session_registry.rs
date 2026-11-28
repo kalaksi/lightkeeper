@@ -119,6 +119,15 @@ impl SessionRegistry {
     pub fn has_writable_session(&self) -> bool {
         self.sessions.values().any(|session| session.writable)
     }
+
+    /// Lowest client id among writable sessions (stable fallback for unowned confirmations).
+    pub fn writable_client_id(&self) -> Option<u64> {
+        self.sessions
+            .iter()
+            .filter(|(_, session)| session.writable)
+            .map(|(client_id, _)| *client_id)
+            .min()
+    }
 }
 
 /// Releases a slot when dropped (failed handshake or session end).

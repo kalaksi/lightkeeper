@@ -287,9 +287,9 @@ fn client_message_is_mutating(message: &ClientMessage) -> bool {
         | ClientMessage::RemoteEditorShellPlan { .. }
         | ClientMessage::FileTransferPlan { .. }
         | ClientMessage::ResolveTextEditorPath { .. }
-        | ClientMessage::HasCachedFileChanged { .. } => false,
+        | ClientMessage::HasCachedFileChanged { .. }
+        | ClientMessage::VerifyHostKey { .. } => false,
         ClientMessage::ExecuteCommand { .. }
-        | ClientMessage::VerifyHostKey { .. }
         | ClientMessage::InterruptInvocation { .. }
         | ClientMessage::RefreshHostMonitors { .. }
         | ClientMessage::RefreshPlatformInfo { .. }
@@ -395,7 +395,7 @@ fn forget_delivered_ownership(ownership: &mut HashMap<u64, u64>, update: &UIUpda
 }
 
 fn dispatch_update(registry: &mut SessionRegistry, update: UIUpdate) -> Result<(), LkError> {
-    let recipients = update_recipients(&update, &registry.ownership);
+    let recipients = update_recipients(&update, &registry.ownership, registry.writable_client_id());
     if let UpdateRecipients::Owner(_) = &recipients {
         forget_delivered_ownership(&mut registry.ownership, &update);
     }

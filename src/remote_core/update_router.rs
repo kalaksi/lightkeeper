@@ -20,10 +20,26 @@ pub enum UpdateRecipients {
 }
 
 /// Maps an update to recipients using `ownership` (`invocation_id` / chart `request_id` -> `client_id`).
-pub fn update_recipients(update: &UIUpdate, ownership: &HashMap<u64, u64>) -> UpdateRecipients {
+/// `writable_client_id` is the fallback target for confirmations with no living owner (timers, disconnect).
+pub fn update_recipients(
+    update: &UIUpdate,
+    ownership: &HashMap<u64, u64>,
+    writable_client_id: Option<u64>,
+) -> UpdateRecipients {
     match update {
         UIUpdate::Host(data) => {
-            if let Some((invocation_id, _)) = data.new_command_result.as_ref() {
+            if let Some(invocation_id) = data
+                .confirmation_requests
+                .first()
+                .map(|request| request.invocation_id)
+                .filter(|id| *id != 0)
+            {
+                match ownership.get(&invocation_id).copied().or(writable_client_id) {
+                    Some(client_id) => UpdateRecipients::Owner(client_id),
+                    None => UpdateRecipients::None,
+                }
+            }
+            else if let Some((invocation_id, _)) = data.new_command_result.as_ref() {
                 match ownership.get(invocation_id).copied() {
                     Some(client_id) => UpdateRecipients::Owner(client_id),
                     None => UpdateRecipients::None,
@@ -31,17 +47,6 @@ pub fn update_recipients(update: &UIUpdate, ownership: &HashMap<u64, u64>) -> Up
             }
             else if let Some((invocation_id, _)) = data.new_monitoring_data.as_ref().filter(|(id, _)| *id != 0) {
                 match ownership.get(invocation_id).copied() {
-                    Some(client_id) => UpdateRecipients::Owner(client_id),
-                    None => UpdateRecipients::All,
-                }
-            }
-            else if let Some(invocation_id) = data
-                .confirmation_requests
-                .first()
-                .map(|request| request.invocation_id)
-                .filter(|id| *id != 0)
-            {
-                match ownership.get(&invocation_id).copied() {
                     Some(client_id) => UpdateRecipients::Owner(client_id),
                     None => UpdateRecipients::All,
                 }
