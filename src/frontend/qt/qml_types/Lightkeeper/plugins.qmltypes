@@ -697,6 +697,7 @@ Module {
         Method { name: "clearFailedCoreConnection" }
         Method { name: "disconnectCore" }
         Method { name: "getCoreConnectionState"; type: "string" }
+        Method { name: "isCoreWritable"; type: "bool" }
         Method { name: "getCoreConnectionError"; type: "string" }
         Method { name: "isCoreVersionMismatch"; type: "bool" }
         Method { name: "isUsingRemoteCore"; type: "bool" }

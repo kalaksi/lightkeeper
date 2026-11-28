@@ -11,7 +11,8 @@ use std::time::{Duration, Instant};
 
 use lightkeeper::configuration::Configuration;
 use lightkeeper::remote_core::protocol::{
-    read_message, write_message, ClientMessage, RemoteErrorCode, ServerMessage, PROTOCOL_VERSION,
+    protocol_version, read_message, write_message, ClientMessage, RemoteErrorCode, ServerMessage,
+    PROTOCOL_MAJOR, PROTOCOL_MINOR_MIN, PROTOCOL_VERSION,
 };
 use lightkeeper::remote_core::server::{self, CoreListener};
 use lightkeeper::remote_core::socket::{self, SOCKET_DIR_MODE, SOCKET_FILE_MODE};
@@ -177,5 +178,50 @@ fn failed_handshake_releases_session_claim() {
     );
     drop(accepted);
     listener.release_session_claim();
+    drop(listener);
+}
+
+#[test]
+fn older_same_major_client_is_accepted() {
+    let _ = env_logger::Builder::from_default_env().is_test(true).try_init();
+
+    let socket_dir = crate::unique_target_dir("core-handshake-older-minor");
+    let socket_path = socket_dir.join("core.sock");
+    let listener = CoreListener::bind(socket_path.clone()).unwrap();
+
+    let config_dir = crate::unique_target_dir("core-handshake-older-config");
+    let config_dir_str = config_dir.to_string_lossy().to_string();
+    Configuration::write_initial_config(&config_dir).unwrap();
+    let (main_config, hosts, _groups) = Configuration::read(&config_dir_str).unwrap();
+    let mut runtime = crate::test_core_runtime(&main_config, &hosts, config_dir_str);
+
+    let older = protocol_version(PROTOCOL_MAJOR, PROTOCOL_MINOR_MIN);
+    assert_ne!(older, PROTOCOL_VERSION);
+
+    let connect_path = socket_path.clone();
+    let client = thread::spawn(move || {
+        let mut stream = UnixStream::connect(&connect_path).unwrap();
+        stream.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        write_message(
+            &mut stream,
+            &ClientMessage::Connect {
+                protocol_version: older,
+            },
+        )
+        .unwrap();
+
+        match read_message::<ServerMessage, _>(&mut stream).unwrap() {
+            ServerMessage::Connect { protocol_version, .. } => {
+                assert_eq!(protocol_version, older, "core should negotiate the client dialect");
+            }
+            _ => panic!("expected Connect"),
+        }
+
+        write_message(&mut stream, &ClientMessage::Disconnect).unwrap();
+    });
+
+    let incoming = listener.recv().unwrap().unwrap();
+    server::run_claimed_remote_client_session(incoming, &mut runtime, &listener.client_slots()).unwrap();
+    client.join().unwrap();
     drop(listener);
 }

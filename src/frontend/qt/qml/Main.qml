@@ -706,9 +706,13 @@ ApplicationWindow {
             || (root.usingRemoteCore && root.coreConnectionState !== "connected")
 
         if (root.usingRemoteCore && root.coreConnectionState === "connected") {
-            root.remoteCoreStatus = root.remoteCoreHostLabel !== ""
+            let status = root.remoteCoreHostLabel !== ""
                 ? "Connected to remote core " + root.remoteCoreHostLabel
                 : "Connected to remote core"
+            if (!LK.isCoreWritable()) {
+                status += " (read-only)"
+            }
+            root.remoteCoreStatus = status
         }
         else {
             root.remoteCoreStatus = ""

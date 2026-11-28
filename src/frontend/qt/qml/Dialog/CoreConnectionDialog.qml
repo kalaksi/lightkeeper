@@ -670,9 +670,13 @@ LightkeeperDialog {
         let hostLabel = root.formattedHostLabel()
 
         if (state === "connected") {
-            root.statusText = hostLabel !== ""
+            let status = hostLabel !== ""
                 ? "Connected to remote core - " + hostLabel
                 : "Connected to remote core"
+            if (!LK.isCoreWritable()) {
+                status += " (read-only)"
+            }
+            root.statusText = status
             root.statusHint = ""
             root.errorText = ""
         }

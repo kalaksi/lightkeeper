@@ -270,7 +270,10 @@ fn perform_handshake(
 
     loop {
         match read_message::<ServerMessage, _>(reader) {
-            Ok(ServerMessage::Connect { protocol_version: server_version, secret_store_status }) => {
+            Ok(ServerMessage::Connect {
+                protocol_version: server_version,
+                secret_store_status,
+            }) => {
                 if !is_compatible_server(server_version, PROTOCOL_VERSION, PROTOCOL_MINOR_MIN) {
                     return Err(HandshakeError {
                         message: format!(
@@ -588,6 +591,10 @@ impl RemoteCoreClient {
         self.status.lock().unwrap().secret_store_status
     }
 
+    pub fn is_writable(&self) -> bool {
+        self.status.lock().unwrap().writable
+    }
+
     fn secret_store_action(&self, action: SecretStoreAction) -> Result<(), LkError> {
         match self.send_message_result(PendingRpcKind::SecretStoreAction, |request_id| ClientMessage::SecretStoreAction {
             request_id,
@@ -824,7 +831,12 @@ impl RemoteCoreClient {
         }
 
         match perform_handshake(&mut stream, &mut reader, protocol_version) {
-            Ok(secret_store_status) => self.status.lock().unwrap().secret_store_status = Some(secret_store_status),
+            Ok(secret_store_status) => {
+                let mut status = self.status.lock().unwrap();
+                status.secret_store_status = Some(secret_store_status);
+                // Assume writable until SessionAccess arrives (or on older cores without that message).
+                status.writable = true;
+            }
             Err(error) => return Err(self.set_handshake_failed(error)),
         }
         if self.stopping.load(Ordering::SeqCst) {
@@ -943,6 +955,12 @@ impl RemoteCoreClient {
                 match message {
                     ServerMessage::Connect { protocol_version, .. } => {
                         ::log::warn!("Ignoring unexpected Connect after handshake (protocol {})", protocol_version,);
+                    }
+                    ServerMessage::SessionAccess { writable } => {
+                        if let Ok(mut status) = status.lock() {
+                            status.writable = writable;
+                        }
+                        let _ = frontend_update_sender.send(frontend::UIUpdate::CoreConnectionChanged());
                     }
                     ServerMessage::ExecuteCommand { request_id, invocation_id } => {
                         deliver_response(&pending_rpc, request_id, PendingRpcKind::ExecuteCommand, || {

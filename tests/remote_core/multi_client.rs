@@ -24,6 +24,34 @@ fn wait_for_connect_reply(stream: &mut UnixStream) -> ServerMessage {
     }
 }
 
+fn wait_for_server_message(stream: &mut UnixStream) -> ServerMessage {
+    stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    loop {
+        match read_message::<ServerMessage, _>(stream).unwrap() {
+            ServerMessage::InitialState(_)
+            | ServerMessage::Timers { .. }
+            | ServerMessage::HostUpdate(_)
+            | ServerMessage::Connect { .. } => {}
+            message => return message,
+        }
+    }
+}
+
+fn handshake_client(client: &mut UnixStream) -> bool {
+    write_message(
+        client,
+        &ClientMessage::Connect {
+            protocol_version: PROTOCOL_VERSION,
+        },
+    )
+    .unwrap();
+    assert!(matches!(wait_for_connect_reply(client), ServerMessage::Connect { .. }));
+    match wait_for_server_message(client) {
+        ServerMessage::SessionAccess { writable } => writable,
+        other => panic!("expected SessionAccess, got {:?}", std::mem::discriminant(&other)),
+    }
+}
+
 #[test]
 fn two_clients_can_connect() {
     let _ = env_logger::Builder::from_default_env().is_test(true).try_init();
@@ -38,23 +66,61 @@ fn two_clients_can_connect() {
     let (mut client2, server2) = UnixStream::pair().unwrap();
 
     let client_thread = thread::spawn(move || {
-        write_message(
-            &mut client1,
-            &ClientMessage::Connect {
-                protocol_version: PROTOCOL_VERSION,
-            },
-        )
-        .unwrap();
-        assert!(matches!(wait_for_connect_reply(&mut client1), ServerMessage::Connect { .. }));
+        assert!(handshake_client(&mut client1));
+        assert!(!handshake_client(&mut client2));
+        write_message(&mut client1, &ClientMessage::Disconnect).unwrap();
+        write_message(&mut client2, &ClientMessage::Disconnect).unwrap();
+    });
+
+    server::run_clients_for_test(&mut runtime, vec![server1, server2]).unwrap();
+    client_thread.join().unwrap();
+}
+
+#[test]
+fn read_only_client_cannot_mutate() {
+    let _ = env_logger::Builder::from_default_env().is_test(true).try_init();
+
+    let config_dir = crate::unique_target_dir("multi-client-readonly");
+    let config_dir_str = config_dir.to_string_lossy().to_string();
+    Configuration::write_initial_config(&config_dir).unwrap();
+    let (main_config, hosts, _groups) = Configuration::read(&config_dir_str).unwrap();
+    let mut runtime = crate::test_core_runtime(&main_config, &hosts, config_dir_str);
+
+    let (mut client1, server1) = UnixStream::pair().unwrap();
+    let (mut client2, server2) = UnixStream::pair().unwrap();
+
+    let client_thread = thread::spawn(move || {
+        assert!(handshake_client(&mut client1));
+        assert!(!handshake_client(&mut client2));
 
         write_message(
             &mut client2,
-            &ClientMessage::Connect {
-                protocol_version: PROTOCOL_VERSION,
+            &ClientMessage::RefreshHostMonitors {
+                request_id: 1,
+                host_id: String::from("localhost"),
             },
         )
         .unwrap();
-        assert!(matches!(wait_for_connect_reply(&mut client2), ServerMessage::Connect { .. }));
+        match wait_for_server_message(&mut client2) {
+            ServerMessage::Error {
+                request_id: Some(1),
+                code: RemoteErrorCode::ReadOnly,
+                ..
+            } => {}
+            other => panic!("expected ReadOnly, got {:?}", std::mem::discriminant(&other)),
+        }
+
+        write_message(
+            &mut client2,
+            &ClientMessage::GetConfig {
+                request_id: 2,
+            },
+        )
+        .unwrap();
+        match wait_for_server_message(&mut client2) {
+            ServerMessage::Config { request_id: 2, .. } => {}
+            other => panic!("expected Config, got {:?}", std::mem::discriminant(&other)),
+        }
 
         write_message(&mut client1, &ClientMessage::Disconnect).unwrap();
         write_message(&mut client2, &ClientMessage::Disconnect).unwrap();

@@ -70,6 +70,7 @@ pub struct LkBackend {
     getCoreConnectionError: qt_method!(fn(&self) -> QString),
     isCoreVersionMismatch: qt_method!(fn(&self) -> bool),
     isUsingRemoteCore: qt_method!(fn(&self) -> bool),
+    isCoreWritable: qt_method!(fn(&self) -> bool),
     isCoreAutoConnectSkipped: qt_method!(fn(&self) -> bool),
     getCoreHostKeyChallenge: qt_method!(fn(&self) -> QVariantMap),
     clearCoreHostKeyChallenge: qt_method!(fn(&mut self)),
@@ -875,6 +876,13 @@ impl LkBackend {
 
     fn isUsingRemoteCore(&self) -> bool {
         self.using_remote
+    }
+
+    fn isCoreWritable(&self) -> bool {
+        match &self.remote_client {
+            Some(client) => client.is_writable(),
+            None => true,
+        }
     }
 
     fn isCoreAutoConnectSkipped(&self) -> bool {

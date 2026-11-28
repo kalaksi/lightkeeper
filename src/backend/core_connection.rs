@@ -30,7 +30,7 @@ impl Display for CoreConnectionState {
     }
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct CoreConnectionStatus {
     pub state: CoreConnectionState,
     /// Last actionable transport or handshake error for the UI.
@@ -39,6 +39,21 @@ pub struct CoreConnectionStatus {
     pub version_mismatch: bool,
     /// Received in handshake and secret store action results.
     pub secret_store_status: Option<SecretStoreStatus>,
+    /// False when this desktop is a read-only observer on a multi-client core.
+    /// Defaults to true until `SessionAccess` says otherwise (or on older cores).
+    pub writable: bool,
+}
+
+impl Default for CoreConnectionStatus {
+    fn default() -> Self {
+        Self {
+            state: CoreConnectionState::default(),
+            last_error: None,
+            version_mismatch: false,
+            secret_store_status: None,
+            writable: true,
+        }
+    }
 }
 
 impl CoreConnectionStatus {
@@ -53,6 +68,7 @@ impl CoreConnectionStatus {
                 self.last_error = None;
                 self.version_mismatch = false;
                 self.secret_store_status = None;
+                self.writable = false;
             }
             CoreConnectionState::Failed => {}
             _ => {}
@@ -64,5 +80,6 @@ impl CoreConnectionStatus {
         self.last_error = Some(message.into());
         self.version_mismatch = false;
         self.secret_store_status = None;
+        self.writable = false;
     }
 }

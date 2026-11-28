@@ -19,7 +19,7 @@ use crate::error::{ErrorKind, LkError};
 use crate::frontend::UIUpdate;
 use crate::remote_core::protocol::{
     is_compatible_client, protocol_major, protocol_minor, read_message, ClientMessage, RemoteErrorCode,
-    SecretStoreAction, ServerMessage, PROTOCOL_VERSION,
+    SecretStoreAction, ServerMessage, PROTOCOL_VERSION, SESSION_ACCESS_MINOR,
 };
 use crate::remote_core::runtime::CoreRuntime;
 use crate::remote_core::session::RemoteSession;
@@ -211,7 +211,8 @@ fn handle_connected_client_loop(
         }
     });
 
-    let client_id = match admit_connected_client(stream, runtime, &mut registry, event_tx, negotiated_version) {
+    let client_id = match admit_connected_client(stream, runtime, &mut registry, event_tx, negotiated_version)
+    {
         Ok(client_id) => client_id,
         Err(error) => {
             runtime.clear_session_update_sender();
@@ -236,12 +237,16 @@ fn admit_connected_client(
     event_tx: mpsc::Sender<RuntimeEvent>,
     negotiated_version: u16,
 ) -> Result<u64, LkError> {
+    let writable = !registry.has_writable_session();
     let shutdown_stream = stream.try_clone()?;
     let session = RemoteSession::new(stream.try_clone()?);
     session.send_message(&ServerMessage::Connect {
         protocol_version: negotiated_version,
         secret_store_status: runtime.secret_store.status()?,
     })?;
+    if protocol_minor(negotiated_version) >= SESSION_ACCESS_MINOR {
+        session.send_message(&ServerMessage::SessionAccess { writable })?;
+    }
 
     let display_data = runtime.core.host_manager.borrow().get_display_data();
     session.send_message(&ServerMessage::InitialState(display_data))?;
@@ -251,9 +256,84 @@ fn admit_connected_client(
     let client_id = registry.insert(RegisteredSession {
         session,
         shutdown_stream,
+        writable,
+        negotiated_version,
     });
     thread::spawn(move || client_read_loop(stream, client_id, event_tx));
     Ok(client_id)
+}
+
+fn client_message_is_mutating(message: &ClientMessage) -> bool {
+    match message {
+        ClientMessage::Disconnect
+        | ClientMessage::Connect { .. }
+        | ClientMessage::CommandsForHost { .. }
+        | ClientMessage::CommandForHost { .. }
+        | ClientMessage::CustomCommandsForHost { .. }
+        | ClientMessage::AllHostCategories { .. }
+        | ClientMessage::GetConfig { .. }
+        | ClientMessage::GetMetrics { .. }
+        | ClientMessage::GetAlerts { .. }
+        | ClientMessage::TerminalShellPlan { .. }
+        | ClientMessage::RemoteEditorShellPlan { .. }
+        | ClientMessage::FileTransferPlan { .. }
+        | ClientMessage::ResolveTextEditorPath { .. }
+        | ClientMessage::HasCachedFileChanged { .. } => false,
+        ClientMessage::ExecuteCommand { .. }
+        | ClientMessage::VerifyHostKey { .. }
+        | ClientMessage::InterruptInvocation { .. }
+        | ClientMessage::RefreshHostMonitors { .. }
+        | ClientMessage::RefreshPlatformInfo { .. }
+        | ClientMessage::RefreshPlatformInfoAll { .. }
+        | ClientMessage::RefreshMonitorsForCommand { .. }
+        | ClientMessage::RefreshMonitorsOfCategory { .. }
+        | ClientMessage::RefreshCertificateMonitors { .. }
+        | ClientMessage::DownloadEditableFile { .. }
+        | ClientMessage::WriteCachedFile { .. }
+        | ClientMessage::RemoveCachedFile { .. }
+        | ClientMessage::UploadFileFromCache { .. }
+        | ClientMessage::WriteConfig { .. }
+        | ClientMessage::ApplyConfig { .. }
+        | ClientMessage::StoreSecret { .. }
+        | ClientMessage::RemoveSecret { .. }
+        | ClientMessage::SecretStoreAction { .. } => true,
+    }
+}
+
+fn client_message_request_id(message: &ClientMessage) -> Option<u64> {
+    match message {
+        ClientMessage::Disconnect | ClientMessage::Connect { .. } => None,
+        ClientMessage::ExecuteCommand { request_id, .. }
+        | ClientMessage::CommandsForHost { request_id, .. }
+        | ClientMessage::CommandForHost { request_id, .. }
+        | ClientMessage::CustomCommandsForHost { request_id, .. }
+        | ClientMessage::AllHostCategories { request_id, .. }
+        | ClientMessage::VerifyHostKey { request_id, .. }
+        | ClientMessage::InterruptInvocation { request_id, .. }
+        | ClientMessage::RefreshHostMonitors { request_id, .. }
+        | ClientMessage::RefreshPlatformInfo { request_id, .. }
+        | ClientMessage::RefreshPlatformInfoAll { request_id, .. }
+        | ClientMessage::RefreshMonitorsForCommand { request_id, .. }
+        | ClientMessage::RefreshMonitorsOfCategory { request_id, .. }
+        | ClientMessage::RefreshCertificateMonitors { request_id, .. }
+        | ClientMessage::ResolveTextEditorPath { request_id, .. }
+        | ClientMessage::DownloadEditableFile { request_id, .. }
+        | ClientMessage::WriteCachedFile { request_id, .. }
+        | ClientMessage::RemoveCachedFile { request_id, .. }
+        | ClientMessage::HasCachedFileChanged { request_id, .. }
+        | ClientMessage::UploadFileFromCache { request_id, .. }
+        | ClientMessage::GetConfig { request_id, .. }
+        | ClientMessage::WriteConfig { request_id, .. }
+        | ClientMessage::ApplyConfig { request_id, .. }
+        | ClientMessage::StoreSecret { request_id, .. }
+        | ClientMessage::RemoveSecret { request_id, .. }
+        | ClientMessage::SecretStoreAction { request_id, .. }
+        | ClientMessage::TerminalShellPlan { request_id, .. }
+        | ClientMessage::RemoteEditorShellPlan { request_id, .. }
+        | ClientMessage::FileTransferPlan { request_id, .. }
+        | ClientMessage::GetMetrics { request_id, .. }
+        | ClientMessage::GetAlerts { request_id, .. } => Some(*request_id),
+    }
 }
 
 fn client_read_loop(mut stream: UnixStream, client_id: u64, event_tx: mpsc::Sender<RuntimeEvent>) {
@@ -373,6 +453,8 @@ fn run_registry_event_loop(
                     &mut registered.session,
                     &mut registry.ownership,
                     client_id,
+                    registered.writable,
+                    registered.negotiated_version,
                     message,
                 )?;
                 if keep {
@@ -395,8 +477,27 @@ fn handle_one_client_message(
     session: &mut RemoteSession,
     ownership: &mut HashMap<u64, u64>,
     client_id: u64,
+    writable: bool,
+    negotiated_version: u16,
     message: ClientMessage,
 ) -> Result<bool, LkError> {
+    if !writable && client_message_is_mutating(&message) {
+        let detail = "This desktop is read-only; another client holds write access";
+        let code = if protocol_minor(negotiated_version) >= SESSION_ACCESS_MINOR {
+            RemoteErrorCode::ReadOnly
+        }
+        else {
+            RemoteErrorCode::InvalidRequest
+        };
+        if let Some(request_id) = client_message_request_id(&message) {
+            session.send_request_error(request_id, code, detail)?;
+        }
+        else {
+            session.send_error(code, detail)?;
+        }
+        return Ok(true);
+    }
+
     match message {
             ClientMessage::Disconnect => return Ok(false),
             ClientMessage::Connect { .. } => {
@@ -1140,6 +1241,8 @@ impl CoreServer {
                         &mut registered.session,
                         &mut registry.ownership,
                         client_id,
+                        registered.writable,
+                        registered.negotiated_version,
                         message,
                     ) {
                         Ok(true) => {
@@ -1193,7 +1296,6 @@ fn handshake_and_admit(
         Err(error) => return Err(error.into()),
     };
 
-    // Same major and client minor <= core minor. Reply with the client's version (negotiated dialect).
     if !is_compatible_client(protocol_version, PROTOCOL_VERSION) {
         let session = RemoteSession::new(stream.try_clone()?);
         session.send_error(

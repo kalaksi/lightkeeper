@@ -21,10 +21,12 @@ use crate::secrets_manager::SecretStoreStatus;
 /// Major 0 keeps the historical encoding: the u16 value is the minor (19, 20, ...).
 /// Major >= 1 uses `(major << 8) | minor`.
 pub const PROTOCOL_MAJOR: u8 = 0;
-pub const PROTOCOL_MINOR: u8 = 19;
+pub const PROTOCOL_MINOR: u8 = 20;
 /// Oldest major-0 minor the desktop still speaks when downgrading to older cores.
 pub const PROTOCOL_MINOR_MIN: u8 = 19;
 pub const PROTOCOL_VERSION: u16 = protocol_version(PROTOCOL_MAJOR, PROTOCOL_MINOR);
+/// Minor that speaks `SessionAccess` / `ReadOnly` (append-only wire additions).
+pub const SESSION_ACCESS_MINOR: u8 = 20;
 pub const MAX_FRAME_SIZE: usize = 16 * 1024 * 1024;
 
 pub const fn protocol_version(major: u8, minor: u8) -> u16 {
@@ -82,6 +84,7 @@ pub enum RemoteErrorCode {
     InvalidRequest = 2,
     Internal = 3,
     SecretStoreLocked = 4,
+    ReadOnly = 5,
 }
 
 impl fmt::Display for RemoteErrorCode {
@@ -92,6 +95,7 @@ impl fmt::Display for RemoteErrorCode {
             RemoteErrorCode::InvalidRequest => write!(formatter, "invalid_request"),
             RemoteErrorCode::Internal => write!(formatter, "internal"),
             RemoteErrorCode::SecretStoreLocked => write!(formatter, "secret_store_locked"),
+            RemoteErrorCode::ReadOnly => write!(formatter, "read_only"),
         }
     }
 }
@@ -265,6 +269,7 @@ pub enum ClientMessage {
 
 #[derive(Clone, Serialize, Deserialize)]
 pub enum ServerMessage {
+    // TODO(next major): fold SessionAccess.writable into Connect (field add breaks minor compat).
     Connect {
         protocol_version: u16,
         secret_store_status: SecretStoreStatus,
@@ -377,6 +382,11 @@ pub enum ServerMessage {
     FileTransferPlanResult {
         request_id: u64,
         plan: FileTransferPlan,
+    },
+    /// First GUI is writable; later GUIs are read-only observers (`SESSION_ACCESS_MINOR`+).
+    /// Separate from Connect so minor 19 stays wire-compatible; drop after next major folds it in.
+    SessionAccess {
+        writable: bool,
     },
 }
 
