@@ -23,6 +23,14 @@ use crate::secrets_manager::{self, SecretStoreStatus};
 
 const HANDSHAKE_READ_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// Events for the runtime-owned session loop. Single client only until multi-client registry (A3);
+/// `client_id` and `Update` arrive in later steps.
+enum RuntimeEvent {
+    ClientMessage(ClientMessage),
+    ClientDisconnected,
+    ClientReadError(String),
+}
+
 enum SessionClaim {
     Claim,
     AlreadyClaimed,
@@ -119,7 +127,7 @@ fn run_remote_client_session_with_claim(
     }
 
     stream.set_read_timeout(None)?;
-    handle_connected_client_loop(&mut stream, runtime)
+    handle_connected_client_loop(stream, runtime)
 }
 
 /// Returns hosts whose state was reset, for the GUI to re-initialize like local reload.
@@ -145,8 +153,9 @@ fn reject_busy_client(stream: UnixStream) {
     }
 }
 
-fn handle_connected_client_loop(stream: &mut UnixStream, runtime: &mut CoreRuntime) -> Result<(), LkError> {
+fn handle_connected_client_loop(stream: UnixStream, runtime: &mut CoreRuntime) -> Result<(), LkError> {
     let update_receiver = runtime.new_update_receiver(true);
+    // Writer owns a clone; the reader thread owns `stream` for subsequent ClientMessages.
     let mut session = RemoteSession::new(stream.try_clone()?);
     session.send_message(&ServerMessage::Connect {
         protocol_version: PROTOCOL_VERSION,
@@ -159,17 +168,53 @@ fn handle_connected_client_loop(stream: &mut UnixStream, runtime: &mut CoreRunti
     session.send_message(&ServerMessage::Timers { hosts_secs_left, certs_secs_left })?;
     session.start_update_stream(update_receiver);
 
-    let result = handle_client_messages(stream, runtime, &mut session);
+    let (event_tx, event_rx) = mpsc::channel();
+    let reader = thread::spawn(move || client_read_loop(stream, event_tx));
+
+    let result = handle_client_messages(&event_rx, runtime, &mut session);
     runtime.clear_session_update_sender();
+    // Unblocks a reader still waiting on the socket, then join so the claim guard can drop cleanly.
+    drop(session);
+    drop(event_rx);
+    if let Err(error) = reader.join() {
+        log::error!("Client reader thread failed: {:?}", error);
+    }
     result
 }
 
-fn handle_client_messages(stream: &mut UnixStream, runtime: &mut CoreRuntime, session: &mut RemoteSession) -> Result<(), LkError> {
+fn client_read_loop(mut stream: UnixStream, event_tx: mpsc::Sender<RuntimeEvent>) {
     loop {
-        let message = match read_message::<ClientMessage, _>(stream) {
-            Ok(message) => message,
-            Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => return Ok(()),
-            Err(error) => return Err(error.into()),
+        match read_message::<ClientMessage, _>(&mut stream) {
+            Ok(message) => {
+                if event_tx.send(RuntimeEvent::ClientMessage(message)).is_err() {
+                    break;
+                }
+            }
+            Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => {
+                let _ = event_tx.send(RuntimeEvent::ClientDisconnected);
+                break;
+            }
+            Err(error) => {
+                let _ = event_tx.send(RuntimeEvent::ClientReadError(error.to_string()));
+                break;
+            }
+        }
+    }
+}
+
+fn handle_client_messages(
+    events: &mpsc::Receiver<RuntimeEvent>,
+    runtime: &mut CoreRuntime,
+    session: &mut RemoteSession,
+) -> Result<(), LkError> {
+    loop {
+        let message = match events.recv() {
+            Ok(RuntimeEvent::ClientMessage(message)) => message,
+            Ok(RuntimeEvent::ClientDisconnected) => return Ok(()),
+            Ok(RuntimeEvent::ClientReadError(message)) => {
+                return Err(LkError::other(format!("Client read failed: {}", message)));
+            }
+            Err(_) => return Ok(()),
         };
 
         match message {
