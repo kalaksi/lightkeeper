@@ -83,6 +83,17 @@ pub fn run_remote_client_session(
 /// Runs several already-paired client streams on one runtime (integration tests).
 /// Each stream must send `Connect` before its turn in the handshake sequence.
 pub fn run_clients_for_test(runtime: &mut CoreRuntime, streams: Vec<UnixStream>) -> Result<(), LkError> {
+    run_clients_for_test_as(
+        runtime,
+        streams.into_iter().map(|stream| (stream, SessionRole::Full)).collect(),
+    )
+}
+
+/// Like `run_clients_for_test`, with an explicit role per stream (GUI + MCP coexistence tests).
+pub fn run_clients_for_test_as(
+    runtime: &mut CoreRuntime,
+    clients: Vec<(UnixStream, SessionRole)>,
+) -> Result<(), LkError> {
     let client_slots = ClientSlots::new();
     let mut registry = SessionRegistry::new();
     let (event_tx, event_rx) = mpsc::channel();
@@ -97,14 +108,14 @@ pub fn run_clients_for_test(runtime: &mut CoreRuntime, streams: Vec<UnixStream>)
         }
     });
 
-    for stream in streams {
-        if !client_slots.try_acquire(SessionRole::Full) {
+    for (stream, role) in clients {
+        if !client_slots.try_acquire(role) {
             runtime.clear_session_update_sender();
             let _ = update_bridge.join();
             return Err(LkError::other("Client limit reached"));
         }
-        if let Err(error) = handshake_and_admit(stream, runtime, &mut registry, event_tx.clone(), SessionRole::Full) {
-            client_slots.release(SessionRole::Full);
+        if let Err(error) = handshake_and_admit(stream, runtime, &mut registry, event_tx.clone(), role) {
+            client_slots.release(role);
             runtime.clear_session_update_sender();
             let _ = update_bridge.join();
             return Err(error);
