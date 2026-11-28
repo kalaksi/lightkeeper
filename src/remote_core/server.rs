@@ -570,20 +570,9 @@ fn handle_one_client_message(
                 session.send_message(&ServerMessage::Ack { request_id })?;
             }
             ClientMessage::InterruptInvocation { request_id, invocation_id } => {
-                match registry.ownership.get(&invocation_id) {
-                    Some(owner) if *owner != client_id => {
-                        session.send_request_error(
-                            request_id,
-                            RemoteErrorCode::InvalidRequest,
-                            "invocation is owned by another client",
-                        )?;
-                    }
-                    _ => {
-                        // Unowned (e.g. scheduled) or owned by this client.
-                        runtime.core.command_handler.interrupt_invocation(invocation_id);
-                        session.send_message(&ServerMessage::Ack { request_id })?;
-                    }
-                }
+                // GUI may interrupt any invocation (including other clients' / MCP later). RO still blocked above.
+                runtime.core.command_handler.interrupt_invocation(invocation_id);
+                session.send_message(&ServerMessage::Ack { request_id })?;
             }
             ClientMessage::RefreshHostMonitors { request_id, host_id } => {
                 let mut invocation_ids = Vec::new();
