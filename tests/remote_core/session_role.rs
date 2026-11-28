@@ -70,10 +70,8 @@ fn mcp_session_rejects_write_config() {
         )
         .unwrap();
 
-        // Connect + InitialState + Timers
-        for _ in 0..3 {
-            let _ = read_message::<ServerMessage, _>(&mut client).unwrap();
-        }
+        // MCP sessions only get Connect (capabilities via GetMcpCapabilities).
+        let _ = read_message::<ServerMessage, _>(&mut client).unwrap();
 
         write_message(
             &mut client,

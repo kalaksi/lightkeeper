@@ -47,9 +47,7 @@ fn get_mcp_capabilities_returns_filtered_hosts() {
             },
         )
         .unwrap();
-        for _ in 0..3 {
-            let _ = read_message::<ServerMessage, _>(&mut client).unwrap();
-        }
+        let _ = read_message::<ServerMessage, _>(&mut client).unwrap();
 
         write_message(&mut client, &ClientMessage::GetMcpCapabilities { request_id: 7 }).unwrap();
         match read_message::<ServerMessage, _>(&mut client).unwrap() {

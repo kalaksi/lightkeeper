@@ -297,10 +297,13 @@ fn admit_connected_client(
         session.send_message(&ServerMessage::SessionAccess { writable })?;
     }
 
-    let display_data = runtime.core.host_manager.borrow().get_display_data();
-    session.send_message(&ServerMessage::InitialState(display_data))?;
-    let (hosts_secs_left, certs_secs_left) = runtime.core.monitor_manager.timers_secs_left();
-    session.send_message(&ServerMessage::Timers { hosts_secs_left, certs_secs_left })?;
+    // MCP uses GetMcpCapabilities instead of the full GUI InitialState / timer stream.
+    if role == SessionRole::Full {
+        let display_data = runtime.core.host_manager.borrow().get_display_data();
+        session.send_message(&ServerMessage::InitialState(display_data))?;
+        let (hosts_secs_left, certs_secs_left) = runtime.core.monitor_manager.timers_secs_left();
+        session.send_message(&ServerMessage::Timers { hosts_secs_left, certs_secs_left })?;
+    }
 
     let client_id = registry.insert(RegisteredSession {
         session,
