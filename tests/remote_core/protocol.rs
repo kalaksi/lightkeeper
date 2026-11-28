@@ -4,8 +4,34 @@
  */
 
 use lightkeeper::remote_core::protocol::{
-    read_message, write_message, ClientMessage, ServerMessage, MAX_FRAME_SIZE, PROTOCOL_VERSION,
+    is_compatible_client, is_compatible_server, protocol_major, protocol_minor, protocol_version,
+    read_message, write_message, ClientMessage, ServerMessage, MAX_FRAME_SIZE, PROTOCOL_MAJOR,
+    PROTOCOL_MINOR, PROTOCOL_MINOR_MIN, PROTOCOL_VERSION,
 };
+
+#[test]
+fn protocol_semver_encoding_keeps_major_zero_as_plain_minor() {
+    assert_eq!(protocol_version(0, 19), 19);
+    assert_eq!(protocol_version(0, 20), 20);
+    assert_eq!(protocol_version(1, 0), 256);
+    assert_eq!(protocol_major(19), 0);
+    assert_eq!(protocol_minor(19), 19);
+    assert_eq!(protocol_major(256), 1);
+    assert_eq!(protocol_minor(256), 0);
+    assert_eq!(PROTOCOL_VERSION, protocol_version(PROTOCOL_MAJOR, PROTOCOL_MINOR));
+}
+
+#[test]
+fn protocol_compatibility_allows_older_same_major_clients() {
+    assert!(is_compatible_client(19, 20));
+    assert!(is_compatible_client(20, 20));
+    assert!(!is_compatible_client(21, 20));
+    assert!(!is_compatible_client(256, 20));
+    assert!(is_compatible_server(19, 20, PROTOCOL_MINOR_MIN));
+    assert!(is_compatible_server(20, 20, PROTOCOL_MINOR_MIN));
+    assert!(!is_compatible_server(18, 20, PROTOCOL_MINOR_MIN));
+    assert!(!is_compatible_server(21, 20, PROTOCOL_MINOR_MIN));
+}
 
 #[test]
 fn framed_message_roundtrip_works() {

@@ -35,7 +35,7 @@ pub struct CoreConnectionStatus {
     pub state: CoreConnectionState,
     /// Last actionable transport or handshake error for the UI.
     pub last_error: Option<String>,
-    /// Desktop and core protocol versions differ, core needs an upgrade (or downgrade).
+    /// No compatible protocol major/minor overlap (after desktop downgrade attempts).
     pub version_mismatch: bool,
     /// Received in handshake and secret store action results.
     pub secret_store_status: Option<SecretStoreStatus>,

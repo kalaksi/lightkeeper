@@ -17,7 +17,10 @@ use std::time::Duration;
 use crate::configuration::{Configuration, Groups, Hosts};
 use crate::error::{ErrorKind, LkError};
 use crate::frontend::UIUpdate;
-use crate::remote_core::protocol::{read_message, ClientMessage, RemoteErrorCode, SecretStoreAction, ServerMessage, PROTOCOL_VERSION};
+use crate::remote_core::protocol::{
+    is_compatible_client, protocol_major, protocol_minor, read_message, ClientMessage, RemoteErrorCode,
+    SecretStoreAction, ServerMessage, PROTOCOL_VERSION,
+};
 use crate::remote_core::runtime::CoreRuntime;
 use crate::remote_core::session::RemoteSession;
 use crate::remote_core::session_registry::{
@@ -135,15 +138,20 @@ fn run_remote_client_session_with_claim(
         Err(error) => return Err(error.into()),
     };
 
-    if protocol_version != PROTOCOL_VERSION {
+    // Same major and client minor <= core minor. Reply with the client's version (negotiated dialect).
+    if !is_compatible_client(protocol_version, PROTOCOL_VERSION) {
         let session = RemoteSession::new(stream.try_clone()?);
         session.send_error(
             RemoteErrorCode::UnsupportedVersion,
             format!(
-                "Unsupported protocol version {}. lightkeeper-core {} uses protocol {}.",
+                "Unsupported protocol version {} ({}.{}). lightkeeper-core {} uses {} ({}.{}).",
                 protocol_version,
+                protocol_major(protocol_version),
+                protocol_minor(protocol_version),
                 env!("CARGO_PKG_VERSION"),
                 PROTOCOL_VERSION,
+                protocol_major(PROTOCOL_VERSION),
+                protocol_minor(PROTOCOL_VERSION),
             ),
         )?;
         return Ok(());
@@ -162,7 +170,7 @@ fn run_remote_client_session_with_claim(
     }
 
     stream.set_read_timeout(None)?;
-    handle_connected_client_loop(stream, runtime)
+    handle_connected_client_loop(stream, runtime, protocol_version)
 }
 
 /// Returns hosts whose state was reset, for the GUI to re-initialize like local reload.
@@ -185,7 +193,11 @@ fn reject_busy_client(stream: UnixStream) {
     }
 }
 
-fn handle_connected_client_loop(stream: UnixStream, runtime: &mut CoreRuntime) -> Result<(), LkError> {
+fn handle_connected_client_loop(
+    stream: UnixStream,
+    runtime: &mut CoreRuntime,
+    negotiated_version: u16,
+) -> Result<(), LkError> {
     let mut registry = SessionRegistry::new();
     let (event_tx, event_rx) = mpsc::channel();
     let (update_tx, update_rx) = mpsc::channel();
@@ -199,7 +211,7 @@ fn handle_connected_client_loop(stream: UnixStream, runtime: &mut CoreRuntime) -
         }
     });
 
-    let client_id = match admit_connected_client(stream, runtime, &mut registry, event_tx) {
+    let client_id = match admit_connected_client(stream, runtime, &mut registry, event_tx, negotiated_version) {
         Ok(client_id) => client_id,
         Err(error) => {
             runtime.clear_session_update_sender();
@@ -222,11 +234,12 @@ fn admit_connected_client(
     runtime: &mut CoreRuntime,
     registry: &mut SessionRegistry,
     event_tx: mpsc::Sender<RuntimeEvent>,
+    negotiated_version: u16,
 ) -> Result<u64, LkError> {
     let shutdown_stream = stream.try_clone()?;
     let session = RemoteSession::new(stream.try_clone()?);
     session.send_message(&ServerMessage::Connect {
-        protocol_version: PROTOCOL_VERSION,
+        protocol_version: negotiated_version,
         secret_store_status: runtime.secret_store.status()?,
     })?;
 
@@ -1180,15 +1193,20 @@ fn handshake_and_admit(
         Err(error) => return Err(error.into()),
     };
 
-    if protocol_version != PROTOCOL_VERSION {
+    // Same major and client minor <= core minor. Reply with the client's version (negotiated dialect).
+    if !is_compatible_client(protocol_version, PROTOCOL_VERSION) {
         let session = RemoteSession::new(stream.try_clone()?);
         session.send_error(
             RemoteErrorCode::UnsupportedVersion,
             format!(
-                "Unsupported protocol version {}. lightkeeper-core {} uses protocol {}.",
+                "Unsupported protocol version {} ({}.{}). lightkeeper-core {} uses {} ({}.{}).",
                 protocol_version,
+                protocol_major(protocol_version),
+                protocol_minor(protocol_version),
                 env!("CARGO_PKG_VERSION"),
                 PROTOCOL_VERSION,
+                protocol_major(PROTOCOL_VERSION),
+                protocol_minor(PROTOCOL_VERSION),
             ),
         )?;
         return Err(LkError::other("Unsupported protocol version"));
@@ -1205,5 +1223,5 @@ fn handshake_and_admit(
             let _ = event_tx.send(RuntimeEvent::Update(update));
         }
     }
-    admit_connected_client(stream, runtime, registry, event_tx)
+    admit_connected_client(stream, runtime, registry, event_tx, protocol_version)
 }

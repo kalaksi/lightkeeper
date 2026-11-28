@@ -251,15 +251,36 @@ impl From<String> for HandshakeError {
     }
 }
 
-fn perform_handshake(writer: &mut CoreClientStream, reader: &mut CoreClientStream) -> Result<SecretStoreStatus, HandshakeError> {
-    write_message(writer, &ClientMessage::Connect { protocol_version: PROTOCOL_VERSION }).map_err(|error| error.to_string())?;
+fn desktop_protocol_versions() -> Vec<u16> {
+    let mut versions = vec![PROTOCOL_VERSION];
+    let min_version = protocol_version(PROTOCOL_MAJOR, PROTOCOL_MINOR_MIN);
+    if min_version != PROTOCOL_VERSION {
+        versions.push(min_version);
+    }
+    versions
+}
+
+fn perform_handshake(
+    writer: &mut CoreClientStream,
+    reader: &mut CoreClientStream,
+    requested_version: u16,
+) -> Result<SecretStoreStatus, HandshakeError> {
+    write_message(writer, &ClientMessage::Connect { protocol_version: requested_version })
+        .map_err(|error| error.to_string())?;
 
     loop {
         match read_message::<ServerMessage, _>(reader) {
-            Ok(ServerMessage::Connect { protocol_version, secret_store_status }) => {
-                if protocol_version != PROTOCOL_VERSION {
+            Ok(ServerMessage::Connect { protocol_version: server_version, secret_store_status }) => {
+                if !is_compatible_server(server_version, PROTOCOL_VERSION, PROTOCOL_MINOR_MIN) {
                     return Err(HandshakeError {
-                        message: format!("Protocol mismatch: expected {}, got {}", PROTOCOL_VERSION, protocol_version),
+                        message: format!(
+                            "Protocol mismatch: desktop supports {}-{}, core replied {} ({}.{})",
+                            protocol_version(PROTOCOL_MAJOR, PROTOCOL_MINOR_MIN),
+                            PROTOCOL_VERSION,
+                            server_version,
+                            protocol_major(server_version),
+                            protocol_minor(server_version),
+                        ),
                         version_mismatch: true,
                     });
                 }
@@ -285,8 +306,9 @@ fn perform_handshake(writer: &mut CoreClientStream, reader: &mut CoreClientStrea
             Err(error) if error.kind() == io::ErrorKind::InvalidData => {
                 return Err(HandshakeError {
                     message: format!(
-                        "Protocol mismatch: incompatible core response (desktop expects protocol {})",
-                        PROTOCOL_VERSION,
+                        "Protocol mismatch: incompatible core response (desktop expects protocol {}.{})",
+                        PROTOCOL_MAJOR,
+                        PROTOCOL_MINOR,
                     ),
                     version_mismatch: true,
                 });
@@ -618,37 +640,54 @@ impl RemoteCoreClient {
             }
         }
 
-        let profile = self.profile();
-        if profile.is_configured() {
-            self.set_connection_state(CoreConnectionState::ConnectingSsh);
-        }
-        else {
-            self.set_connection_state(CoreConnectionState::Handshaking);
-        }
+        let versions = desktop_protocol_versions();
+        let mut last_error = None;
+        for (index, &protocol_version) in versions.iter().enumerate() {
+            let profile = self.profile();
+            if profile.is_configured() {
+                self.set_connection_state(CoreConnectionState::ConnectingSsh);
+            }
+            else {
+                self.set_connection_state(CoreConnectionState::Handshaking);
+            }
 
-        let (transport, stream) = match open_transport_stream(&profile, &self.socket_path, &self.stopping) {
-            Ok(result) => {
-                self.clear_host_key_challenge();
-                result
+            let (transport, stream) = match open_transport_stream(&profile, &self.socket_path, &self.stopping) {
+                Ok(result) => {
+                    self.clear_host_key_challenge();
+                    result
+                }
+                Err(error) => {
+                    let error = self.record_ssh_error(error);
+                    self.set_connection_failed(error.clone());
+                    return Err(error);
+                }
+            };
+            if let Some(ref transport_ref) = transport {
+                transport_ref.set_timeout_ms(REMOTE_HANDSHAKE_TIMEOUT.as_millis() as u32);
             }
-            Err(error) => {
-                let error = self.record_ssh_error(error);
-                self.set_connection_failed(error.clone());
-                return Err(error);
-            }
-        };
-        if let Some(ref transport_ref) = transport {
-            transport_ref.set_timeout_ms(REMOTE_HANDSHAKE_TIMEOUT.as_millis() as u32);
-        }
-        self.connection.lock().unwrap().transport = transport;
+            self.connection.lock().unwrap().transport = transport;
 
-        if let Err(error) = self.connect_core_stream(stream) {
-            if let Some(mut transport) = self.connection.lock().unwrap().transport.take() {
-                transport.stop();
+            match self.connect_core_stream(stream, protocol_version) {
+                Ok(()) => return Ok(()),
+                Err(error) => {
+                    if let Some(mut transport) = self.connection.lock().unwrap().transport.take() {
+                        transport.stop();
+                    }
+                    let retry = self.status().version_mismatch && index + 1 < versions.len();
+                    if retry {
+                        ::log::info!(
+                            "Core rejected protocol {}; retrying with {}",
+                            protocol_version,
+                            versions[index + 1],
+                        );
+                        last_error = Some(error);
+                        continue;
+                    }
+                    return Err(error);
+                }
             }
-            return Err(error);
         }
-        Ok(())
+        Err(last_error.unwrap_or_else(|| String::from("Remote core handshake failed")))
     }
 
     pub fn probe(&self) -> Result<(), String> {
@@ -657,54 +696,72 @@ impl RemoteCoreClient {
         }
 
         self.stopping.store(false, Ordering::SeqCst);
-        let profile = self.profile();
-        if profile.is_configured() {
-            self.set_connection_state(CoreConnectionState::ConnectingSsh);
-        }
-        else {
-            self.set_connection_state(CoreConnectionState::Handshaking);
-        }
-
-        let (mut transport, mut stream) = match open_transport_stream(&profile, &self.socket_path, &self.stopping) {
-            Ok(result) => {
-                self.clear_host_key_challenge();
-                result
+        let versions = desktop_protocol_versions();
+        let mut last_error = None;
+        for (index, &protocol_version) in versions.iter().enumerate() {
+            let profile = self.profile();
+            if profile.is_configured() {
+                self.set_connection_state(CoreConnectionState::ConnectingSsh);
             }
-            Err(error) => {
-                let error = self.record_ssh_error(error);
-                self.set_connection_failed(error.clone());
-                return Err(error);
+            else {
+                self.set_connection_state(CoreConnectionState::Handshaking);
             }
-        };
-        if let Some(ref transport_ref) = transport {
-            transport_ref.set_timeout_ms(REMOTE_HANDSHAKE_TIMEOUT.as_millis() as u32);
-        }
 
-        let mut reader = match stream.try_clone() {
-            Ok(reader) => reader,
-            Err(error) => {
-                if let Some(transport) = transport.as_mut() {
-                    transport.stop();
+            let (mut transport, mut stream) = match open_transport_stream(&profile, &self.socket_path, &self.stopping) {
+                Ok(result) => {
+                    self.clear_host_key_challenge();
+                    result
                 }
-                self.set_connection_failed(error.clone());
-                return Err(error);
+                Err(error) => {
+                    let error = self.record_ssh_error(error);
+                    self.set_connection_failed(error.clone());
+                    return Err(error);
+                }
+            };
+            if let Some(ref transport_ref) = transport {
+                transport_ref.set_timeout_ms(REMOTE_HANDSHAKE_TIMEOUT.as_millis() as u32);
             }
-        };
-        let _ = reader.set_unix_read_timeout(Some(REMOTE_HANDSHAKE_TIMEOUT));
 
-        let handshake_result = perform_handshake(&mut stream, &mut reader);
-        let _ = write_message(&mut stream, &ClientMessage::Disconnect);
-        if let Some(transport) = transport.as_mut() {
-            transport.stop();
-        }
+            let mut reader = match stream.try_clone() {
+                Ok(reader) => reader,
+                Err(error) => {
+                    if let Some(transport) = transport.as_mut() {
+                        transport.stop();
+                    }
+                    self.set_connection_failed(error.clone());
+                    return Err(error);
+                }
+            };
+            let _ = reader.set_unix_read_timeout(Some(REMOTE_HANDSHAKE_TIMEOUT));
 
-        match handshake_result {
-            Ok(_) => {
-                self.set_connection_state(CoreConnectionState::Disconnected);
-                Ok(())
+            let handshake_result = perform_handshake(&mut stream, &mut reader, protocol_version);
+            let _ = write_message(&mut stream, &ClientMessage::Disconnect);
+            if let Some(transport) = transport.as_mut() {
+                transport.stop();
             }
-            Err(error) => Err(self.set_handshake_failed(error)),
+
+            match handshake_result {
+                Ok(_) => {
+                    self.set_connection_state(CoreConnectionState::Disconnected);
+                    return Ok(());
+                }
+                Err(error) => {
+                    let retry = error.version_mismatch && index + 1 < versions.len();
+                    let message = self.set_handshake_failed(error);
+                    if retry {
+                        ::log::info!(
+                            "Core rejected protocol {} during probe; retrying with {}",
+                            protocol_version,
+                            versions[index + 1],
+                        );
+                        last_error = Some(message);
+                        continue;
+                    }
+                    return Err(message);
+                }
+            }
         }
+        Err(last_error.unwrap_or_else(|| String::from("Remote core handshake failed")))
     }
 
     pub fn cancel_connect(&self) {
@@ -716,10 +773,10 @@ impl RemoteCoreClient {
     }
 
     pub fn connect_stream(&self, stream: UnixStream) -> Result<(), String> {
-        self.connect_core_stream(CoreClientStream::Unix(stream))
+        self.connect_core_stream(CoreClientStream::Unix(stream), PROTOCOL_VERSION)
     }
 
-    fn connect_core_stream(&self, mut stream: CoreClientStream) -> Result<(), String> {
+    fn connect_core_stream(&self, mut stream: CoreClientStream, protocol_version: u16) -> Result<(), String> {
         let frontend_update_sender = {
             let connection = match self.connection.lock() {
                 Ok(connection) => connection,
@@ -766,7 +823,7 @@ impl RemoteCoreClient {
             return Err(error);
         }
 
-        match perform_handshake(&mut stream, &mut reader) {
+        match perform_handshake(&mut stream, &mut reader, protocol_version) {
             Ok(secret_store_status) => self.status.lock().unwrap().secret_store_status = Some(secret_store_status),
             Err(error) => return Err(self.set_handshake_failed(error)),
         }

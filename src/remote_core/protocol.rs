@@ -17,8 +17,55 @@ use crate::metrics::lmserver::LMSResponse;
 use crate::module::command::internal::filebrowser::download::RsyncSsh;
 use crate::secrets_manager::SecretStoreStatus;
 
-pub const PROTOCOL_VERSION: u16 = 19;
+/// Protocol semver on the wire as a single `u16` (major + minor, no patch).
+/// Major 0 keeps the historical encoding: the u16 value is the minor (19, 20, ...).
+/// Major >= 1 uses `(major << 8) | minor`.
+pub const PROTOCOL_MAJOR: u8 = 0;
+pub const PROTOCOL_MINOR: u8 = 19;
+/// Oldest major-0 minor the desktop still speaks when downgrading to older cores.
+pub const PROTOCOL_MINOR_MIN: u8 = 19;
+pub const PROTOCOL_VERSION: u16 = protocol_version(PROTOCOL_MAJOR, PROTOCOL_MINOR);
 pub const MAX_FRAME_SIZE: usize = 16 * 1024 * 1024;
+
+pub const fn protocol_version(major: u8, minor: u8) -> u16 {
+    if major == 0 {
+        minor as u16
+    }
+    else {
+        (major as u16) << 8 | (minor as u16)
+    }
+}
+
+pub const fn protocol_major(version: u16) -> u8 {
+    if version < 256 {
+        0
+    }
+    else {
+        (version >> 8) as u8
+    }
+}
+
+pub const fn protocol_minor(version: u16) -> u8 {
+    if version < 256 {
+        version as u8
+    }
+    else {
+        (version & 0xff) as u8
+    }
+}
+
+/// Core accepts a client when major matches and client minor is not newer than the core.
+pub const fn is_compatible_client(client_version: u16, server_version: u16) -> bool {
+    protocol_major(client_version) == protocol_major(server_version)
+        && protocol_minor(client_version) <= protocol_minor(server_version)
+}
+
+/// Client accepts a Connect reply when major matches and server minor is in [min_minor, client_minor].
+pub const fn is_compatible_server(server_version: u16, client_version: u16, min_minor: u8) -> bool {
+    protocol_major(server_version) == protocol_major(client_version)
+        && protocol_minor(server_version) <= protocol_minor(client_version)
+        && protocol_minor(server_version) >= min_minor
+}
 
 /// Wire encoding matching historical `bincode::serialize`/`deserialize` (fixint, little-endian).
 /// Frame length enforces `MAX_FRAME_SIZE`. Trailing bytes are rejected via a cursor position check
