@@ -3,14 +3,15 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use lightkeeper::frontend::{ConfirmationRequest, DisplayOptions, HostDisplayData, UIUpdate};
+use lightkeeper::mcp_access::{EffectiveMcpHost, McpAccessMode, McpModulesMode};
 use lightkeeper::metrics::lmserver::LMSResponse;
 use lightkeeper::module::command::CommandResult;
 use lightkeeper::module::monitoring::MonitoringData;
 use lightkeeper::remote_core::update_router::{
-    client_should_receive, update_recipients, UpdateRecipients,
+    client_should_receive, redact_host_update_for_mcp, update_recipients, UpdateRecipients,
 };
 
 fn sample_monitoring_data() -> MonitoringData {
@@ -102,4 +103,56 @@ fn chart_without_owner_is_dropped() {
         ..LMSResponse::default()
     });
     assert_eq!(update_recipients(&update, &ownership, None), UpdateRecipients::None);
+}
+
+fn sample_effective(monitors: &[&str], commands: &[&str]) -> EffectiveMcpHost {
+    EffectiveMcpHost {
+        mode: McpAccessMode::ReadOnly,
+        modules_mode: McpModulesMode::FollowHost,
+        monitors: monitors.iter().map(|id| String::from(*id)).collect::<BTreeSet<_>>(),
+        commands: commands.iter().map(|id| String::from(*id)).collect::<BTreeSet<_>>(),
+    }
+}
+
+#[test]
+fn mcp_redaction_drops_off_hosts() {
+    let data = HostDisplayData::default();
+    let effective = EffectiveMcpHost {
+        mode: McpAccessMode::Off,
+        modules_mode: McpModulesMode::FollowHost,
+        monitors: BTreeSet::new(),
+        commands: BTreeSet::new(),
+    };
+    assert!(redact_host_update_for_mcp(data, &effective).is_none());
+}
+
+#[test]
+fn mcp_redaction_keeps_allowlisted_monitors_only() {
+    let mut data = HostDisplayData::default();
+    data.host_state
+        .monitor_data
+        .insert(String::from("load"), sample_monitoring_data());
+    data.host_state.monitor_data.insert(
+        String::from("secret-monitor"),
+        MonitoringData::new(String::from("secret-monitor"), DisplayOptions::default()),
+    );
+    data.new_monitoring_data = Some((
+        1,
+        MonitoringData::new(String::from("secret-monitor"), DisplayOptions::default()),
+    ));
+    data.new_command_result = Some((
+        2,
+        CommandResult {
+            command_id: String::from("allowed-cmd"),
+            ..CommandResult::default()
+        },
+    ));
+    data.confirmation_requests = vec![host_key_confirmation(1)];
+
+    let redacted = redact_host_update_for_mcp(data, &sample_effective(&["load"], &["allowed-cmd"])).unwrap();
+    assert!(redacted.host_state.monitor_data.contains_key("load"));
+    assert!(!redacted.host_state.monitor_data.contains_key("secret-monitor"));
+    assert!(redacted.new_monitoring_data.is_none());
+    assert!(redacted.new_command_result.is_some());
+    assert!(redacted.confirmation_requests.is_empty());
 }

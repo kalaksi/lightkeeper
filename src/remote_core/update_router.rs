@@ -5,8 +5,11 @@
 
 use std::collections::HashMap;
 
-use crate::frontend::UIUpdate;
+use crate::frontend::{HostDisplayData, UIUpdate};
+use crate::mcp_access::{EffectiveMcpHost, McpAccessMode};
 use crate::remote_core::protocol::{RemoteErrorCode, ServerMessage};
+use crate::remote_core::runtime::CoreRuntime;
+use crate::remote_core::session_role::SessionRole;
 
 /// Which connected clients should receive a UI update.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -86,6 +89,58 @@ pub fn server_message_for_update(update: UIUpdate) -> Option<ServerMessage> {
         | UIUpdate::ReplaceHosts(_)
         | UIUpdate::NewsUpdated => None,
     }
+}
+
+/// Wire message for one session after role-based filtering. `None` means skip this client.
+pub fn server_message_for_session(
+    runtime: &CoreRuntime,
+    role: SessionRole,
+    update: UIUpdate,
+) -> Option<ServerMessage> {
+    match role {
+        SessionRole::Full => server_message_for_update(update),
+        SessionRole::Mcp => match update {
+            UIUpdate::Timers { .. } => None,
+            UIUpdate::Host(data) => {
+                let effective = runtime.mcp_effective_for_host(&data.host_state.host.name)?;
+                let redacted = redact_host_update_for_mcp(data, &effective)?;
+                Some(ServerMessage::HostUpdate(redacted))
+            }
+            other => server_message_for_update(other),
+        },
+    }
+}
+
+/// Drops Off hosts; strips disallowed monitors/commands and confirmations. Clears invocations
+/// (they only carry category, not module id).
+pub fn redact_host_update_for_mcp(
+    mut data: HostDisplayData,
+    effective: &EffectiveMcpHost,
+) -> Option<HostDisplayData> {
+    if effective.mode == McpAccessMode::Off {
+        return None;
+    }
+
+    data.confirmation_requests.clear();
+    data.new_errors.clear();
+    data.host_state
+        .monitor_data
+        .retain(|monitor_id, _| effective.monitors.contains(monitor_id));
+    data.host_state.monitor_invocations.clear();
+    data.host_state.command_invocations.clear();
+
+    if let Some((_, ref monitoring)) = data.new_monitoring_data {
+        if !effective.monitors.contains(&monitoring.monitor_id) {
+            data.new_monitoring_data = None;
+        }
+    }
+    if let Some((_, ref result)) = data.new_command_result {
+        if !effective.commands.contains(&result.command_id) {
+            data.new_command_result = None;
+        }
+    }
+
+    Some(data)
 }
 
 /// Whether `client_id` should get this update.

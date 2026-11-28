@@ -28,7 +28,7 @@ use crate::remote_core::session_registry::{
 };
 use crate::remote_core::session_role::{client_message_request_id, SessionRole};
 use crate::remote_core::socket;
-use crate::remote_core::update_router::{server_message_for_update, update_recipients, UpdateRecipients};
+use crate::remote_core::update_router::{server_message_for_session, update_recipients, UpdateRecipients};
 use crate::secrets_manager::{self, SecretStoreStatus};
 
 /// Minor that introduced `GetMcpCapabilities` (kept if `PROTOCOL_MINOR` moves on).
@@ -421,32 +421,42 @@ fn forget_delivered_ownership(ownership: &mut HashMap<u64, u64>, update: &UIUpda
     }
 }
 
-fn dispatch_update(registry: &mut SessionRegistry, update: UIUpdate) -> Result<(), LkError> {
+fn dispatch_update(
+    runtime: &CoreRuntime,
+    registry: &mut SessionRegistry,
+    update: UIUpdate,
+) -> Result<(), LkError> {
     let recipients = update_recipients(&update, &registry.ownership, registry.writable_client_id());
     if let UpdateRecipients::Owner(_) = &recipients {
         forget_delivered_ownership(&mut registry.ownership, &update);
-    }
-    let Some(message) = server_message_for_update(update)
-    else {
-        return Ok(());
-    };
-    if matches!(&message, ServerMessage::Error { .. }) {
-        log::error!("Stopping client sessions after a fatal core error");
     }
 
     match recipients {
         UpdateRecipients::All => {
             for (_id, registered) in registry.sessions() {
+                let Some(message) = server_message_for_session(runtime, registered.role, update.clone())
+                else {
+                    continue;
+                };
+                if matches!(&message, ServerMessage::Error { .. }) {
+                    log::error!("Stopping client sessions after a fatal core error");
+                }
                 // Slow / closed clients are dropped; keep fan-out going for the rest.
-                if registered.session.send_update(message.clone()).is_err() {
+                if registered.session.send_update(message).is_err() {
                     let _ = registered.shutdown_stream.shutdown(Shutdown::Both);
                 }
             }
         }
         UpdateRecipients::Owner(client_id) => {
             if let Some(registered) = registry.get(client_id) {
-                if registered.session.send_update(message).is_err() {
-                    let _ = registered.shutdown_stream.shutdown(Shutdown::Both);
+                let role = registered.role;
+                if let Some(message) = server_message_for_session(runtime, role, update) {
+                    if matches!(&message, ServerMessage::Error { .. }) {
+                        log::error!("Stopping client sessions after a fatal core error");
+                    }
+                    if registered.session.send_update(message).is_err() {
+                        let _ = registered.shutdown_stream.shutdown(Shutdown::Both);
+                    }
                 }
             }
         }
@@ -472,7 +482,7 @@ fn run_registry_event_loop(
                 continue;
             }
             RuntimeEvent::Update(update) => {
-                dispatch_update(registry, update)?;
+                dispatch_update(runtime, registry, update)?;
             }
             RuntimeEvent::ClientDisconnected { client_id } => {
                 registry.remove(client_id);
@@ -1469,7 +1479,7 @@ impl CoreServer {
                     }
                 }
                 RuntimeEvent::Update(update) => {
-                    dispatch_update(registry, update)?;
+                    dispatch_update(&self.runtime, registry, update)?;
                 }
                 RuntimeEvent::ClientDisconnected { client_id } => {
                     self.active_sessions.lock().unwrap().streams.remove(&client_id);
