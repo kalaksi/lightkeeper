@@ -160,8 +160,7 @@ fn run_remote_client_session_with_claim(
     match claim {
         SessionClaim::Claim => {
             if !client_slots.try_acquire() {
-                let session = RemoteSession::new(stream.try_clone()?);
-                session.send_error(RemoteErrorCode::Busy, "Another desktop client is already connected")?;
+                reject_busy_client(stream.try_clone()?);
                 return Ok(());
             }
             slot_guard.arm();
@@ -196,10 +195,11 @@ fn reconfigure_and_resend_state(
 }
 
 fn reject_busy_client(stream: UnixStream) {
-    if let Ok(clone) = stream.try_clone() {
-        let session = RemoteSession::new(clone);
-        let _ = session.send_error(RemoteErrorCode::Busy, "Another desktop client is already connected");
-    }
+    let session = RemoteSession::new(stream);
+    let _ = session.send_error(
+        RemoteErrorCode::Busy,
+        format!("Maximum number of desktop clients already connected ({MAX_GUI_CLIENTS})"),
+    );
 }
 
 fn handle_connected_client_loop(
