@@ -47,6 +47,8 @@ use crate::secrets_manager::{self, SecretStoreStatus};
 
 /// Minor that introduced `GetMcpCapabilities` (kept if `PROTOCOL_MINOR` moves on).
 const GET_MCP_CAPABILITIES_MINOR: u8 = 20;
+/// Minor that introduced `GetMcpHostStatus`.
+const GET_MCP_HOST_STATUS_MINOR: u8 = 21;
 
 pub struct IncomingClient {
     pub stream: UnixStream,
@@ -1000,6 +1002,30 @@ fn handle_one_client_message(
                     request_id,
                     capabilities: runtime.mcp_capabilities(),
                 })?;
+            }
+        }
+        ClientMessage::GetMcpHostStatus { request_id, host_id } => {
+            if protocol_minor(negotiated_version) < GET_MCP_HOST_STATUS_MINOR {
+                session.send_request_error(
+                    request_id,
+                    RemoteErrorCode::InvalidRequest,
+                    format!(
+                        "GetMcpHostStatus requires protocol 0.{}; negotiated {}.{}",
+                        GET_MCP_HOST_STATUS_MINOR,
+                        protocol_major(negotiated_version),
+                        protocol_minor(negotiated_version),
+                    ),
+                )?;
+            }
+            else if let Some(status) = runtime.mcp_host_status(&host_id) {
+                session.send_message(&ServerMessage::McpHostStatus { request_id, status })?;
+            }
+            else {
+                session.send_request_error(
+                    request_id,
+                    RemoteErrorCode::InvalidRequest,
+                    format!("host '{host_id}' is not available over MCP"),
+                )?;
             }
         }
     }

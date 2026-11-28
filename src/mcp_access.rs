@@ -151,6 +151,28 @@ pub struct McpCapabilities {
     pub hosts: Vec<McpHostCapability>,
 }
 
+/// Latest value for one MCP-allowed monitor.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McpMonitorStatus {
+    pub id: String,
+    pub value: String,
+    pub label: String,
+    pub criticality: String,
+}
+
+/// Compact host status for MCP (`GetMcpHostStatus`). Not a full `HostDisplayData` dump.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McpHostStatus {
+    pub host_id: String,
+    pub status: String,
+    pub platform: String,
+    pub groups: Vec<String>,
+    pub monitors: Vec<McpMonitorStatus>,
+    pub critical_count: u32,
+    pub warning_count: u32,
+    pub error_count: u32,
+}
+
 pub fn resolve_host_mode(global: &McpAccessGlobal, host: &McpAccessHostOverride) -> McpAccessMode {
     host.mode.unwrap_or(global.default_mode)
 }

@@ -69,7 +69,8 @@ fn authorize_mcp(
         | ClientMessage::AllHostCategories { host_id, .. }
         | ClientMessage::RefreshHostMonitors { host_id, .. }
         | ClientMessage::RefreshPlatformInfo { host_id, .. }
-        | ClientMessage::RefreshMonitorsOfCategory { host_id, .. } => deny_host(runtime, host_id),
+        | ClientMessage::RefreshMonitorsOfCategory { host_id, .. }
+        | ClientMessage::GetMcpHostStatus { host_id, .. } => deny_host(runtime, host_id),
         ClientMessage::CommandForHost { host_id, command_id, .. }
         | ClientMessage::RefreshMonitorsForCommand { host_id, command_id, .. } => deny_command(runtime, host_id, command_id),
         ClientMessage::InterruptInvocation { invocation_id, .. } => match ownership.get(invocation_id) {
@@ -144,6 +145,7 @@ fn client_message_is_mutating(message: &ClientMessage) -> bool {
         | ClientMessage::GetMetrics { .. }
         | ClientMessage::GetAlerts { .. }
         | ClientMessage::GetMcpCapabilities { .. }
+        | ClientMessage::GetMcpHostStatus { .. }
         | ClientMessage::TerminalShellPlan { .. }
         | ClientMessage::RemoteEditorShellPlan { .. }
         | ClientMessage::FileTransferPlan { .. }

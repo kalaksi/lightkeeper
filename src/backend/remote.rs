@@ -1141,6 +1141,9 @@ impl RemoteCoreClient {
                     ServerMessage::McpCapabilities { .. } => {
                         ::log::warn!("Ignoring unexpected McpCapabilities on desktop session");
                     }
+                    ServerMessage::McpHostStatus { .. } => {
+                        ::log::warn!("Ignoring unexpected McpHostStatus on desktop session");
+                    }
                 }
             }
         });

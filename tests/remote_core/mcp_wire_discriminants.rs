@@ -28,9 +28,9 @@ fn server_discriminant(message: &ServerMessage) -> u32 {
 
 #[test]
 fn protocol_version_matches_mcp_client() {
-    assert_eq!(PROTOCOL_VERSION, 20);
+    assert_eq!(PROTOCOL_VERSION, 21);
     assert_eq!(lightkeeper::remote_core::protocol::PROTOCOL_MAJOR, 0);
-    assert_eq!(lightkeeper::remote_core::protocol::PROTOCOL_MINOR, 20);
+    assert_eq!(lightkeeper::remote_core::protocol::PROTOCOL_MINOR, 21);
     assert_eq!(lightkeeper::remote_core::protocol::PROTOCOL_MINOR_MIN, 19);
 }
 
@@ -46,6 +46,13 @@ fn client_message_discriminants_for_mcp_client() {
     assert_eq!(
         client_discriminant(&ClientMessage::GetMcpCapabilities { request_id: 1 }),
         32
+    );
+    assert_eq!(
+        client_discriminant(&ClientMessage::GetMcpHostStatus {
+            request_id: 1,
+            host_id: String::new(),
+        }),
+        33
     );
 }
 
@@ -76,5 +83,21 @@ fn server_message_discriminants_for_mcp_client() {
         }),
         // After SessionAccess (29) on the multi-client base; MCP appends at 30.
         30
+    );
+    assert_eq!(
+        server_discriminant(&ServerMessage::McpHostStatus {
+            request_id: 1,
+            status: lightkeeper::mcp_access::McpHostStatus {
+                host_id: String::new(),
+                status: String::new(),
+                platform: String::new(),
+                groups: Vec::new(),
+                monitors: Vec::new(),
+                critical_count: 0,
+                warning_count: 0,
+                error_count: 0,
+            },
+        }),
+        31
     );
 }

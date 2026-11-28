@@ -82,6 +82,7 @@ pub fn client_message_request_id(message: &ClientMessage) -> Option<u64> {
         | ClientMessage::FileTransferPlan { request_id, .. }
         | ClientMessage::GetMetrics { request_id, .. }
         | ClientMessage::GetAlerts { request_id, .. }
-        | ClientMessage::GetMcpCapabilities { request_id, .. } => Some(*request_id),
+        | ClientMessage::GetMcpCapabilities { request_id, .. }
+        | ClientMessage::GetMcpHostStatus { request_id, .. } => Some(*request_id),
     }
 }

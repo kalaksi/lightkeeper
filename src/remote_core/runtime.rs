@@ -13,6 +13,7 @@ use crate::configuration;
 use crate::error::LkError;
 use crate::file_handler;
 use crate::frontend;
+use crate::enums::Criticality;
 use crate::mcp_access::{
     resolve_effective_host,
     EffectiveMcpHost,
@@ -20,7 +21,9 @@ use crate::mcp_access::{
     McpAccessMode,
     McpCapabilities,
     McpHostCapability,
+    McpHostStatus,
     McpModuleCapability,
+    McpMonitorStatus,
     McpPolicy,
 };
 use crate::metrics::MetricsManager;
@@ -151,6 +154,101 @@ impl CoreRuntime {
 
     pub fn mcp_effective_for_host(&self, host_id: &str) -> Option<&EffectiveMcpHost> {
         self.mcp_policy.hosts.get(host_id)
+    }
+
+    /// Live monitor snapshot for one MCP-exposed host (policy-filtered).
+    pub fn mcp_host_status(&self, host_id: &str) -> Option<McpHostStatus> {
+        let effective = self.mcp_effective_for_host(host_id)?;
+        if !self.mcp_policy.enabled || effective.mode == McpAccessMode::Off {
+            return None;
+        }
+
+        let groups = self
+            .applied_config
+            .1
+            .hosts
+            .get(host_id)
+            .map(|settings| settings.groups.clone())
+            .unwrap_or_default();
+
+        let display_data = self.core.host_manager.borrow().get_display_data();
+        let Some(host_display) = display_data.hosts.get(host_id) else {
+            let mut monitors: Vec<_> = effective
+                .monitors
+                .iter()
+                .map(|monitor_id| McpMonitorStatus {
+                    id: monitor_id.clone(),
+                    value: String::new(),
+                    label: String::new(),
+                    criticality: Criticality::NoData.to_string(),
+                })
+                .collect();
+            monitors.sort_by(|left, right| left.id.cmp(&right.id));
+            return Some(McpHostStatus {
+                host_id: host_id.to_string(),
+                status: "unknown".to_string(),
+                platform: String::new(),
+                groups,
+                monitors,
+                critical_count: 0,
+                warning_count: 0,
+                error_count: 0,
+            });
+        };
+
+        let host_state = &host_display.host_state;
+        let platform = &host_state.host.platform;
+        let platform_text = if platform.is_set() {
+            format!(
+                "{} {} {} {}",
+                platform.os, platform.os_flavor, platform.os_version, platform.architecture
+            )
+        }
+        else {
+            String::new()
+        };
+
+        let mut monitors = Vec::new();
+        let mut critical_count = 0_u32;
+        let mut warning_count = 0_u32;
+        let mut error_count = 0_u32;
+        for monitor_id in &effective.monitors {
+            let Some(monitor_data) = host_state.monitor_data.get(monitor_id) else {
+                monitors.push(McpMonitorStatus {
+                    id: monitor_id.clone(),
+                    value: String::new(),
+                    label: String::new(),
+                    criticality: Criticality::NoData.to_string(),
+                });
+                continue;
+            };
+            let latest = monitor_data.values.back();
+            let criticality = latest.map(|point| point.criticality).unwrap_or(Criticality::NoData);
+            match criticality {
+                Criticality::Critical => critical_count += 1,
+                Criticality::Warning => warning_count += 1,
+                Criticality::Error => error_count += 1,
+                _ => {}
+            }
+            monitors.push(McpMonitorStatus {
+                id: monitor_id.clone(),
+                value: latest.map(|point| point.value.clone()).unwrap_or_default(),
+                label: latest.map(|point| point.label.clone()).unwrap_or_default(),
+                criticality: criticality.to_string(),
+            });
+        }
+        monitors.sort_by(|left, right| left.id.cmp(&right.id));
+
+        Some(McpHostStatus {
+            host_id: host_id.to_string(),
+            status: host_state.status.to_string(),
+            platform: platform_text,
+            groups,
+            monitors,
+            critical_count,
+            warning_count,
+            error_count,
+        })
     }
 
     /// Denial reason when an MCP session must not touch this host.

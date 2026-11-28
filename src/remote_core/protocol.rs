@@ -13,7 +13,7 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use crate::command_handler::CommandButtonData;
 use crate::configuration::CustomCommandConfig;
 use crate::frontend::{DisplayData, HostDisplayData};
-use crate::mcp_access::McpCapabilities;
+use crate::mcp_access::{McpCapabilities, McpHostStatus};
 use crate::metrics::lmserver::LMSResponse;
 use crate::module::command::internal::filebrowser::download::RsyncSsh;
 use crate::secrets_manager::SecretStoreStatus;
@@ -22,7 +22,7 @@ use crate::secrets_manager::SecretStoreStatus;
 /// Major 0 keeps the historical encoding: the u16 value is the minor (19, 20, ...).
 /// Major >= 1 uses `(major << 8) | minor`.
 pub const PROTOCOL_MAJOR: u8 = 0;
-pub const PROTOCOL_MINOR: u8 = 20;
+pub const PROTOCOL_MINOR: u8 = 21;
 /// Oldest major-0 minor the desktop still speaks when downgrading to older cores.
 pub const PROTOCOL_MINOR_MIN: u8 = 19;
 pub const PROTOCOL_VERSION: u16 = protocol_version(PROTOCOL_MAJOR, PROTOCOL_MINOR);
@@ -270,6 +270,11 @@ pub enum ClientMessage {
     GetMcpCapabilities {
         request_id: u64,
     },
+    /// Compact live status for one MCP-exposed host (monitors filtered by policy).
+    GetMcpHostStatus {
+        request_id: u64,
+        host_id: String,
+    },
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -396,6 +401,10 @@ pub enum ServerMessage {
     McpCapabilities {
         request_id: u64,
         capabilities: McpCapabilities,
+    },
+    McpHostStatus {
+        request_id: u64,
+        status: McpHostStatus,
     },
 }
 
