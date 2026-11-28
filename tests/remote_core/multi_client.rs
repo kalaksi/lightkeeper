@@ -12,6 +12,7 @@ use lightkeeper::remote_core::protocol::{
     read_message, write_message, ClientMessage, RemoteErrorCode, ServerMessage, PROTOCOL_VERSION,
 };
 use lightkeeper::remote_core::server::{self, CoreListener};
+use lightkeeper::remote_core::session_role::SessionRole;
 
 fn wait_for_connect_reply(stream: &mut UnixStream) -> ServerMessage {
     stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
@@ -146,7 +147,7 @@ fn client_past_limit_gets_busy() {
         let client = thread::spawn(move || UnixStream::connect(path).unwrap());
         held.push(listener.recv().unwrap().unwrap());
         client.join().unwrap();
-        assert_eq!(slots.active_count(), index + 1);
+        assert_eq!(slots.active_count(SessionRole::Full), index + 1);
     }
 
     let busy_path = socket_path.clone();
@@ -159,11 +160,24 @@ fn client_past_limit_gets_busy() {
         }
     });
     busy_client.join().unwrap();
-    assert_eq!(slots.active_count(), lightkeeper::remote_core::session_registry::MAX_GUI_CLIENTS);
+    assert_eq!(slots.active_count(SessionRole::Full), lightkeeper::remote_core::session_registry::MAX_GUI_CLIENTS);
 
     drop(held);
     for _ in 0..lightkeeper::remote_core::session_registry::MAX_GUI_CLIENTS {
         listener.release_session_claim();
     }
     drop(listener);
+}
+
+#[test]
+fn gui_and_mcp_clients_use_separate_slot_limits() {
+    let slots = lightkeeper::remote_core::session_registry::ClientSlots::new();
+    assert!(slots.try_acquire(SessionRole::Full));
+    assert!(slots.try_acquire(SessionRole::Mcp));
+    assert_eq!(slots.active_count(SessionRole::Full), 1);
+    assert_eq!(slots.active_count(SessionRole::Mcp), 1);
+    // Only one MCP client is allowed.
+    assert!(!slots.try_acquire(SessionRole::Mcp));
+    slots.release(SessionRole::Full);
+    slots.release(SessionRole::Mcp);
 }

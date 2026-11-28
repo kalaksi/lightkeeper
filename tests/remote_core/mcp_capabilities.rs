@@ -37,7 +37,7 @@ fn get_mcp_capabilities_returns_filtered_hosts() {
     };
     let mut runtime = crate::test_core_runtime(&main_config, &hosts, config_dir_str);
     let client_slots = Arc::new(ClientSlots::new());
-    assert!(client_slots.try_acquire());
+    assert!(client_slots.try_acquire(SessionRole::Mcp));
 
     let client_thread = thread::spawn(move || {
         write_message(
@@ -137,7 +137,7 @@ fn mcp_session_rejects_disallowed_execute() {
     let host_id = hosts.hosts.keys().next().cloned().unwrap();
     let mut runtime = crate::test_core_runtime(&main_config, &hosts, config_dir_str);
     let client_slots = Arc::new(ClientSlots::new());
-    assert!(client_slots.try_acquire());
+    assert!(client_slots.try_acquire(SessionRole::Mcp));
 
     let client_thread = thread::spawn(move || {
         write_message(

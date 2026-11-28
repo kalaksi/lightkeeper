@@ -12,41 +12,57 @@ use crate::remote_core::session::RemoteSession;
 use crate::remote_core::session_role::SessionRole;
 
 pub const MAX_GUI_CLIENTS: usize = 8;
+pub const MAX_MCP_CLIENTS: usize = 1;
 
-/// Bounded concurrent GUI client counter (`AtomicUsize` + CAS up to `MAX_GUI_CLIENTS`).
+/// Per-role concurrent client counters (GUI and MCP do not share a limit).
 pub struct ClientSlots {
-    active: AtomicUsize,
+    gui: AtomicUsize,
+    mcp: AtomicUsize,
 }
 
 impl ClientSlots {
     pub fn new() -> Self {
         Self {
-            active: AtomicUsize::new(0),
+            gui: AtomicUsize::new(0),
+            mcp: AtomicUsize::new(0),
         }
     }
 
-    pub fn try_acquire(&self) -> bool {
-        let mut current = self.active.load(Ordering::SeqCst);
+    fn counter(&self, role: SessionRole) -> &AtomicUsize {
+        match role {
+            SessionRole::Full => &self.gui,
+            SessionRole::Mcp => &self.mcp,
+        }
+    }
+
+    fn limit(role: SessionRole) -> usize {
+        match role {
+            SessionRole::Full => MAX_GUI_CLIENTS,
+            SessionRole::Mcp => MAX_MCP_CLIENTS,
+        }
+    }
+
+    pub fn try_acquire(&self, role: SessionRole) -> bool {
+        let limit = Self::limit(role);
+        let active = self.counter(role);
+        let mut current = active.load(Ordering::SeqCst);
         loop {
-            if current >= MAX_GUI_CLIENTS {
+            if current >= limit {
                 return false;
             }
-            match self
-                .active
-                .compare_exchange_weak(current, current + 1, Ordering::SeqCst, Ordering::SeqCst)
-            {
+            match active.compare_exchange_weak(current, current + 1, Ordering::SeqCst, Ordering::SeqCst) {
                 Ok(_) => return true,
                 Err(seen) => current = seen,
             }
         }
     }
 
-    pub fn release(&self) {
-        self.active.fetch_sub(1, Ordering::SeqCst);
+    pub fn release(&self, role: SessionRole) {
+        self.counter(role).fetch_sub(1, Ordering::SeqCst);
     }
 
-    pub fn active_count(&self) -> usize {
-        self.active.load(Ordering::SeqCst)
+    pub fn active_count(&self, role: SessionRole) -> usize {
+        self.counter(role).load(Ordering::SeqCst)
     }
 }
 
@@ -135,16 +151,25 @@ impl SessionRegistry {
 /// Releases a slot when dropped (failed handshake or session end).
 pub struct SlotGuard {
     slots: Arc<ClientSlots>,
+    role: SessionRole,
     armed: bool,
 }
 
 impl SlotGuard {
-    pub fn armed(slots: Arc<ClientSlots>) -> Self {
-        Self { slots, armed: true }
+    pub fn armed(slots: Arc<ClientSlots>, role: SessionRole) -> Self {
+        Self {
+            slots,
+            role,
+            armed: true,
+        }
     }
 
-    pub fn unarmed(slots: Arc<ClientSlots>) -> Self {
-        Self { slots, armed: false }
+    pub fn unarmed(slots: Arc<ClientSlots>, role: SessionRole) -> Self {
+        Self {
+            slots,
+            role,
+            armed: false,
+        }
     }
 
     pub fn arm(&mut self) {
@@ -155,7 +180,7 @@ impl SlotGuard {
 impl Drop for SlotGuard {
     fn drop(&mut self) {
         if self.armed {
-            self.slots.release();
+            self.slots.release(self.role);
         }
     }
 }

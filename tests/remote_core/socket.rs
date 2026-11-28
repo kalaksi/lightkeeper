@@ -15,6 +15,7 @@ use lightkeeper::remote_core::protocol::{
     PROTOCOL_MAJOR, PROTOCOL_MINOR_MIN, PROTOCOL_VERSION,
 };
 use lightkeeper::remote_core::server::{self, CoreListener};
+use lightkeeper::remote_core::session_role::SessionRole;
 use lightkeeper::remote_core::socket::{self, SOCKET_DIR_MODE, SOCKET_FILE_MODE};
 
 #[test]
@@ -83,13 +84,13 @@ fn second_client_is_accepted_while_first_is_connected() {
     });
 
     let first = listener.recv().unwrap().unwrap();
-    assert_eq!(slots.active_count(), 1);
+    assert_eq!(slots.active_count(SessionRole::Full), 1);
 
     let second_path = socket_path.clone();
     let second_client = thread::spawn(move || UnixStream::connect(second_path).unwrap());
     let second = listener.recv().unwrap().unwrap();
     let _second = second_client.join().unwrap();
-    assert_eq!(slots.active_count(), 2);
+    assert_eq!(slots.active_count(SessionRole::Full), 2);
 
     drop(first);
     drop(second);
@@ -134,7 +135,7 @@ fn failed_handshake_releases_session_claim() {
 
     let incoming = listener.recv().unwrap().unwrap();
     assert_eq!(
-        listener.client_slots().active_count(),
+        listener.client_slots().active_count(SessionRole::Full),
         1,
         "accept thread should claim a slot before handoff"
     );
@@ -144,7 +145,7 @@ fn failed_handshake_releases_session_claim() {
     bad_client.join().unwrap();
 
     assert_eq!(
-        listener.client_slots().active_count(),
+        listener.client_slots().active_count(SessionRole::Full),
         0,
         "failed handshake must release the session slot"
     );
@@ -154,7 +155,7 @@ fn failed_handshake_releases_session_claim() {
     let accepted = listener.recv().unwrap().unwrap();
     second_client.join().unwrap();
     assert_eq!(
-        listener.client_slots().active_count(),
+        listener.client_slots().active_count(SessionRole::Full),
         1,
         "a new client should be able to claim after recovery"
     );

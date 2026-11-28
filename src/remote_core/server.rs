@@ -24,7 +24,7 @@ use crate::remote_core::protocol::{
 use crate::remote_core::runtime::CoreRuntime;
 use crate::remote_core::session::RemoteSession;
 use crate::remote_core::session_registry::{
-    ClientSlots, RegisteredSession, SessionRegistry, SlotGuard, MAX_GUI_CLIENTS,
+    ClientSlots, RegisteredSession, SessionRegistry, SlotGuard, MAX_GUI_CLIENTS, MAX_MCP_CLIENTS,
 };
 use crate::remote_core::session_role::{client_message_request_id, SessionRole};
 use crate::remote_core::socket;
@@ -59,9 +59,11 @@ enum RuntimeEvent {
     Shutdown,
 }
 
-enum SessionClaim {
-    Claim,
-    AlreadyClaimed,
+enum ClientSlotLease {
+    /// Acquire during/after handshake.
+    AcquireOnConnect,
+    /// Accept thread already called try_acquire.
+    AlreadyHeld,
 }
 
 pub fn run_remote_client_session(
@@ -69,7 +71,13 @@ pub fn run_remote_client_session(
     runtime: &mut CoreRuntime,
     client_slots: &Arc<ClientSlots>,
 ) -> Result<(), LkError> {
-    run_remote_client_session_with_claim(stream, runtime, client_slots, SessionClaim::Claim, SessionRole::Full)
+    run_remote_client_session_with_claim(
+        stream,
+        runtime,
+        client_slots,
+        ClientSlotLease::AcquireOnConnect,
+        SessionRole::Full,
+    )
 }
 
 /// Runs several already-paired client streams on one runtime (integration tests).
@@ -90,7 +98,7 @@ pub fn run_clients_for_test(runtime: &mut CoreRuntime, streams: Vec<UnixStream>)
     });
 
     for stream in streams {
-        if !client_slots.try_acquire() {
+        if !client_slots.try_acquire(SessionRole::Full) {
             runtime.clear_session_update_sender();
             let _ = update_bridge.join();
             return Err(LkError::other("Client limit reached"));
@@ -102,7 +110,7 @@ pub fn run_clients_for_test(runtime: &mut CoreRuntime, streams: Vec<UnixStream>)
             event_tx.clone(),
             SessionRole::Full,
         ) {
-            client_slots.release();
+            client_slots.release(SessionRole::Full);
             runtime.clear_session_update_sender();
             let _ = update_bridge.join();
             return Err(error);
@@ -136,7 +144,7 @@ pub fn run_claimed_remote_client_session_as(
         stream,
         runtime,
         client_slots,
-        SessionClaim::AlreadyClaimed,
+        ClientSlotLease::AlreadyHeld,
         role,
     )
 }
@@ -145,12 +153,12 @@ fn run_remote_client_session_with_claim(
     mut stream: UnixStream,
     runtime: &mut CoreRuntime,
     client_slots: &Arc<ClientSlots>,
-    claim: SessionClaim,
+    slot_lease: ClientSlotLease,
     role: SessionRole,
 ) -> Result<(), LkError> {
-    let mut slot_guard = match claim {
-        SessionClaim::AlreadyClaimed => SlotGuard::armed(client_slots.clone()),
-        SessionClaim::Claim => SlotGuard::unarmed(client_slots.clone()),
+    let mut slot_guard = match slot_lease {
+        ClientSlotLease::AlreadyHeld => SlotGuard::armed(client_slots.clone(), role),
+        ClientSlotLease::AcquireOnConnect => SlotGuard::unarmed(client_slots.clone(), role),
     };
 
     stream.set_read_timeout(Some(HANDSHAKE_READ_TIMEOUT))?;
@@ -188,15 +196,15 @@ fn run_remote_client_session_with_claim(
         return Ok(());
     }
 
-    match claim {
-        SessionClaim::Claim => {
-            if !client_slots.try_acquire() {
-                reject_busy_client(stream.try_clone()?);
+    match slot_lease {
+        ClientSlotLease::AcquireOnConnect => {
+            if !client_slots.try_acquire(role) {
+                reject_busy_client(stream.try_clone()?, role);
                 return Ok(());
             }
             slot_guard.arm();
         }
-        SessionClaim::AlreadyClaimed => {}
+        ClientSlotLease::AlreadyHeld => {}
     }
 
     stream.set_read_timeout(None)?;
@@ -225,12 +233,17 @@ fn reconfigure_and_resend_state(
     Ok(reset_hosts)
 }
 
-fn reject_busy_client(stream: UnixStream) {
+fn reject_busy_client(stream: UnixStream, role: SessionRole) {
+    let detail = match role {
+        SessionRole::Full => {
+            format!("Maximum number of desktop clients already connected ({MAX_GUI_CLIENTS})")
+        }
+        SessionRole::Mcp => {
+            format!("Maximum number of MCP clients already connected ({MAX_MCP_CLIENTS})")
+        }
+    };
     let session = RemoteSession::new(stream);
-    let _ = session.send_error(
-        RemoteErrorCode::Busy,
-        format!("Maximum number of desktop clients already connected ({MAX_GUI_CLIENTS})"),
-    );
+    let _ = session.send_error(RemoteErrorCode::Busy, detail);
 }
 
 fn handle_connected_client_loop(
@@ -1181,7 +1194,11 @@ impl CoreListener {
     }
 
     pub fn release_session_claim(&self) {
-        self.client_slots.release()
+        self.release_session_claim_role(SessionRole::Full)
+    }
+
+    pub fn release_session_claim_role(&self, role: SessionRole) {
+        self.client_slots.release(role)
     }
 
     pub fn socket_path(&self) -> &Path {
@@ -1226,8 +1243,8 @@ fn accept_loop(
             }
         }
 
-        if !accept_slots.try_acquire() {
-            reject_busy_client(stream);
+        if !accept_slots.try_acquire(role) {
+            reject_busy_client(stream, role);
             continue;
         }
 
@@ -1235,7 +1252,7 @@ fn accept_loop(
             .send(Some(IncomingClient { stream, role }))
             .is_err()
         {
-            accept_slots.release();
+            accept_slots.release(role);
             break;
         }
     }
@@ -1352,7 +1369,12 @@ impl CoreServer {
 
     fn run(&mut self) -> Result<(), LkError> {
         for path in self.listener.socket_paths() {
-            log::info!("Listening on {} (max {} GUI clients)", path.display(), MAX_GUI_CLIENTS);
+            log::info!(
+                "Listening on {} (max {} GUI / {} MCP clients)",
+                path.display(),
+                MAX_GUI_CLIENTS,
+                MAX_MCP_CLIENTS,
+            );
         }
 
         let (event_tx, event_rx) = mpsc::channel();
@@ -1414,10 +1436,11 @@ impl CoreServer {
             match event {
                 RuntimeEvent::Shutdown => break,
                 RuntimeEvent::IncomingClient(incoming) => {
+                    let role = incoming.role;
                     {
                         let sessions = self.active_sessions.lock().unwrap();
                         if sessions.shutdown_requested {
-                            client_slots.release();
+                            client_slots.release(role);
                             break;
                         }
                     }
@@ -1427,7 +1450,7 @@ impl CoreServer {
                         &mut self.runtime,
                         registry,
                         event_tx.clone(),
-                        incoming.role,
+                        role,
                     ) {
                         Ok(client_id) => {
                             if let Some(registered) = registry.get(client_id) {
@@ -1437,7 +1460,7 @@ impl CoreServer {
                             }
                         }
                         Err(error) => {
-                            client_slots.release();
+                            client_slots.release(role);
                             log::error!("Client admit failed: {}", error);
                             if error.kind == ErrorKind::Fatal {
                                 return Err(error);
@@ -1451,14 +1474,14 @@ impl CoreServer {
                 RuntimeEvent::ClientDisconnected { client_id } => {
                     self.active_sessions.lock().unwrap().streams.remove(&client_id);
                     // Only release when the session was still registered (Disconnect path already released).
-                    if registry.remove(client_id).is_some() {
-                        client_slots.release();
+                    if let Some(registered) = registry.remove(client_id) {
+                        client_slots.release(registered.role);
                     }
                 }
                 RuntimeEvent::ClientReadError { client_id, message } => {
                     self.active_sessions.lock().unwrap().streams.remove(&client_id);
-                    if registry.remove(client_id).is_some() {
-                        client_slots.release();
+                    if let Some(registered) = registry.remove(client_id) {
+                        client_slots.release(registered.role);
                     }
                     log::error!("Client {client_id} read failed: {message}");
                 }
@@ -1481,14 +1504,16 @@ impl CoreServer {
                             registry.reinsert(client_id, registered);
                         }
                         Ok(false) => {
+                            let role = registered.role;
                             self.active_sessions.lock().unwrap().streams.remove(&client_id);
                             registry.ownership.retain(|_, owner| *owner != client_id);
-                            client_slots.release();
+                            client_slots.release(role);
                         }
                         Err(error) => {
+                            let role = registered.role;
                             self.active_sessions.lock().unwrap().streams.remove(&client_id);
                             registry.ownership.retain(|_, owner| *owner != client_id);
-                            client_slots.release();
+                            client_slots.release(role);
                             log::error!("Client {client_id} failed: {}", error);
                             if error.kind == ErrorKind::Fatal {
                                 return Err(error);
