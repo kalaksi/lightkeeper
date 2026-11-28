@@ -15,7 +15,8 @@ use crate::error::LkError;
 use crate::file_handler;
 use crate::remote_core::session_role::SessionRole;
 
-pub const SOCKET_DIR_MODE: u32 = 0o700;
+pub use crate::file_handler::DATA_DIR_MODE;
+
 pub const SOCKET_FILE_MODE: u32 = 0o600;
 /// MCP socket directory: owner + group search; not world-accessible.
 pub const MCP_SOCKET_DIR_MODE: u32 = 0o750;
@@ -23,7 +24,7 @@ pub const MCP_SOCKET_DIR_MODE: u32 = 0o750;
 pub const MCP_SOCKET_FILE_MODE: u32 = 0o660;
 
 pub fn prepare_socket_path(socket_path: &Path) -> Result<(), LkError> {
-    prepare_socket_path_with_mode(socket_path, SOCKET_DIR_MODE)
+    prepare_socket_path_with_mode(socket_path, DATA_DIR_MODE)
 }
 
 pub fn prepare_mcp_socket_path(socket_path: &Path) -> Result<(), LkError> {
@@ -96,11 +97,20 @@ pub fn validate_socket_group(group_name: &str) -> io::Result<()> {
 }
 
 /// Sets directory and socket group ownership for MCP access. Refuses the caller's primary group.
+/// For the default `{data_dir}/mcp/mcp.sock` layout, also sets `data_dir` to `DATA_DIR_MODE` and
+/// `socket_group` so group members can traverse to the MCP socket.
 pub fn apply_socket_group(socket_path: &Path, group_name: &str) -> io::Result<()> {
     validate_socket_group(group_name)?;
     let group = lookup_group(group_name)?;
 
     if let Some(parent_dir) = socket_path.parent() {
+        if parent_dir.file_name().is_some_and(|name| name == "mcp") {
+            if let Some(data_dir) = parent_dir.parent() {
+                fs::create_dir_all(data_dir)?;
+                chown_gid(data_dir, group.gid)?;
+                fs::set_permissions(data_dir, fs::Permissions::from_mode(DATA_DIR_MODE))?;
+            }
+        }
         chown_gid(parent_dir, group.gid)?;
         fs::set_permissions(parent_dir, fs::Permissions::from_mode(MCP_SOCKET_DIR_MODE))?;
     }

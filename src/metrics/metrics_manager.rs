@@ -78,7 +78,7 @@ impl MetricsManager {
 
         // If data directory is missing, this is probably the first run, so create data directory.
         std::fs::create_dir_all(&data_dir)?;
-        std::fs::set_permissions(&data_dir, std::fs::Permissions::from_mode(0o700))?;
+        std::fs::set_permissions(&data_dir, std::fs::Permissions::from_mode(file_handler::DATA_DIR_MODE))?;
 
         // Sometimes there can be a one-time network problem.
         for retry_count in 0..2 {

@@ -16,10 +16,10 @@ use lightkeeper::remote_core::protocol::{
 };
 use lightkeeper::remote_core::server::{self, CoreListener};
 use lightkeeper::remote_core::session_role::SessionRole;
-use lightkeeper::remote_core::socket::{self, SOCKET_DIR_MODE, SOCKET_FILE_MODE};
+use lightkeeper::remote_core::socket::{self, DATA_DIR_MODE, SOCKET_FILE_MODE};
 
 #[test]
-fn prepare_socket_path_sets_private_dir_mode() {
+fn prepare_socket_path_sets_data_dir_mode() {
     let dir = crate::unique_target_dir("core-sock-dir");
     let socket_path = dir.join("nested").join("core.sock");
 
@@ -27,7 +27,7 @@ fn prepare_socket_path_sets_private_dir_mode() {
 
     let parent = socket_path.parent().unwrap();
     let mode = fs::metadata(parent).unwrap().permissions().mode() & 0o777;
-    assert_eq!(mode, SOCKET_DIR_MODE);
+    assert_eq!(mode, DATA_DIR_MODE);
 }
 
 #[test]

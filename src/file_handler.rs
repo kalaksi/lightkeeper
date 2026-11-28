@@ -18,6 +18,9 @@ const APP_DIR_NAME: &str = "lightkeeper";
 const METADATA_SUFFIX: &str = ".metadata.yml";
 const TEMPORARY_FILE_MAX_AGE_DAYS: i64 = 3;
 
+/// Owner rwx, group execute-only so `socket_group` can traverse to `mcp.sock` when MCP is enabled.
+pub const DATA_DIR_MODE: u32 = 0o710;
+
 static CONFIG_DIR_OVERRIDE: OnceLock<PathBuf> = OnceLock::new();
 
 pub fn set_config_dir_override(path: impl Into<PathBuf>) {
