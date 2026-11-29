@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use crate::metrics::lmserver::Metric;
 
 /// Cap series size to about 2-3x a typical chart width in points.
-pub const CHART_MAX_POINTS_PER_SERIES: usize = 800;
+pub const CHART_MAX_POINTS_PER_SERIES: usize = 600;
 
 /// Downsample each monitor's metrics per label using min/max time buckets.
 pub fn decimate_chart_metrics(metrics: &mut HashMap<String, Vec<Metric>>, max_points_per_series: usize) {
