@@ -510,7 +510,7 @@ impl ConfigManagerModel {
 
     /// Applies MCP access edits in memory. Persist with `setPreferences` / `update_config` afterward.
     fn setMcpAccessState(&mut self, state_json: QString) -> bool {
-        let Ok(state) = serde_json::from_str::<McpAccessStateDto>(&state_json.to_string()) else {
+        let Ok(state) = serde_json::from_str::<McpAccessState>(&state_json.to_string()) else {
             self.error(QString::from("Invalid MCP access state JSON".to_string()));
             return false;
         };
@@ -524,55 +524,35 @@ impl ConfigManagerModel {
             return false;
         };
 
-        let mut host_updates: Vec<(String, Option<McpAccessMode>, Option<McpModulesMode>)> = Vec::new();
+        let mut host_updates: Vec<(String, McpAccessHostOverride)> = Vec::new();
         for host_row in &state.hosts {
             if !self.hosts_config.hosts.contains_key(&host_row.host_id) {
                 continue;
             }
-            let mode = match host_row.mode.as_deref() {
-                None | Some("default") | Some("") => None,
-                Some(value) => match parse_mcp_access_mode(value) {
-                    Ok(mode) => Some(mode),
-                    Err(_) => {
-                        self.error(QString::from(format!(
-                            "Invalid MCP access for host '{}'",
-                            host_row.host_id
-                        )));
-                        return false;
-                    }
-                },
+            let override_config = match parse_mcp_access_host(host_row) {
+                Ok(value) => value,
+                Err(message) => {
+                    self.error(QString::from(message));
+                    return false;
+                }
             };
-            let modules = match host_row.modules.as_deref() {
-                None | Some("default") | Some("") => None,
-                Some(value) => match parse_mcp_modules_mode(value) {
-                    Ok(mode) => Some(mode),
-                    Err(_) => {
-                        self.error(QString::from(format!(
-                            "Invalid MCP modules for host '{}'",
-                            host_row.host_id
-                        )));
-                        return false;
-                    }
-                },
-            };
-            host_updates.push((host_row.host_id.clone(), mode, modules));
+            host_updates.push((host_row.host_id.clone(), override_config));
         }
 
         self.main_config.mcp_access.enabled = state.enabled;
         self.main_config.mcp_access.default_mode = default_mode;
         self.main_config.mcp_access.default_modules = default_modules;
-        for (host_id, mode, modules) in host_updates {
+        for (host_id, override_config) in host_updates {
             let Some(host) = self.hosts_config.hosts.get_mut(&host_id) else {
                 continue;
             };
-            host.mcp_access.mode = mode;
-            host.mcp_access.modules = modules;
+            host.mcp_access = override_config;
         }
         true
     }
 
     fn refreshMcpAccessState(&self, state_json: QString) -> QString {
-        let Ok(mut state) = serde_json::from_str::<McpAccessStateDto>(&state_json.to_string()) else {
+        let Ok(mut state) = serde_json::from_str::<McpAccessState>(&state_json.to_string()) else {
             return QString::from("{}");
         };
         let Ok(global) = mcp_global_from_state(&state) else {
@@ -582,7 +562,7 @@ impl ConfigManagerModel {
             let Some(host_settings) = self.hosts_config.hosts.get(&host_row.host_id) else {
                 continue;
             };
-            let override_config = mcp_host_override_from_row(host_row);
+            let override_config = parse_mcp_access_host(host_row).unwrap_or_default();
             let (enabled_count, total_count) =
                 self.mcp_module_counts(&global, &override_config, host_settings);
             host_row.enabled_count = enabled_count;
@@ -591,7 +571,7 @@ impl ConfigManagerModel {
         QString::from(serde_json::to_string(&state).unwrap_or_else(|_| "{}".to_string()))
     }
 
-    fn mcp_access_state_from_config(&self) -> McpAccessStateDto {
+    fn mcp_access_state_from_config(&self) -> McpAccessState {
         let global = &self.main_config.mcp_access;
         let hosts = self
             .hosts_config
@@ -600,19 +580,23 @@ impl ConfigManagerModel {
             .map(|(host_id, host_settings)| {
                 let (enabled_count, total_count) =
                     self.mcp_module_counts(global, &host_settings.mcp_access, host_settings);
-                McpHostRowDto {
+                let override_config = &host_settings.mcp_access;
+                McpAccessHost {
                     host_id: host_id.clone(),
-                    mode: host_settings.mcp_access.mode.map(|mode| mode.as_str().to_string()),
-                    modules: host_settings
-                        .mcp_access
+                    mode: override_config.mode.map(|mode| mode.as_str().to_string()),
+                    modules: override_config
                         .modules
                         .map(|mode| mcp_modules_mode_as_str(mode).to_string()),
                     enabled_count,
                     total_count,
+                    disabled_monitors: override_config.disabled_monitors.clone(),
+                    disabled_commands: override_config.disabled_commands.clone(),
+                    extra_monitors: override_config.extra_monitors.clone(),
+                    extra_commands: override_config.extra_commands.clone(),
                 }
             })
             .collect();
-        McpAccessStateDto {
+        McpAccessState {
             enabled: global.enabled,
             default_mode: global.default_mode.as_str().to_string(),
             default_modules: mcp_modules_mode_as_str(global.default_modules).to_string(),
@@ -1971,17 +1955,17 @@ struct ModuleSetting {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-struct McpAccessStateDto {
+struct McpAccessState {
     enabled: bool,
     #[serde(rename = "defaultMode")]
     default_mode: String,
     #[serde(rename = "defaultModules")]
     default_modules: String,
-    hosts: Vec<McpHostRowDto>,
+    hosts: Vec<McpAccessHost>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-struct McpHostRowDto {
+struct McpAccessHost {
     #[serde(rename = "hostId")]
     host_id: String,
     /// `null` / omitted / `"default"` means inherit global default access.
@@ -1994,6 +1978,14 @@ struct McpHostRowDto {
     enabled_count: u32,
     #[serde(rename = "totalCount", default)]
     total_count: u32,
+    #[serde(rename = "disabledMonitors", default, skip_serializing_if = "Vec::is_empty")]
+    disabled_monitors: Vec<String>,
+    #[serde(rename = "disabledCommands", default, skip_serializing_if = "Vec::is_empty")]
+    disabled_commands: Vec<String>,
+    #[serde(rename = "extraMonitors", default, skip_serializing_if = "Vec::is_empty")]
+    extra_monitors: Vec<String>,
+    #[serde(rename = "extraCommands", default, skip_serializing_if = "Vec::is_empty")]
+    extra_commands: Vec<String>,
 }
 
 fn parse_mcp_access_mode(value: &str) -> Result<McpAccessMode, ()> {
@@ -2020,7 +2012,7 @@ fn mcp_modules_mode_as_str(mode: McpModulesMode) -> &'static str {
     }
 }
 
-fn mcp_global_from_state(state: &McpAccessStateDto) -> Result<McpAccessGlobal, ()> {
+fn mcp_global_from_state(state: &McpAccessState) -> Result<McpAccessGlobal, ()> {
     Ok(McpAccessGlobal {
         enabled: state.enabled,
         socket_group: McpAccessGlobal::default().socket_group,
@@ -2029,18 +2021,27 @@ fn mcp_global_from_state(state: &McpAccessStateDto) -> Result<McpAccessGlobal, (
     })
 }
 
-fn mcp_host_override_from_row(row: &McpHostRowDto) -> McpAccessHostOverride {
-    McpAccessHostOverride {
-        mode: match row.mode.as_deref() {
-            None | Some("default") | Some("") => None,
-            Some(value) => parse_mcp_access_mode(value).ok(),
-        },
-        modules: match row.modules.as_deref() {
-            None | Some("default") | Some("") => None,
-            Some(value) => parse_mcp_modules_mode(value).ok(),
-        },
-        ..McpAccessHostOverride::default()
-    }
+fn parse_mcp_access_host(row: &McpAccessHost) -> Result<McpAccessHostOverride, String> {
+    let mode = match row.mode.as_deref() {
+        None | Some("default") | Some("") => None,
+        Some(value) => Some(parse_mcp_access_mode(value).map_err(|_| {
+            format!("Invalid MCP access for host '{}'", row.host_id)
+        })?),
+    };
+    let modules = match row.modules.as_deref() {
+        None | Some("default") | Some("") => None,
+        Some(value) => Some(parse_mcp_modules_mode(value).map_err(|_| {
+            format!("Invalid MCP modules for host '{}'", row.host_id)
+        })?),
+    };
+    Ok(McpAccessHostOverride {
+        mode,
+        modules,
+        disabled_monitors: row.disabled_monitors.clone(),
+        disabled_commands: row.disabled_commands.clone(),
+        extra_monitors: row.extra_monitors.clone(),
+        extra_commands: row.extra_commands.clone(),
+    })
 }
 
 fn core_connection_from_variant_map(map: &QVariantMap) -> configuration::CoreConnectionProfile {

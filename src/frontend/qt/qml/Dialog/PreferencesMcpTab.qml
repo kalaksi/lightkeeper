@@ -37,6 +37,10 @@ Item {
             modules: row.modules || "default",
             enabledCount: row.enabledCount || 0,
             totalCount: row.totalCount || 0,
+            disabledMonitors: row.disabledMonitors || [],
+            disabledCommands: row.disabledCommands || [],
+            extraMonitors: row.extraMonitors || [],
+            extraCommands: row.extraCommands || [],
         }))
         hostFilter.text = ""
         enableMcpBox.checkState = root.enabledMcp ? Qt.Checked : Qt.Unchecked
@@ -57,6 +61,10 @@ Item {
                 modules: row.modules === "default" ? null : row.modules,
                 enabledCount: row.enabledCount,
                 totalCount: row.totalCount,
+                disabledMonitors: row.disabledMonitors || [],
+                disabledCommands: row.disabledCommands || [],
+                extraMonitors: row.extraMonitors || [],
+                extraCommands: row.extraCommands || [],
             })),
         })
     }
@@ -79,13 +87,10 @@ Item {
             if (!updated) {
                 return row
             }
-            return {
-                hostId: row.hostId,
-                mode: row.mode,
-                modules: row.modules,
+            return Object.assign({}, row, {
                 enabledCount: updated.enabledCount || 0,
                 totalCount: updated.totalCount || 0,
-            }
+            })
         })
         _rebuildHostModel()
     }
