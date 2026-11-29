@@ -46,6 +46,7 @@ Item {
         enableMcpBox.checkState = root.enabledMcp ? Qt.Checked : Qt.Unchecked
         defaultModulesCombo.currentIndex = Math.max(0, defaultModulesCombo.indexOfValue(root.defaultModules))
         defaultAccessCombo.currentIndex = Math.max(0, defaultAccessCombo.indexOfValue(root.defaultMode))
+        _rebuildHostComboModels()
         _rebuildHostModel()
         root._loadingUi = false
     }
@@ -123,6 +124,44 @@ Item {
         _refreshCounts()
     }
 
+    function _applyHostOverride(overrideRow) {
+        root.hostRows = root.hostRows.map(row => {
+            if (row.hostId !== overrideRow.hostId) {
+                return row
+            }
+            return {
+                hostId: overrideRow.hostId,
+                mode: overrideRow.mode || "default",
+                modules: overrideRow.modules || "default",
+                enabledCount: overrideRow.enabledCount || 0,
+                totalCount: overrideRow.totalCount || 0,
+                disabledMonitors: overrideRow.disabledMonitors || [],
+                disabledCommands: overrideRow.disabledCommands || [],
+                extraMonitors: overrideRow.extraMonitors || [],
+                extraCommands: overrideRow.extraCommands || [],
+            }
+        })
+        _refreshCounts()
+    }
+
+    function _openConfigure(hostId) {
+        let row = root.hostRows.find((item) => item.hostId === hostId)
+        if (!row) {
+            return
+        }
+        hostDialog.hostId = hostId
+        hostDialog.defaultMode = root.defaultMode
+        hostDialog.defaultModules = root.defaultModules
+        hostDialog.prefsState = JSON.parse(root.collectStateJson())
+        hostDialog.mode = row.mode
+        hostDialog.modules = row.modules
+        hostDialog.disabledMonitors = (row.disabledMonitors || []).slice()
+        hostDialog.disabledCommands = (row.disabledCommands || []).slice()
+        hostDialog.extraMonitors = (row.extraMonitors || []).slice()
+        hostDialog.extraCommands = (row.extraCommands || []).slice()
+        hostDialog.open()
+    }
+
     function _openEffective(hostId) {
         let stateJson = root.collectStateJson()
         effectiveConfigDialog.groupConnectorSettings = ({})
@@ -131,6 +170,48 @@ Item {
         effectiveConfigDialog.groupCommandSettings = JSON.parse(
             LK.config.getMcpEffectiveModuleSettings(hostId, stateJson, "command"))
         effectiveConfigDialog.open()
+    }
+
+    function _accessChoiceLabel(value) {
+        if (value === "off") {
+            return "None"
+        }
+        if (value === "read_only") {
+            return "Read"
+        }
+        if (value === "read_write") {
+            return "Read-write"
+        }
+        return value
+    }
+
+    function _modulesChoiceLabel(value) {
+        if (value === "follow_host") {
+            return "Follow host configuration"
+        }
+        if (value === "none") {
+            return "None"
+        }
+        return value
+    }
+
+    function _rebuildHostComboModels() {
+        hostAccessModel.clear()
+        hostAccessModel.append({
+            value: "default",
+            label: "Default (" + root._accessChoiceLabel(root.defaultMode) + ")",
+        })
+        hostAccessModel.append({ value: "off", label: "None" })
+        hostAccessModel.append({ value: "read_only", label: "Read" })
+        hostAccessModel.append({ value: "read_write", label: "Read-write" })
+
+        hostModulesModel.clear()
+        hostModulesModel.append({
+            value: "default",
+            label: "Default (" + root._modulesChoiceLabel(root.defaultModules) + ")",
+        })
+        hostModulesModel.append({ value: "follow_host", label: "Follow host configuration" })
+        hostModulesModel.append({ value: "none", label: "None" })
     }
 
     ColumnLayout {
@@ -215,6 +296,7 @@ Item {
                     }
                     onActivated: {
                         root.defaultModules = currentValue
+                        root._rebuildHostComboModels()
                         _refreshCounts()
                     }
                 }
@@ -235,6 +317,7 @@ Item {
                     }
                     onActivated: {
                         root.defaultMode = currentValue
+                        root._rebuildHostComboModels()
                         _refreshCounts()
                     }
                 }
@@ -318,13 +401,13 @@ Item {
                         Label {
                             text: "Access"
                             font.bold: true
-                            Layout.preferredWidth: 120
+                            Layout.preferredWidth: 150
                         }
 
                         Label {
                             text: "Modules"
                             font.bold: true
-                            Layout.preferredWidth: 180
+                            Layout.preferredWidth: 220
                         }
 
                         Item {
@@ -368,29 +451,20 @@ Item {
 
                             ComboBox {
                                 id: accessCombo
-                                Layout.preferredWidth: 120
+                                Layout.preferredWidth: 150
                                 textRole: "label"
                                 valueRole: "value"
-                                model: ListModel {
-                                    ListElement { value: "default"; label: "Default" }
-                                    ListElement { value: "off"; label: "None" }
-                                    ListElement { value: "read_only"; label: "Read" }
-                                    ListElement { value: "read_write"; label: "Read-write" }
-                                }
+                                model: hostAccessModel
                                 Component.onCompleted: currentIndex = Math.max(0, indexOfValue(hostRow.mode))
                                 onActivated: root._updateHostRow(hostRow.hostId, "mode", currentValue)
                             }
 
                             ComboBox {
                                 id: modulesCombo
-                                Layout.preferredWidth: 180
+                                Layout.preferredWidth: 220
                                 textRole: "label"
                                 valueRole: "value"
-                                model: ListModel {
-                                    ListElement { value: "default"; label: "Default" }
-                                    ListElement { value: "follow_host"; label: "Follow host configuration" }
-                                    ListElement { value: "none"; label: "None" }
-                                }
+                                model: hostModulesModel
                                 Component.onCompleted: currentIndex = Math.max(0, indexOfValue(hostRow.modules))
                                 onActivated: root._updateHostRow(hostRow.hostId, "modules", currentValue)
                             }
@@ -404,8 +478,8 @@ Item {
 
                             Button {
                                 text: "Configure..."
-                                enabled: false
                                 Layout.preferredWidth: 100
+                                onClicked: root._openConfigure(hostRow.hostId)
                             }
 
                             ImageButton {
@@ -420,6 +494,21 @@ Item {
                     }
                 }
             }
+        }
+    }
+
+    ListModel {
+        id: hostAccessModel
+    }
+
+    ListModel {
+        id: hostModulesModel
+    }
+
+    PreferencesMcpHostDialog {
+        id: hostDialog
+        onAcceptedOverride: function(overrideRow) {
+            root._applyHostOverride(overrideRow)
         }
     }
 

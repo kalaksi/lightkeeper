@@ -7,7 +7,7 @@ extern crate qmetaobject;
 
 use qmetaobject::*;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::str::FromStr;
 use crate::backend::ConfigBackend;
 use crate::error::LkError;
@@ -73,6 +73,7 @@ pub struct ConfigManagerModel {
     setMcpAccessState: qt_method!(fn(&mut self, state_json: QString) -> bool),
     refreshMcpAccessState: qt_method!(fn(&self, state_json: QString) -> QString),
     getMcpEffectiveModuleSettings: qt_method!(fn(&self, host_id: QString, state_json: QString, module_type: QString) -> QString),
+    getMcpHostEditorModules: qt_method!(fn(&self, host_id: QString, state_json: QString) -> QString),
 
     //
     // Certificate monitoring
@@ -563,7 +564,7 @@ impl ConfigManagerModel {
             let Some(host_settings) = self.hosts_config.hosts.get(&host_row.host_id) else {
                 continue;
             };
-            let override_config = parse_mcp_access_host(host_row).unwrap_or_default();
+            let override_config = mcp_override_from_draft_row(host_row);
             let (enabled_count, total_count) =
                 self.mcp_module_counts(&global, &override_config, host_settings);
             host_row.enabled_count = enabled_count;
@@ -590,7 +591,7 @@ impl ConfigManagerModel {
             return QString::from("{}");
         };
         let override_config = match state.hosts.iter().find(|host| host.host_id == host_id) {
-            Some(host) => parse_mcp_access_host(host).unwrap_or_default(),
+            Some(host) => mcp_override_from_draft_row(host),
             None => host_settings.mcp_access.clone(),
         };
         let effective = Configuration::get_effective_group_config(host_settings, &self.groups_config.groups);
@@ -647,6 +648,188 @@ impl ConfigManagerModel {
             _ => HashMap::new(),
         };
         QString::from(serde_json::to_string(&modules_settings).unwrap_or_else(|_| "{}".to_string()))
+    }
+
+    /// Flat MCP module editor view for one host (Configure… dialog).
+    fn getMcpHostEditorModules(&self, host_id: QString, state_json: QString) -> QString {
+        let host_id = host_id.to_string();
+        let Ok(state) = serde_json::from_str::<McpAccessState>(&state_json.to_string()) else {
+            return QString::from("{}");
+        };
+        let Ok(global) = mcp_global_from_state(&state) else {
+            return QString::from("{}");
+        };
+        let Some(host_settings) = self.hosts_config.hosts.get(&host_id) else {
+            return QString::from("{}");
+        };
+        let override_config = match state.hosts.iter().find(|host| host.host_id == host_id) {
+            Some(host) => mcp_override_from_draft_row(host),
+            None => host_settings.mcp_access.clone(),
+        };
+        let effective = Configuration::get_effective_group_config(host_settings, &self.groups_config.groups);
+        let catalog = self.mcp_catalog_from_effective(&effective);
+        let modules_mode = mcp_access::resolve_host_modules_mode(&global, &override_config);
+        let mode = mcp_access::resolve_host_mode(&global, &override_config);
+
+        let (monitors, add_monitors) = self.mcp_editor_module_list(
+            true,
+            &catalog,
+            mode,
+            modules_mode,
+            &override_config.disabled_monitors,
+            &override_config.extra_monitors,
+        );
+        let (commands, add_commands) = self.mcp_editor_module_list(
+            false,
+            &catalog,
+            mode,
+            modules_mode,
+            &override_config.disabled_commands,
+            &override_config.extra_commands,
+        );
+
+        let (enabled_count, total_count) =
+            self.mcp_module_counts(&global, &override_config, host_settings);
+        QString::from(
+            serde_json::to_string(&McpHostEditor {
+                enabled_count,
+                total_count,
+                monitors,
+                commands,
+                add_monitors,
+                add_commands,
+            })
+            .unwrap_or_else(|_| "{}".to_string()),
+        )
+    }
+
+    fn mcp_editor_module_list(
+        &self,
+        is_monitor: bool,
+        catalog: &HostModuleCatalog,
+        mode: McpAccessMode,
+        modules_mode: McpModulesMode,
+        disabled: &[String],
+        extras: &[String],
+    ) -> (Vec<McpEditorModule>, Vec<String>) {
+        let catalog_map = if is_monitor {
+            &catalog.monitors
+        }
+        else {
+            &catalog.commands
+        };
+        let disabled: HashSet<&str> = disabled.iter().map(String::as_str).collect();
+        let extras_set: HashSet<&str> = extras.iter().map(String::as_str).collect();
+
+        let mut modules = Vec::new();
+        let mut listed = HashSet::new();
+
+        if modules_mode == McpModulesMode::FollowHost {
+            let mut ids: Vec<_> = catalog_map.keys().cloned().collect();
+            ids.sort();
+            for module_id in ids {
+                let Some(entry) = self.mcp_editor_module_entry(
+                    &module_id,
+                    is_monitor,
+                    catalog,
+                    mode,
+                    modules_mode,
+                    &disabled,
+                    &extras_set,
+                ) else {
+                    continue;
+                };
+                listed.insert(module_id);
+                modules.push(entry);
+            }
+        }
+
+        for module_id in extras {
+            if listed.contains(module_id) {
+                continue;
+            }
+            if let Some(entry) = self.mcp_editor_module_entry(
+                module_id,
+                is_monitor,
+                catalog,
+                mode,
+                modules_mode,
+                &disabled,
+                &extras_set,
+            ) {
+                listed.insert(module_id.clone());
+                modules.push(entry);
+            }
+        }
+
+        let mut addable: Vec<String> = catalog_map
+            .keys()
+            .filter(|id| !listed.contains(*id) && !extras_set.contains(id.as_str()))
+            .cloned()
+            .collect();
+        addable.sort();
+        (modules, addable)
+    }
+
+    fn mcp_editor_module_entry(
+        &self,
+        module_id: &str,
+        is_monitor: bool,
+        catalog: &HostModuleCatalog,
+        mode: McpAccessMode,
+        modules_mode: McpModulesMode,
+        disabled: &HashSet<&str>,
+        extras: &HashSet<&str>,
+    ) -> Option<McpEditorModule> {
+        let access = if is_monitor {
+            catalog.monitors.get(module_id).copied()
+        }
+        else {
+            catalog.commands.get(module_id).copied()
+        };
+        let is_extra = extras.contains(module_id);
+        let is_inherited = modules_mode == McpModulesMode::FollowHost && access.is_some() && !is_extra;
+        if !is_inherited && !is_extra {
+            return None;
+        }
+        let sudo = self.module_metadatas.iter().any(|metadata| {
+            metadata.module_spec.id == module_id && metadata.uses_sudo
+        });
+        let Some(access) = access else {
+            let access = self
+                .module_metadatas
+                .iter()
+                .find(|metadata| metadata.module_spec.id == module_id)
+                .and_then(|metadata| metadata.access)
+                .unwrap_or(ModuleAccess::Write);
+            return Some(McpEditorModule {
+                id: module_id.to_string(),
+                access: access.as_str().to_string(),
+                sudo,
+                source: String::from("extra"),
+                enabled: !disabled.contains(module_id),
+                blocked_reason: Some(String::from("not on host")),
+            });
+        };
+        let blocked_reason = if !mode.allows_module_access(access) {
+            Some(String::from("access"))
+        }
+        else {
+            None
+        };
+        Some(McpEditorModule {
+            id: module_id.to_string(),
+            access: access.as_str().to_string(),
+            sudo,
+            source: if is_extra {
+                String::from("extra")
+            }
+            else {
+                String::from("inherited")
+            },
+            enabled: !disabled.contains(module_id),
+            blocked_reason,
+        })
     }
 
     fn mcp_access_state_from_config(&self) -> McpAccessState {
@@ -2066,6 +2249,32 @@ struct McpAccessHost {
     extra_commands: Vec<String>,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct McpHostEditor {
+    #[serde(rename = "enabledCount")]
+    enabled_count: u32,
+    #[serde(rename = "totalCount")]
+    total_count: u32,
+    monitors: Vec<McpEditorModule>,
+    commands: Vec<McpEditorModule>,
+    #[serde(rename = "addMonitors")]
+    add_monitors: Vec<String>,
+    #[serde(rename = "addCommands")]
+    add_commands: Vec<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct McpEditorModule {
+    id: String,
+    access: String,
+    sudo: bool,
+    /// `inherited` or `extra`
+    source: String,
+    enabled: bool,
+    #[serde(rename = "blockedReason", skip_serializing_if = "Option::is_none")]
+    blocked_reason: Option<String>,
+}
+
 fn parse_mcp_access_mode(value: &str) -> Result<McpAccessMode, ()> {
     match value {
         "off" => Ok(McpAccessMode::Off),
@@ -2115,6 +2324,18 @@ fn parse_mcp_access_host(row: &McpAccessHost) -> Result<McpAccessHostOverride, S
     Ok(McpAccessHostOverride {
         mode,
         modules,
+        disabled_monitors: row.disabled_monitors.clone(),
+        disabled_commands: row.disabled_commands.clone(),
+        extra_monitors: row.extra_monitors.clone(),
+        extra_commands: row.extra_commands.clone(),
+    })
+}
+
+/// Draft UI rows: keep disabled/extra lists even if mode/modules strings are invalid.
+fn mcp_override_from_draft_row(row: &McpAccessHost) -> McpAccessHostOverride {
+    parse_mcp_access_host(row).unwrap_or_else(|_| McpAccessHostOverride {
+        mode: None,
+        modules: None,
         disabled_monitors: row.disabled_monitors.clone(),
         disabled_commands: row.disabled_commands.clone(),
         extra_monitors: row.extra_monitors.clone(),

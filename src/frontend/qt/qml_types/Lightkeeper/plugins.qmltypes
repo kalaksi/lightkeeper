@@ -276,6 +276,12 @@ Module {
             Parameter { name: "state_json"; type: "string" }
         }
         Method {
+            name: "getMcpHostEditorModules"
+            type: "string"
+            Parameter { name: "host_id"; type: "string" }
+            Parameter { name: "state_json"; type: "string" }
+        }
+        Method {
             name: "getMcpEffectiveModuleSettings"
             type: "string"
             Parameter { name: "host_id"; type: "string" }
