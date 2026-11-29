@@ -115,7 +115,9 @@ impl CommandModule for FileBrowserMove {
                     "--ignore-existing --remove-source-files {out_format} -- {quoted_sources} \"$dst\" || exit $?; ",
                     // --remove-source-files only removes files, leaving empty source
                     // directories behind, so clean those up to complete the move.
-                    "{sudo}find -- {quoted_sources} -depth -type d -empty -delete 2>/dev/null || true; ",
+                    // Prefer -exec rmdir over -empty/-delete: both are missing on some
+                    // BusyBox finds. -depth visits children first; rmdir skips non-empty.
+                    "{sudo}find -- {quoted_sources} -depth -type d -exec rmdir {{}} \\; 2>/dev/null || true; ",
                 "fi"
             ),
             dest = sh_single_quoted(&dest),
