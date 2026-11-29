@@ -72,6 +72,7 @@ pub struct ConfigManagerModel {
     getMcpAccessState: qt_method!(fn(&self) -> QString),
     setMcpAccessState: qt_method!(fn(&mut self, state_json: QString) -> bool),
     refreshMcpAccessState: qt_method!(fn(&self, state_json: QString) -> QString),
+    getMcpEffectiveModuleSettings: qt_method!(fn(&self, host_id: QString, state_json: QString, module_type: QString) -> QString),
 
     //
     // Certificate monitoring
@@ -569,6 +570,83 @@ impl ConfigManagerModel {
             host_row.total_count = total_count;
         }
         QString::from(serde_json::to_string(&state).unwrap_or_else(|_| "{}".to_string()))
+    }
+
+    /// MCP-filtered effective module settings (same JSON shape as `getEffectiveModuleSettings`).
+    fn getMcpEffectiveModuleSettings(
+        &self,
+        host_id: QString,
+        state_json: QString,
+        module_type: QString,
+    ) -> QString {
+        let host_id = host_id.to_string();
+        let Ok(state) = serde_json::from_str::<McpAccessState>(&state_json.to_string()) else {
+            return QString::from("{}");
+        };
+        let Ok(global) = mcp_global_from_state(&state) else {
+            return QString::from("{}");
+        };
+        let Some(host_settings) = self.hosts_config.hosts.get(&host_id) else {
+            return QString::from("{}");
+        };
+        let override_config = match state.hosts.iter().find(|host| host.host_id == host_id) {
+            Some(host) => parse_mcp_access_host(host).unwrap_or_default(),
+            None => host_settings.mcp_access.clone(),
+        };
+        let effective = Configuration::get_effective_group_config(host_settings, &self.groups_config.groups);
+        let catalog = self.mcp_catalog_from_effective(&effective);
+        let resolved = mcp_access::resolve_effective_host(&global, &override_config, &catalog);
+
+        let modules_settings: HashMap<String, Vec<ModuleSetting>> = match Self::parse_module_type(&module_type) {
+            ModuleType::Monitor => effective
+                .monitors
+                .iter()
+                .filter(|(module_id, _)| resolved.monitors.contains(*module_id))
+                .map(|(module_id, module_config)| {
+                    (
+                        module_id.clone(),
+                        module_config
+                            .settings
+                            .iter()
+                            .map(|(key, value)| ModuleSetting {
+                                key: key.clone(),
+                                value: value.clone(),
+                                description: "".into(),
+                                enabled: true,
+                                is_secret: false,
+                                inherited_value: String::new(),
+                                inherited_enabled: false,
+                            })
+                            .collect(),
+                    )
+                })
+                .collect(),
+            ModuleType::Command => effective
+                .commands
+                .iter()
+                .filter(|(module_id, _)| resolved.commands.contains(*module_id))
+                .map(|(module_id, module_config)| {
+                    (
+                        module_id.clone(),
+                        module_config
+                            .settings
+                            .iter()
+                            .map(|(key, value)| ModuleSetting {
+                                key: key.clone(),
+                                value: value.clone(),
+                                description: "".into(),
+                                enabled: true,
+                                is_secret: false,
+                                inherited_value: String::new(),
+                                inherited_enabled: false,
+                            })
+                            .collect(),
+                    )
+                })
+                .collect(),
+            _ => HashMap::new(),
+        };
+        QString::from(serde_json::to_string(&modules_settings).unwrap_or_else(|_| "{}".to_string()))
     }
 
     fn mcp_access_state_from_config(&self) -> McpAccessState {

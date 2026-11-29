@@ -13,9 +13,8 @@ use std::path::Path;
 
 use crate::error::LkError;
 use crate::file_handler;
-use crate::remote_core::session_role::SessionRole;
-
 pub use crate::file_handler::DATA_DIR_MODE;
+use crate::remote_core::session_role::SessionRole;
 
 pub const SOCKET_FILE_MODE: u32 = 0o600;
 /// MCP socket directory: owner + group search; not world-accessible.

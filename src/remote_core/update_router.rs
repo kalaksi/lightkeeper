@@ -130,25 +130,17 @@ fn mcp_alert_allowed(runtime: &CoreRuntime, host_id: &str, monitor_id: &str) -> 
 
 fn mcp_invocation_event_allowed(runtime: &CoreRuntime, event: &InvocationEvent) -> bool {
     match event {
-        InvocationEvent::Monitor { host_id, data, .. } => {
-            match runtime.mcp_effective_for_host(host_id) {
-                Some(effective) if effective.mode != McpAccessMode::Off => {
-                    effective.monitors.contains(&data.monitor_id)
-                }
-                _ => false,
-            }
-        }
-        InvocationEvent::Command { host_id, result, .. } => {
-            match runtime.mcp_effective_for_host(host_id) {
-                Some(effective) if effective.mode != McpAccessMode::Off => {
-                    effective.commands.contains(&result.command_id)
-                }
-                _ => false,
-            }
-        }
-        InvocationEvent::Finished { host_id, .. } => {
-            runtime.mcp_effective_for_host(host_id).is_some_and(|effective| effective.mode != McpAccessMode::Off)
-        }
+        InvocationEvent::Monitor { host_id, data, .. } => match runtime.mcp_effective_for_host(host_id) {
+            Some(effective) if effective.mode != McpAccessMode::Off => effective.monitors.contains(&data.monitor_id),
+            _ => false,
+        },
+        InvocationEvent::Command { host_id, result, .. } => match runtime.mcp_effective_for_host(host_id) {
+            Some(effective) if effective.mode != McpAccessMode::Off => effective.commands.contains(&result.command_id),
+            _ => false,
+        },
+        InvocationEvent::Finished { host_id, .. } => runtime
+            .mcp_effective_for_host(host_id)
+            .is_some_and(|effective| effective.mode != McpAccessMode::Off),
     }
 }
 

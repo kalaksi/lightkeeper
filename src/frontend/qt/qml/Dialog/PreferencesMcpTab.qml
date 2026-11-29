@@ -123,6 +123,16 @@ Item {
         _refreshCounts()
     }
 
+    function _openEffective(hostId) {
+        let stateJson = root.collectStateJson()
+        effectiveConfigDialog.groupConnectorSettings = ({})
+        effectiveConfigDialog.groupMonitorSettings = JSON.parse(
+            LK.config.getMcpEffectiveModuleSettings(hostId, stateJson, "monitor"))
+        effectiveConfigDialog.groupCommandSettings = JSON.parse(
+            LK.config.getMcpEffectiveModuleSettings(hostId, stateJson, "command"))
+        effectiveConfigDialog.open()
+    }
+
     ColumnLayout {
         anchors.fill: parent
         spacing: Theme.spacingLoose
@@ -401,15 +411,24 @@ Item {
                             ImageButton {
                                 imageSource: "qrc:/main/images/button/search"
                                 flatButton: true
-                                enabled: false
                                 tooltip: "Show effective configuration"
                                 size: accessCombo.implicitHeight
                                 Layout.rightMargin: Theme.spacingNormal
+                                onClicked: root._openEffective(hostRow.hostId)
                             }
                         }
                     }
                 }
             }
         }
+    }
+
+    GroupConfigurationDialog {
+        id: effectiveConfigDialog
+        readOnly: true
+        preferProvidedSettings: true
+        groupName: ""
+        title: "Effective MCP configuration"
+        allowModuleAddRemove: false
     }
 }

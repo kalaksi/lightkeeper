@@ -12,8 +12,8 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
 use crate::command_handler::CommandButtonData;
 use crate::configuration::CustomCommandConfig;
-use crate::frontend::{DisplayData, HostDisplayData};
 use crate::frontend::InvocationEvent;
+use crate::frontend::{DisplayData, HostDisplayData};
 use crate::mcp_access::{McpCapabilities, McpHostStatus};
 use crate::metrics::lmserver::LMSResponse;
 use crate::module::command::internal::filebrowser::download::RsyncSsh;

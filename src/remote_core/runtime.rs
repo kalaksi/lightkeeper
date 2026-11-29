@@ -10,10 +10,10 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 
 use crate::configuration;
+use crate::enums::Criticality;
 use crate::error::LkError;
 use crate::file_handler;
 use crate::frontend;
-use crate::enums::Criticality;
 use crate::mcp_access::{
     resolve_effective_host,
     EffectiveMcpHost,
@@ -173,7 +173,8 @@ impl CoreRuntime {
             .unwrap_or_default();
 
         let display_data = self.core.host_manager.borrow().get_display_data();
-        let Some(host_display) = display_data.hosts.get(host_id) else {
+        let Some(host_display) = display_data.hosts.get(host_id)
+        else {
             let mut monitors: Vec<_> = effective
                 .monitors
                 .iter()
@@ -214,7 +215,8 @@ impl CoreRuntime {
         let mut warning_count = 0_u32;
         let mut error_count = 0_u32;
         for monitor_id in &effective.monitors {
-            let Some(monitor_data) = host_state.monitor_data.get(monitor_id) else {
+            let Some(monitor_data) = host_state.monitor_data.get(monitor_id)
+            else {
                 monitors.push(McpMonitorStatus {
                     id: monitor_id.clone(),
                     value: String::new(),

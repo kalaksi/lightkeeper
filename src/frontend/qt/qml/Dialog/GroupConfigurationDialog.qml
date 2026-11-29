@@ -17,6 +17,8 @@ LightkeeperDialog {
     property string groupName: ""
     property bool readOnly: false
     property bool allowModuleAddRemove: !root.readOnly
+    /// When true, empty module maps stay empty (do not reload from `groupName`).
+    property bool preferProvidedSettings: false
     /// Module ID as key, array of settings as value.
     property var groupConnectorSettings: ({})
     property var groupMonitorSettings: ({})
@@ -87,6 +89,7 @@ LightkeeperDialog {
             spacing: Theme.spacingTight
 
             ModuleConfigSection {
+                visible: !root.preferProvidedSettings || root._connectorList.length > 0
                 title: "Connector module settings"
                 moduleIds: root._connectorList
                 settingsByModule: root.groupConnectorSettings
@@ -182,21 +185,21 @@ LightkeeperDialog {
         let connectorList = Object.keys(root.groupConnectorSettings)
         connectorList.sort()
         root._connectorList = connectorList
-        if (root._connectorList.length === 0) {
+        if (root._connectorList.length === 0 && !root.preferProvidedSettings) {
             refreshConnectorList()
         }
 
         let monitorList = Object.keys(root.groupMonitorSettings)
         monitorList.sort()
         root._monitorList = monitorList
-        if (root._monitorList.length === 0) {
+        if (root._monitorList.length === 0 && !root.preferProvidedSettings) {
             refreshMonitorList()
         }
 
         let commandList = Object.keys(root.groupCommandSettings)
         commandList.sort()
         root._commandList = commandList
-        if (root._commandList.length === 0) {
+        if (root._commandList.length === 0 && !root.preferProvidedSettings) {
             refreshCommandList()
         }
     }
