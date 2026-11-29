@@ -22,8 +22,8 @@ LightkeeperDialog {
     property bool _loading: true
 
     title: "Preferences"
-    implicitWidth: 650
-    implicitHeight: 800
+    implicitWidth: 780
+    implicitHeight: 820
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     signal configurationChanged()
@@ -40,6 +40,9 @@ LightkeeperDialog {
             }
             if (secretsBackendCombo) {
                 secretsBackendCombo._applyPreferences()
+            }
+            if (mcpTab) {
+                mcpTab.loadFromConfig()
             }
         })
     }
@@ -61,6 +64,17 @@ LightkeeperDialog {
             showCharts: showCharts.checkState === Qt.Checked,
             closeToTray: closeToTray.checkState === Qt.Checked,
             showMonitorNotifications: showMonitorNotifications.checkState === Qt.Checked,
+        }
+
+        // Apply MCP into in-memory config first; setPreferences persists both in one write.
+        if (mcpTab && !mcpTab.saveToConfig()) {
+            root._loading = false
+            Qt.callLater(function() {
+                if (!root.visible) {
+                    root.open()
+                }
+            })
+            return
         }
 
         LK.config.setPreferences(newPreferences)
@@ -92,6 +106,12 @@ LightkeeperDialog {
         enabled: root.visible
         sequences: ["Alt+2", "Ctrl+2"]
         onActivated: tabBar.currentIndex = 1
+    }
+
+    Shortcut {
+        enabled: root.visible
+        sequences: ["Alt+3", "Ctrl+3"]
+        onActivated: tabBar.currentIndex = 2
     }
 
     Item {
@@ -135,8 +155,13 @@ LightkeeperDialog {
             }
 
             LKTabButton {
-                text: "About"
+                text: "MCP"
                 active: tabBar.currentIndex === 1
+            }
+
+            LKTabButton {
+                text: "About"
+                active: tabBar.currentIndex === 2
             }
         }
 
@@ -567,6 +592,14 @@ LightkeeperDialog {
                 Item {
                     Layout.fillHeight: true
                 }
+            }
+
+            //
+            // "MCP" tab
+            //
+
+            PreferencesMcpTab {
+                id: mcpTab
             }
 
             //

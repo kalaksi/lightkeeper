@@ -94,6 +94,7 @@ pub fn init_resources() {
 
             // Illustrations
             "images/core-topology.svg" as "images/core-topology",
+            "images/mcp-topology.svg" as "images/mcp-topology",
 
             // Brand
             "images/whitebark-logo.png" as "images/whitebark-logo",
@@ -206,6 +207,7 @@ pub fn init_resources() {
 
             // Illustrations
             "images/core-topology.svg" as "images/core-topology",
+            "images/mcp-topology.svg" as "images/mcp-topology",
 
             // Brand
             "images/whitebark-logo.png" as "images/whitebark-logo",

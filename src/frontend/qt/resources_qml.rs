@@ -73,6 +73,7 @@ pub fn init_resources() {
             "Dialog/ModuleSettingsDialog.qml",
             "Dialog/NewsConfigDialog.qml",
             "Dialog/PreferencesDialog.qml",
+            "Dialog/PreferencesMcpTab.qml",
             "Dialog/SecretStoreDialog.qml",
             "Dialog/TextDialog.qml",
             "News/NewsPopup.qml",

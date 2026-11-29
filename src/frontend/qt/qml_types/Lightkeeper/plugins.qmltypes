@@ -264,6 +264,17 @@ Module {
         Method { name: "startUpdateCheck" }
         Method { name: "getPreferences"; type: "QVariantMap" }
         Method { name: "setPreferences"; Parameter { name: "preferences"; type: "QVariantMap" } }
+        Method { name: "getMcpAccessState"; type: "string" }
+        Method {
+            name: "setMcpAccessState"
+            type: "bool"
+            Parameter { name: "state_json"; type: "string" }
+        }
+        Method {
+            name: "refreshMcpAccessState"
+            type: "string"
+            Parameter { name: "state_json"; type: "string" }
+        }
         Method { name: "getCertificateMonitors"; type: "QStringList" }
         Method { name: "addCertificateMonitor"; Parameter { name: "address"; type: "string" } }
         Method { name: "removeCertificateMonitor"; Parameter { name: "address"; type: "string" } }
