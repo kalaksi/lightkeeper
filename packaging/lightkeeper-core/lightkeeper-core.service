@@ -9,6 +9,8 @@ ExecStart=%h/.local/bin/lightkeeper-core
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=30
+# No other rwx on newly created files (matches process umask in lightkeeper-core).
+UMask=0007
 # Environment=RUST_LOG=info
 
 [Install]

@@ -52,12 +52,15 @@ pub fn bind_mcp_listener(socket_path: &Path) -> io::Result<UnixListener> {
     bind_listener_with_mode(socket_path, MCP_SOCKET_FILE_MODE, 0o117)
 }
 
-fn bind_listener_with_mode(socket_path: &Path, file_mode: u32, umask: libc::mode_t) -> io::Result<UnixListener> {
-    let old_umask = unsafe { libc::umask(umask) };
+fn bind_listener_with_mode(socket_path: &Path, file_mode: u32, bind_umask: libc::mode_t) -> io::Result<UnixListener> {
+    // Tighten umask only for bind (avoid a world-open socket before chmod). Restores the process
+    // umask afterward (normally `utils::restrict_file_creation_umask`, 0007).
+    let old_umask = unsafe { libc::umask(bind_umask) };
     let bind_result = UnixListener::bind(socket_path);
     unsafe { libc::umask(old_umask) };
 
     let listener = bind_result?;
+    // Exact mode (0600 / 0660); umask alone cannot express owner-only vs group sockets.
     fs::set_permissions(socket_path, fs::Permissions::from_mode(file_mode))?;
     Ok(listener)
 }

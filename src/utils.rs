@@ -37,3 +37,13 @@ pub fn disable_process_dumping() -> std::io::Result<()> {
     }
     Ok(())
 }
+
+/// Clear all "other" bits on newly created files and directories (and children that inherit umask).
+/// Does not replace explicit chmod for exact modes (`0600`, `0710`, socket binds, etc.).
+#[cfg(unix)]
+pub fn restrict_file_creation_umask() {
+    // 0007: keep owner/group bits from the create mode; strip other rwx.
+    unsafe {
+        libc::umask(0o007);
+    }
+}
