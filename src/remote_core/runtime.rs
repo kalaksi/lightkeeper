@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
@@ -25,9 +25,10 @@ use crate::mcp_access::{
     McpModuleCapability,
     McpMonitorStatus,
     McpPolicy,
+    McpUserParameter,
 };
 use crate::metrics::MetricsManager;
-use crate::module::{ModuleAccess, ModuleType};
+use crate::module::{ModuleAccess, ModuleSpecification, ModuleType};
 use crate::secrets_manager::SecretStore;
 use crate::Configuration;
 use crate::CoreComponents;
@@ -520,6 +521,7 @@ impl Drop for CoreRuntime {
 struct ModuleMeta {
     access: ModuleAccess,
     description: String,
+    user_parameters: Vec<McpUserParameter>,
 }
 
 fn module_capability_maps(factory: &ModuleFactory) -> (HashMap<String, ModuleMeta>, HashMap<String, ModuleMeta>) {
@@ -527,9 +529,35 @@ fn module_capability_maps(factory: &ModuleFactory) -> (HashMap<String, ModuleMet
     let mut commands = HashMap::new();
     for metadata in factory.get_module_metadatas() {
         let access = metadata.access.unwrap_or(ModuleAccess::Write);
+        let user_parameters = if metadata.module_spec.module_type == ModuleType::Command {
+            let spec = ModuleSpecification::command(&metadata.module_spec.id, "latest");
+            factory
+                .new_command(&spec, &BTreeMap::new())
+                .map(|command| {
+                    command
+                        .get_display_options()
+                        .user_parameters
+                        .iter()
+                        .map(|field| McpUserParameter {
+                            field_type: field.field_type.to_string(),
+                            label: field.label.clone(),
+                            is_secret: field.is_secret,
+                            default_value: field.default_value.clone(),
+                            units: field.units.clone(),
+                            validator_regexp: field.validator_regexp.clone(),
+                            options: field.options.clone(),
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+        }
+        else {
+            Vec::new()
+        };
         let entry = ModuleMeta {
             access,
             description: metadata.description.clone(),
+            user_parameters,
         };
         match metadata.module_spec.module_type {
             ModuleType::Monitor => {
@@ -565,11 +593,20 @@ fn host_module_catalog(
 fn module_capabilities(ids: &std::collections::BTreeSet<String>, meta: &HashMap<String, ModuleMeta>) -> Vec<McpModuleCapability> {
     ids.iter()
         .map(|id| {
-            let (access, description) = match meta.get(id) {
-                Some(entry) => (entry.access.as_str().to_string(), entry.description.clone()),
-                None => (ModuleAccess::Write.as_str().to_string(), String::new()),
+            let (access, description, user_parameters) = match meta.get(id) {
+                Some(entry) => (
+                    entry.access.as_str().to_string(),
+                    entry.description.clone(),
+                    entry.user_parameters.clone(),
+                ),
+                None => (ModuleAccess::Write.as_str().to_string(), String::new(), Vec::new()),
             };
-            McpModuleCapability { id: id.clone(), access, description }
+            McpModuleCapability {
+                id: id.clone(),
+                access,
+                description,
+                user_parameters,
+            }
         })
         .collect()
 }

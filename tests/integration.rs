@@ -278,16 +278,20 @@ impl MonitorTestHarness {
         F: FnOnce(Option<&DataPoint>),
     {
         if *self.first_ui_update.borrow() {
-            let update = self.ui_update_receiver.recv_timeout(Duration::from_secs(1));
-            assert!(update.is_ok());
-            match update.unwrap() {
-                UIUpdate::Host(display_data) => {
-                    // First UI update should be empty.
-                    assert!(display_data.new_command_result.is_none());
-                    assert!(display_data.host_state.command_invocations.is_empty());
-                    self.first_ui_update.replace(false);
-                },
-                _ => unreachable!(),
+            loop {
+                let update = self.ui_update_receiver.recv_timeout(Duration::from_secs(1));
+                assert!(update.is_ok());
+                match update.unwrap() {
+                    UIUpdate::Host(display_data) => {
+                        // First UI update should be empty.
+                        assert!(display_data.new_command_result.is_none());
+                        assert!(display_data.host_state.command_invocations.is_empty());
+                        self.first_ui_update.replace(false);
+                        break;
+                    },
+                    UIUpdate::InvocationEvent(_) => continue,
+                    _ => unreachable!(),
+                }
             }
         }
 
@@ -310,6 +314,7 @@ impl MonitorTestHarness {
                     }
 
                 },
+                Ok(UIUpdate::InvocationEvent(_)) => continue,
                 Err(mpsc::RecvTimeoutError::Timeout) => {
                     verify_fn(None);
                     break;
@@ -446,27 +451,34 @@ impl CommandTestHarness {
     where
         F: FnOnce(&HostDisplayData),
     {
-
         if *self.first_ui_update.borrow() {
+            loop {
+                let update = self.ui_update_receiver.recv_timeout(Duration::from_secs(1));
+                assert!(update.is_ok());
+                match update.unwrap() {
+                    UIUpdate::Host(display_data) => {
+                        // Pending command/monitor registration has no result payload yet.
+                        assert!(display_data.new_command_result.is_none());
+                        self.first_ui_update.replace(false);
+                        break;
+                    },
+                    UIUpdate::InvocationEvent(_) => continue,
+                    _ => unreachable!(),
+                }
+            }
+        }
+
+        loop {
             let update = self.ui_update_receiver.recv_timeout(Duration::from_secs(1));
             assert!(update.is_ok());
             match update.unwrap() {
                 UIUpdate::Host(display_data) => {
-                    // Pending command/monitor registration has no result payload yet.
-                    assert!(display_data.new_command_result.is_none());
-                    self.first_ui_update.replace(false);
+                    verify_fn(&display_data);
+                    break;
                 },
+                UIUpdate::InvocationEvent(_) => continue,
                 _ => unreachable!(),
             }
-        }
-
-        let update = self.ui_update_receiver.recv_timeout(Duration::from_secs(1));
-        assert!(update.is_ok());
-        match update.unwrap() {
-            UIUpdate::Host(display_data) => {
-                verify_fn(&display_data);
-            },
-            _ => unreachable!(),
         }
     }
 
@@ -497,14 +509,18 @@ impl CommandTestHarness {
     {
         loop {
             if *self.first_ui_update.borrow() {
-                let update = self.ui_update_receiver.recv_timeout(Duration::from_secs(1));
-                assert!(update.is_ok());
-                match update.unwrap() {
-                    UIUpdate::Host(display_data) => {
-                        assert!(display_data.new_command_result.is_none());
-                        self.first_ui_update.replace(false);
-                    },
-                    _ => unreachable!(),
+                loop {
+                    let update = self.ui_update_receiver.recv_timeout(Duration::from_secs(1));
+                    assert!(update.is_ok());
+                    match update.unwrap() {
+                        UIUpdate::Host(display_data) => {
+                            assert!(display_data.new_command_result.is_none());
+                            self.first_ui_update.replace(false);
+                            break;
+                        },
+                        UIUpdate::InvocationEvent(_) => continue,
+                        _ => unreachable!(),
+                    }
                 }
             }
 
@@ -518,6 +534,7 @@ impl CommandTestHarness {
                         }
                     }
                 },
+                UIUpdate::InvocationEvent(_) => {},
                 _ => {},
             }
         }

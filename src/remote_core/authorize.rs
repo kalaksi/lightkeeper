@@ -5,7 +5,6 @@
 
 use std::collections::HashMap;
 
-use crate::mcp_access::is_safe_mcp_custom_param;
 use crate::remote_core::protocol::{ClientMessage, RemoteErrorCode};
 use crate::remote_core::runtime::CoreRuntime;
 use crate::remote_core::session_role::SessionRole;
@@ -23,12 +22,12 @@ pub fn authorize(
     role: SessionRole,
     client_id: u64,
     writable: bool,
-    ownership: &HashMap<u64, u64>,
+    invocation_ownership: &HashMap<u64, u64>,
     message: &ClientMessage,
 ) -> Result<(), AuthorizeDenial> {
     match role {
         SessionRole::Full => authorize_full(writable, message),
-        SessionRole::Mcp => authorize_mcp(runtime, client_id, ownership, message),
+        SessionRole::Mcp => authorize_mcp(runtime, client_id, invocation_ownership, message),
     }
 }
 
@@ -45,7 +44,7 @@ fn authorize_full(writable: bool, message: &ClientMessage) -> Result<(), Authori
 fn authorize_mcp(
     runtime: &CoreRuntime,
     client_id: u64,
-    ownership: &HashMap<u64, u64>,
+    invocation_ownership: &HashMap<u64, u64>,
     message: &ClientMessage,
 ) -> Result<(), AuthorizeDenial> {
     if let Some(reason) = SessionRole::Mcp.denial_reason(message) {
@@ -54,17 +53,6 @@ fn authorize_mcp(
 
     match message {
         ClientMessage::Connect { .. } | ClientMessage::Disconnect => Ok(()),
-        ClientMessage::ExecuteCommand { host_id, command_id, parameters, .. } => {
-            if let Some(reason) = runtime.mcp_deny_command(host_id, command_id) {
-                return Err(invalid_request(reason));
-            }
-            if let Some(param) = parameters.iter().find(|param| !is_safe_mcp_custom_param(param)) {
-                return Err(invalid_request(format!(
-                    "command parameter '{param}' contains characters not allowed over MCP"
-                )));
-            }
-            Ok(())
-        }
         ClientMessage::CommandsForHost { host_id, .. }
         | ClientMessage::AllHostCategories { host_id, .. }
         | ClientMessage::RefreshHostMonitors { host_id, .. }
@@ -73,16 +61,32 @@ fn authorize_mcp(
         | ClientMessage::GetMcpHostStatus { host_id, .. } => deny_host(runtime, host_id),
         ClientMessage::CommandForHost { host_id, command_id, .. }
         | ClientMessage::RefreshMonitorsForCommand { host_id, command_id, .. } => deny_command(runtime, host_id, command_id),
-        ClientMessage::InterruptInvocation { invocation_id, .. } => match ownership.get(invocation_id) {
+        ClientMessage::InterruptInvocation { invocation_id, .. } => match invocation_ownership.get(invocation_id) {
             Some(owner) if *owner == client_id => Ok(()),
             _ => Err(invalid_request("MCP sessions may only interrupt their own invocations")),
         },
         ClientMessage::RefreshPlatformInfoAll { .. } | ClientMessage::GetMcpCapabilities { .. } => Ok(()),
-        ClientMessage::GetMetrics { host_id, monitor_id, .. } | ClientMessage::GetAlerts { host_id, monitor_id, .. } => {
-            deny_monitor(runtime, host_id, monitor_id)
+        ClientMessage::GetMetrics { host_id, monitor_id, .. } => deny_monitor(runtime, host_id, monitor_id),
+        ClientMessage::GetAlerts { host_id, monitor_id, .. } => {
+            if host_id.is_empty() {
+                // Cross-host query (get_all_alerts). Chart path filters to effective MCP monitors.
+                if !runtime.mcp_policy.enabled {
+                    Err(invalid_request("MCP access is disabled"))
+                }
+                else {
+                    Ok(())
+                }
+            }
+            else if monitor_id.is_empty() {
+                deny_host(runtime, host_id)
+            }
+            else {
+                deny_monitor(runtime, host_id, monitor_id)
+            }
         }
-        // GUI-only: denial_reason above already returned. Keep arms for exhaustiveness.
-        ClientMessage::VerifyHostKey { .. }
+        // GUI-only / deferred: denial_reason above already returned. Keep arms for exhaustiveness.
+        ClientMessage::ExecuteCommand { .. }
+        | ClientMessage::VerifyHostKey { .. }
         | ClientMessage::CustomCommandsForHost { .. }
         | ClientMessage::RefreshCertificateMonitors { .. }
         | ClientMessage::ResolveTextEditorPath { .. }

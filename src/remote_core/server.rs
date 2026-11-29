@@ -85,17 +85,11 @@ pub fn run_remote_client_session(
 /// Runs several already-paired client streams on one runtime (integration tests).
 /// Each stream must send `Connect` before its turn in the handshake sequence.
 pub fn run_clients_for_test(runtime: &mut CoreRuntime, streams: Vec<UnixStream>) -> Result<(), LkError> {
-    run_clients_for_test_as(
-        runtime,
-        streams.into_iter().map(|stream| (stream, SessionRole::Full)).collect(),
-    )
+    run_clients_for_test_as(runtime, streams.into_iter().map(|stream| (stream, SessionRole::Full)).collect())
 }
 
 /// Like `run_clients_for_test`, with an explicit role per stream (GUI + MCP coexistence tests).
-pub fn run_clients_for_test_as(
-    runtime: &mut CoreRuntime,
-    clients: Vec<(UnixStream, SessionRole)>,
-) -> Result<(), LkError> {
+pub fn run_clients_for_test_as(runtime: &mut CoreRuntime, clients: Vec<(UnixStream, SessionRole)>) -> Result<(), LkError> {
     let client_slots = ClientSlots::new();
     let mut registry = SessionRegistry::new();
     let (event_tx, event_rx) = mpsc::channel();
@@ -347,33 +341,34 @@ fn client_read_loop(mut stream: UnixStream, client_id: u64, event_tx: mpsc::Send
     }
 }
 
-fn note_owned(ownership: &mut HashMap<u64, u64>, client_id: u64, invocation_ids: impl IntoIterator<Item = u64>) {
-    for invocation_id in invocation_ids {
-        ownership.insert(invocation_id, client_id);
+fn note_owned(ownership: &mut HashMap<u64, u64>, client_id: u64, ids: impl IntoIterator<Item = u64>) {
+    for id in ids {
+        ownership.insert(id, client_id);
     }
 }
 
-fn forget_delivered_ownership(ownership: &mut HashMap<u64, u64>, update: &UIUpdate) {
+fn forget_delivered_ownership(registry: &mut SessionRegistry, update: &UIUpdate) {
     match update {
-        UIUpdate::Host(data) => {
-            if let Some((id, _)) = &data.new_command_result {
-                ownership.remove(id);
-            }
-            else if let Some((id, _)) = &data.new_monitoring_data {
-                ownership.remove(id);
-            }
+        // Keep ownership through HostUpdate so a following InvocationEvent still routes to the owner.
+        UIUpdate::InvocationEvent(event) => {
+            registry.invocation_ownership.remove(&event.invocation_id());
         }
         UIUpdate::Chart(response) => {
-            ownership.remove(&response.request_id);
+            registry.chart_ownership.remove(&response.request_id);
         }
         _ => {}
     }
 }
 
 fn dispatch_update(runtime: &CoreRuntime, registry: &mut SessionRegistry, update: UIUpdate) -> Result<(), LkError> {
-    let recipients = update_recipients(&update, &registry.ownership, registry.writable_client_id());
+    let recipients = update_recipients(
+        &update,
+        &registry.invocation_ownership,
+        &registry.chart_ownership,
+        registry.writable_client_id(),
+    );
     if let UpdateRecipients::Owner(_) = &recipients {
-        forget_delivered_ownership(&mut registry.ownership, &update);
+        forget_delivered_ownership(registry, &update);
     }
 
     match recipients {
@@ -459,7 +454,7 @@ fn run_registry_event_loop(
                 }
                 else {
                     // Socket shutdown from Drop triggers ClientDisconnected; session already gone.
-                    registry.ownership.retain(|_, owner| *owner != client_id);
+                    registry.clear_ownership_for(client_id);
                     if registry.is_empty() {
                         return Ok(());
                     }
@@ -479,7 +474,7 @@ fn handle_one_client_message(
     role: SessionRole,
     message: ClientMessage,
 ) -> Result<bool, LkError> {
-    if let Err(denial) = authorize(runtime, role, client_id, writable, &registry.ownership, &message) {
+    if let Err(denial) = authorize(runtime, role, client_id, writable, &registry.invocation_ownership, &message) {
         let code = if denial.code == RemoteErrorCode::ReadOnly && protocol_minor(negotiated_version) < SESSION_ACCESS_MINOR {
             RemoteErrorCode::InvalidRequest
         }
@@ -507,7 +502,7 @@ fn handle_one_client_message(
             parameters,
         } => match runtime.core.command_handler.execute(&host_id, &command_id, &parameters) {
             Ok(invocation_id) => {
-                note_owned(&mut registry.ownership, client_id, [invocation_id]);
+                note_owned(&mut registry.invocation_ownership, client_id, [invocation_id]);
                 session.send_message(&ServerMessage::ExecuteCommand { request_id, invocation_id })?;
             }
             Err(error) => {
@@ -578,8 +573,14 @@ fn handle_one_client_message(
                     invocation_ids.extend(runtime.core.monitor_manager.refresh_monitors_of_category(&host_id, &category));
                 }
             }
-            note_owned(&mut registry.ownership, client_id, invocation_ids);
-            session.send_message(&ServerMessage::Ack { request_id })?;
+            note_owned(&mut registry.invocation_ownership, client_id, invocation_ids.iter().copied());
+            // MCP needs invocation ids to wait for InvocationEvent; GUI keeps Ack.
+            if role == SessionRole::Mcp {
+                session.send_message(&ServerMessage::RefreshInvocationIds { request_id, invocation_ids })?;
+            }
+            else {
+                session.send_message(&ServerMessage::Ack { request_id })?;
+            }
         }
         ClientMessage::RefreshPlatformInfo { request_id, host_id } => {
             runtime.core.monitor_manager.refresh_platform_info(&host_id);
@@ -631,7 +632,7 @@ fn handle_one_client_message(
                     }
                 }
             };
-            note_owned(&mut registry.ownership, client_id, invocation_ids.iter().copied());
+            note_owned(&mut registry.invocation_ownership, client_id, invocation_ids.iter().copied());
             session.send_message(&ServerMessage::RefreshInvocationIds { request_id, invocation_ids })?;
         }
         ClientMessage::RefreshMonitorsOfCategory { request_id, host_id, category } => {
@@ -646,12 +647,12 @@ fn handle_one_client_message(
                     .core
                     .monitor_manager
                     .refresh_monitors_of_category_filtered(&host_id, &category, allowed_monitors.as_ref());
-            note_owned(&mut registry.ownership, client_id, invocation_ids.iter().copied());
+            note_owned(&mut registry.invocation_ownership, client_id, invocation_ids.iter().copied());
             session.send_message(&ServerMessage::RefreshInvocationIds { request_id, invocation_ids })?;
         }
         ClientMessage::RefreshCertificateMonitors { request_id } => {
             let invocation_ids = runtime.core.monitor_manager.refresh_certificate_monitors();
-            note_owned(&mut registry.ownership, client_id, invocation_ids.iter().copied());
+            note_owned(&mut registry.invocation_ownership, client_id, invocation_ids.iter().copied());
             session.send_message(&ServerMessage::RefreshInvocationIds { request_id, invocation_ids })?;
         }
         ClientMessage::ResolveTextEditorPath {
@@ -680,7 +681,7 @@ fn handle_one_client_message(
                 .download_editable_file(&host_id, &command_id, &remote_file_path)
             {
                 Ok((invocation_id, _)) => {
-                    note_owned(&mut registry.ownership, client_id, [invocation_id]);
+                    note_owned(&mut registry.invocation_ownership, client_id, [invocation_id]);
                     session.send_message(&ServerMessage::DownloadEditableFileResult { request_id, invocation_id })?;
                 }
                 Err(error) => {
@@ -756,7 +757,7 @@ fn handle_one_client_message(
                 .and_then(|path| runtime.core.command_handler.upload_file(&host_id, &command_id, &path, force))
             {
                 Ok(invocation_id) => {
-                    note_owned(&mut registry.ownership, client_id, [invocation_id]);
+                    note_owned(&mut registry.invocation_ownership, client_id, [invocation_id]);
                     session.send_message(&ServerMessage::UploadFileFromCacheResult { request_id, invocation_id })?;
                 }
                 Err(error) => {
@@ -961,7 +962,7 @@ fn handle_one_client_message(
             end_time,
         } => match runtime.get_metrics(&host_id, &monitor_id, start_time, end_time) {
             Ok(invocation_id) => {
-                note_owned(&mut registry.ownership, client_id, [invocation_id]);
+                note_owned(&mut registry.chart_ownership, client_id, [invocation_id]);
                 session.send_message(&ServerMessage::MetricsQuery { request_id, invocation_id })?;
             }
             Err(error) => {
@@ -977,7 +978,7 @@ fn handle_one_client_message(
             end_time,
         } => match runtime.get_alerts(&host_id, &monitor_id, &search_text, start_time, end_time) {
             Ok(invocation_id) => {
-                note_owned(&mut registry.ownership, client_id, [invocation_id]);
+                note_owned(&mut registry.chart_ownership, client_id, [invocation_id]);
                 session.send_message(&ServerMessage::MetricsQuery { request_id, invocation_id })?;
             }
             Err(error) => {
@@ -1422,13 +1423,13 @@ impl CoreServer {
                         Ok(false) => {
                             let role = registered.role;
                             self.active_sessions.lock().unwrap().streams.remove(&client_id);
-                            registry.ownership.retain(|_, owner| *owner != client_id);
+                            registry.clear_ownership_for(client_id);
                             client_slots.release(role);
                         }
                         Err(error) => {
                             let role = registered.role;
                             self.active_sessions.lock().unwrap().streams.remove(&client_id);
-                            registry.ownership.retain(|_, owner| *owner != client_id);
+                            registry.clear_ownership_for(client_id);
                             client_slots.release(role);
                             log::error!("Client {client_id} failed: {}", error);
                             if error.kind == ErrorKind::Fatal {

@@ -129,12 +129,27 @@ pub struct McpPolicy {
     pub hosts: HashMap<String, EffectiveMcpHost>,
 }
 
+/// Prompt field advertised for MCP command modules (`DisplayOptions::user_parameters`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McpUserParameter {
+    pub field_type: String,
+    pub label: String,
+    pub is_secret: bool,
+    pub default_value: String,
+    pub units: Vec<String>,
+    pub validator_regexp: String,
+    pub options: Vec<String>,
+}
+
 /// Compact module entry for `GetMcpCapabilities`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct McpModuleCapability {
     pub id: String,
     pub access: String,
     pub description: String,
+    /// Empty for monitors; command modules may list `user_parameters`.
+    #[serde(default)]
+    pub user_parameters: Vec<McpUserParameter>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

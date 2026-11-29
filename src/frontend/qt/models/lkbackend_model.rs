@@ -300,6 +300,8 @@ impl LkBackend {
                             UIUpdate::CommandResult(invocation_id, command_result) => {
                                 process_command_result((invocation_id, command_result))
                             }
+                            // MCP completion events; Full remote sessions do not forward these yet.
+                            UIUpdate::InvocationEvent(_) => {}
                             UIUpdate::CoreConnectionChanged() => handle_core_connection_change(()),
                             UIUpdate::FatalError() => {
                                 handle_crash(());

@@ -3,15 +3,14 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 
-use lightkeeper::frontend::{ConfirmationRequest, DisplayOptions, HostDisplayData, UIUpdate};
-use lightkeeper::mcp_access::{EffectiveMcpHost, McpAccessMode, McpModulesMode};
+use lightkeeper::frontend::{ConfirmationRequest, DisplayOptions, HostDisplayData, InvocationEvent, UIUpdate};
 use lightkeeper::metrics::lmserver::LMSResponse;
 use lightkeeper::module::command::CommandResult;
 use lightkeeper::module::monitoring::MonitoringData;
 use lightkeeper::remote_core::update_router::{
-    client_should_receive, redact_host_update_for_mcp, update_recipients, UpdateRecipients,
+    client_should_receive, update_recipients, UpdateRecipients,
 };
 
 fn sample_monitoring_data() -> MonitoringData {
@@ -36,7 +35,8 @@ fn command_result_goes_only_to_owner() {
         new_command_result: Some((42, CommandResult::default())),
         ..HostDisplayData::default()
     });
-    let recipients = update_recipients(&update, &ownership, Some(1));
+    let chart = HashMap::new();
+    let recipients = update_recipients(&update, &ownership, &chart, Some(1));
     assert_eq!(recipients, UpdateRecipients::Owner(1));
     assert!(client_should_receive(&recipients, 1));
     assert!(!client_should_receive(&recipients, 2));
@@ -45,114 +45,113 @@ fn command_result_goes_only_to_owner() {
 #[test]
 fn unowned_monitor_update_is_shared() {
     let ownership = HashMap::new();
+    let chart = HashMap::new();
     let update = UIUpdate::Host(HostDisplayData {
         new_monitoring_data: Some((99, sample_monitoring_data())),
         ..HostDisplayData::default()
     });
-    assert_eq!(update_recipients(&update, &ownership, Some(1)), UpdateRecipients::All);
+    assert_eq!(update_recipients(&update, &ownership, &chart, Some(1)), UpdateRecipients::All);
 }
 
 #[test]
 fn unowned_command_result_is_dropped() {
     let ownership = HashMap::new();
+    let chart = HashMap::new();
     let update = UIUpdate::Host(HostDisplayData {
         new_command_result: Some((42, CommandResult::default())),
         ..HostDisplayData::default()
     });
-    assert_eq!(update_recipients(&update, &ownership, Some(1)), UpdateRecipients::None);
+    assert_eq!(update_recipients(&update, &ownership, &chart, Some(1)), UpdateRecipients::None);
 }
 
 #[test]
 fn confirmation_goes_to_invocation_owner() {
     let mut ownership = HashMap::new();
     ownership.insert(42, 2);
+    let chart = HashMap::new();
     let update = UIUpdate::Host(HostDisplayData {
         new_command_result: Some((42, CommandResult::default())),
         confirmation_requests: vec![host_key_confirmation(42)],
         ..HostDisplayData::default()
     });
-    assert_eq!(update_recipients(&update, &ownership, Some(1)), UpdateRecipients::Owner(2));
+    assert_eq!(update_recipients(&update, &ownership, &chart, Some(1)), UpdateRecipients::Owner(2));
 }
 
 #[test]
 fn confirmation_without_owner_goes_to_writable_client() {
     let ownership = HashMap::new();
+    let chart = HashMap::new();
     let update = UIUpdate::Host(HostDisplayData {
         confirmation_requests: vec![host_key_confirmation(42)],
         ..HostDisplayData::default()
     });
-    assert_eq!(update_recipients(&update, &ownership, Some(1)), UpdateRecipients::Owner(1));
+    assert_eq!(update_recipients(&update, &ownership, &chart, Some(1)), UpdateRecipients::Owner(1));
 }
 
 #[test]
 fn chart_response_goes_only_to_owner() {
-    let mut ownership = HashMap::new();
-    ownership.insert(7, 2);
+    let ownership = HashMap::new();
+    let mut chart = HashMap::new();
+    chart.insert(7, 2);
     let update = UIUpdate::Chart(LMSResponse {
         request_id: 7,
         ..LMSResponse::default()
     });
-    assert_eq!(update_recipients(&update, &ownership, None), UpdateRecipients::Owner(2));
+    assert_eq!(update_recipients(&update, &ownership, &chart, None), UpdateRecipients::Owner(2));
 }
 
 #[test]
 fn chart_without_owner_is_dropped() {
     let ownership = HashMap::new();
+    let chart = HashMap::new();
     let update = UIUpdate::Chart(LMSResponse {
         request_id: 7,
         ..LMSResponse::default()
     });
-    assert_eq!(update_recipients(&update, &ownership, None), UpdateRecipients::None);
-}
-
-fn sample_effective(monitors: &[&str], commands: &[&str]) -> EffectiveMcpHost {
-    EffectiveMcpHost {
-        mode: McpAccessMode::ReadOnly,
-        modules_mode: McpModulesMode::FollowHost,
-        monitors: monitors.iter().map(|id| String::from(*id)).collect::<BTreeSet<_>>(),
-        commands: commands.iter().map(|id| String::from(*id)).collect::<BTreeSet<_>>(),
-    }
+    assert_eq!(update_recipients(&update, &ownership, &chart, None), UpdateRecipients::None);
 }
 
 #[test]
-fn mcp_redaction_drops_off_hosts() {
-    let data = HostDisplayData::default();
-    let effective = EffectiveMcpHost {
-        mode: McpAccessMode::Off,
-        modules_mode: McpModulesMode::FollowHost,
-        monitors: BTreeSet::new(),
-        commands: BTreeSet::new(),
-    };
-    assert!(redact_host_update_for_mcp(data, &effective).is_none());
+fn chart_id_does_not_collide_with_invocation_id() {
+    let mut ownership = HashMap::new();
+    ownership.insert(7, 1);
+    let mut chart = HashMap::new();
+    chart.insert(7, 2);
+    let host_update = UIUpdate::Host(HostDisplayData {
+        new_command_result: Some((7, CommandResult::default())),
+        ..HostDisplayData::default()
+    });
+    assert_eq!(update_recipients(&host_update, &ownership, &chart, None), UpdateRecipients::Owner(1));
+    let chart_update = UIUpdate::Chart(LMSResponse {
+        request_id: 7,
+        ..LMSResponse::default()
+    });
+    assert_eq!(update_recipients(&chart_update, &ownership, &chart, None), UpdateRecipients::Owner(2));
 }
 
 #[test]
-fn mcp_redaction_keeps_allowlisted_monitors_only() {
-    let mut data = HostDisplayData::default();
-    data.host_state
-        .monitor_data
-        .insert(String::from("load"), sample_monitoring_data());
-    data.host_state.monitor_data.insert(
-        String::from("secret-monitor"),
-        MonitoringData::new(String::from("secret-monitor"), DisplayOptions::default()),
-    );
-    data.new_monitoring_data = Some((
-        1,
-        MonitoringData::new(String::from("secret-monitor"), DisplayOptions::default()),
-    ));
-    data.new_command_result = Some((
-        2,
-        CommandResult {
-            command_id: String::from("allowed-cmd"),
-            ..CommandResult::default()
-        },
-    ));
-    data.confirmation_requests = vec![host_key_confirmation(1)];
+fn invocation_event_goes_only_to_owner() {
+    let mut ownership = HashMap::new();
+    ownership.insert(9, 1);
+    let chart = HashMap::new();
+    let update = UIUpdate::InvocationEvent(InvocationEvent::Finished {
+        invocation_id: 9,
+        host_id: String::from("host"),
+        errors: Vec::new(),
+    });
+    let recipients = update_recipients(&update, &ownership, &chart, None);
+    assert_eq!(recipients, UpdateRecipients::Owner(1));
+    assert!(!client_should_receive(&recipients, 2));
+}
 
-    let redacted = redact_host_update_for_mcp(data, &sample_effective(&["load"], &["allowed-cmd"])).unwrap();
-    assert!(redacted.host_state.monitor_data.contains_key("load"));
-    assert!(!redacted.host_state.monitor_data.contains_key("secret-monitor"));
-    assert!(redacted.new_monitoring_data.is_none());
-    assert!(redacted.new_command_result.is_some());
-    assert!(redacted.confirmation_requests.is_empty());
+#[test]
+fn unowned_invocation_event_is_dropped() {
+    let ownership = HashMap::new();
+    let chart = HashMap::new();
+    let update = UIUpdate::InvocationEvent(InvocationEvent::Monitor {
+        invocation_id: 9,
+        host_id: String::from("host"),
+        data: sample_monitoring_data(),
+    });
+    assert_eq!(update_recipients(&update, &ownership, &chart, Some(1)), UpdateRecipients::None);
 }

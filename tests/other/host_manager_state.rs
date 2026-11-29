@@ -57,9 +57,12 @@ fn monitor_update(
 }
 
 fn next_host_update(ui_receiver: &mpsc::Receiver<UIUpdate>) -> lightkeeper::frontend::HostDisplayData {
-    match ui_receiver.recv_timeout(Duration::from_secs(2)).unwrap() {
-        UIUpdate::Host(display_data) => display_data,
-        other => panic!("expected UIUpdate::Host, got {:?}", std::mem::discriminant(&other)),
+    loop {
+        match ui_receiver.recv_timeout(Duration::from_secs(2)).unwrap() {
+            UIUpdate::Host(display_data) => return display_data,
+            UIUpdate::InvocationEvent(_) => continue,
+            other => panic!("expected UIUpdate::Host, got {:?}", std::mem::discriminant(&other)),
+        }
     }
 }
 

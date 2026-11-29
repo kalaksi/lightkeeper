@@ -80,8 +80,10 @@ pub struct RegisteredSession {
 pub struct SessionRegistry {
     next_client_id: u64,
     sessions: HashMap<u64, RegisteredSession>,
-    /// invocation_id / chart request_id -> client_id
-    pub ownership: HashMap<u64, u64>,
+    /// Monitor / command invocation_id -> client_id (not lmserver chart ids).
+    pub invocation_ownership: HashMap<u64, u64>,
+    /// lmserver chart / metrics request_id -> client_id (separate namespace from invocations).
+    pub chart_ownership: HashMap<u64, u64>,
 }
 
 impl SessionRegistry {
@@ -89,7 +91,8 @@ impl SessionRegistry {
         Self {
             next_client_id: 1,
             sessions: HashMap::new(),
-            ownership: HashMap::new(),
+            invocation_ownership: HashMap::new(),
+            chart_ownership: HashMap::new(),
         }
     }
 
@@ -101,8 +104,13 @@ impl SessionRegistry {
     }
 
     pub fn remove(&mut self, client_id: u64) -> Option<RegisteredSession> {
-        self.ownership.retain(|_, owner| *owner != client_id);
+        self.clear_ownership_for(client_id);
         self.sessions.remove(&client_id)
+    }
+
+    pub fn clear_ownership_for(&mut self, client_id: u64) {
+        self.invocation_ownership.retain(|_, owner| *owner != client_id);
+        self.chart_ownership.retain(|_, owner| *owner != client_id);
     }
 
     /// Removes the session without clearing ownership (message handler still needs the map).

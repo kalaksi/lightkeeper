@@ -163,7 +163,9 @@ fn mcp_session_rejects_disallowed_execute() {
                 message,
             } => {
                 assert!(
-                    message.contains("not allowed") || message.contains("not exposed"),
+                    message.contains("not available on MCP sessions yet")
+                        || message.contains("not allowed")
+                        || message.contains("not exposed"),
                     "{}",
                     message
                 );

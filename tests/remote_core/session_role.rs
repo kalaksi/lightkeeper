@@ -47,6 +47,14 @@ fn mcp_role_denies_config_and_secrets() {
             host_id: "web1".into(),
         })
         .is_some());
+    assert!(SessionRole::Mcp
+        .denial_reason(&ClientMessage::ExecuteCommand {
+            request_id: 1,
+            host_id: "web1".into(),
+            command_id: "logs".into(),
+            parameters: Vec::new(),
+        })
+        .is_some());
     assert!(SessionRole::Full
         .denial_reason(&ClientMessage::GetConfig { request_id: 1 })
         .is_none());

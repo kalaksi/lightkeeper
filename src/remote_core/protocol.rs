@@ -13,6 +13,7 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use crate::command_handler::CommandButtonData;
 use crate::configuration::CustomCommandConfig;
 use crate::frontend::{DisplayData, HostDisplayData};
+use crate::frontend::InvocationEvent;
 use crate::mcp_access::{McpCapabilities, McpHostStatus};
 use crate::metrics::lmserver::LMSResponse;
 use crate::module::command::internal::filebrowser::download::RsyncSsh;
@@ -22,7 +23,7 @@ use crate::secrets_manager::SecretStoreStatus;
 /// Major 0 keeps the historical encoding: the u16 value is the minor (19, 20, ...).
 /// Major >= 1 uses `(major << 8) | minor`.
 pub const PROTOCOL_MAJOR: u8 = 0;
-pub const PROTOCOL_MINOR: u8 = 21;
+pub const PROTOCOL_MINOR: u8 = 23;
 /// Oldest major-0 minor the desktop still speaks when downgrading to older cores.
 pub const PROTOCOL_MINOR_MIN: u8 = 19;
 pub const PROTOCOL_VERSION: u16 = protocol_version(PROTOCOL_MAJOR, PROTOCOL_MINOR);
@@ -406,6 +407,8 @@ pub enum ServerMessage {
         request_id: u64,
         status: McpHostStatus,
     },
+    /// Compact owned invocation result for MCP (GUI still uses `HostUpdate`; may migrate later).
+    InvocationEvent(InvocationEvent),
 }
 
 /// Core-provided data for a desktop-owned interactive shell/editor command.

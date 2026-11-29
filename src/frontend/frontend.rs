@@ -18,6 +18,8 @@ use crate::utils::ErrorMessage;
 #[derive(Clone)]
 pub enum UIUpdate {
     Host(HostDisplayData),
+    /// Shared completion/result event (MCP wire today; GUI may migrate later).
+    InvocationEvent(InvocationEvent),
     /// Full host list from remote core after connect or config update (replaces, does not merge).
     ReplaceHosts(DisplayData),
     Chart(lmserver::LMSResponse),
@@ -33,6 +35,37 @@ pub enum UIUpdate {
     CoreConnectionChanged(),
     FatalError(),
     Stop(),
+}
+
+/// Compact invocation result both MCP and (later) GUI can consume without full `HostDisplayData`.
+#[derive(Clone, Serialize, Deserialize)]
+pub enum InvocationEvent {
+    Monitor {
+        invocation_id: u64,
+        host_id: String,
+        data: MonitoringData,
+    },
+    Command {
+        invocation_id: u64,
+        host_id: String,
+        result: CommandResult,
+    },
+    /// Finished without monitor/command payload (errors and/or internal modules such as platform info).
+    Finished {
+        invocation_id: u64,
+        host_id: String,
+        errors: Vec<ErrorMessage>,
+    },
+}
+
+impl InvocationEvent {
+    pub fn invocation_id(&self) -> u64 {
+        match self {
+            InvocationEvent::Monitor { invocation_id, .. }
+            | InvocationEvent::Command { invocation_id, .. }
+            | InvocationEvent::Finished { invocation_id, .. } => *invocation_id,
+        }
+    }
 }
 
 impl Default for UIUpdate {

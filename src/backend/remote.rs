@@ -1144,6 +1144,9 @@ impl RemoteCoreClient {
                     ServerMessage::McpHostStatus { .. } => {
                         ::log::warn!("Ignoring unexpected McpHostStatus on desktop session");
                     }
+                    ServerMessage::InvocationEvent(_) => {
+                        // Reserved for MCP today; GUI still uses HostUpdate for results.
+                    }
                 }
             }
         });

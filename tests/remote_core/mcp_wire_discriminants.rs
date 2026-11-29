@@ -28,9 +28,9 @@ fn server_discriminant(message: &ServerMessage) -> u32 {
 
 #[test]
 fn protocol_version_matches_mcp_client() {
-    assert_eq!(PROTOCOL_VERSION, 21);
+    assert_eq!(PROTOCOL_VERSION, 23);
     assert_eq!(lightkeeper::remote_core::protocol::PROTOCOL_MAJOR, 0);
-    assert_eq!(lightkeeper::remote_core::protocol::PROTOCOL_MINOR, 21);
+    assert_eq!(lightkeeper::remote_core::protocol::PROTOCOL_MINOR, 23);
     assert_eq!(lightkeeper::remote_core::protocol::PROTOCOL_MINOR_MIN, 19);
 }
 
@@ -99,5 +99,15 @@ fn server_message_discriminants_for_mcp_client() {
             },
         }),
         31
+    );
+    assert_eq!(
+        server_discriminant(&ServerMessage::InvocationEvent(
+            lightkeeper::frontend::InvocationEvent::Finished {
+                invocation_id: 1,
+                host_id: String::new(),
+                errors: Vec::new(),
+            }
+        )),
+        32
     );
 }

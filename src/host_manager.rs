@@ -291,6 +291,7 @@ impl HostManager {
 
                         host_state.just_initialized = false;
                         let mut new_monitoring_data: Option<(u64, MonitoringData)> = None;
+                        let mut completed_invocation_id: Option<u64> = None;
 
                         if let Some(mut message_data_point) = data_point {
                             let host_config = current_config.lock().unwrap().get(&host_name).cloned();
@@ -307,6 +308,9 @@ impl HostManager {
                             // Specially structured data point for passing platform info here.
                             if message_data_point.is_platform_info() {
                                 host_state.monitor_invocations.remove(&invocation_id);
+                                if invocation_id != 0 {
+                                    completed_invocation_id = Some(invocation_id);
+                                }
 
                                 if let Ok((platform, ip_address)) = Self::read_platform_info(&message_data_point) {
                                     host_state.host.platform = platform;
@@ -342,7 +346,9 @@ impl HostManager {
                                         ));
                                 }
                                 else {
+                                    // Same as GUI: real datapoint clears the pending invocation.
                                     host_state.monitor_invocations.remove(&invocation_id);
+                                    completed_invocation_id = Some(invocation_id);
 
                                     // Monitoring data for platform info providers / internal modules won't exist
                                     // in `monitor_data`.
@@ -364,6 +370,9 @@ impl HostManager {
                         else {
                             // Error-only update; still need to remove invocation data.
                             host_state.monitor_invocations.remove(&invocation_id);
+                            if invocation_id != 0 {
+                                completed_invocation_id = Some(invocation_id);
+                            }
                         }
 
                         host_state.update_status();
@@ -373,6 +382,7 @@ impl HostManager {
                             invocation_id,
                             new_monitoring_data,
                             None,
+                            completed_invocation_id,
                             errors,
                         );
                     }
@@ -393,6 +403,7 @@ impl HostManager {
 
                         host_state.just_initialized = false;
                         let mut new_command_results: Option<(u64, CommandResult)> = None;
+                        let mut completed_invocation_id: Option<u64> = None;
 
                         if let Some(command_result) = command_result {
                             if command_result.criticality == Criticality::NoData {
@@ -404,7 +415,7 @@ impl HostManager {
                                     ));
                             }
                             else {
-                                // Can be a partial result.
+                                // Same as GUI: partial progress keeps the job open; >= 100 finishes it.
                                 if command_result.progress < 100 {
                                     host_state.command_invocations
                                         .entry(invocation_id)
@@ -412,6 +423,9 @@ impl HostManager {
                                 }
                                 else {
                                     host_state.command_invocations.remove(&invocation_id);
+                                    if invocation_id != 0 {
+                                        completed_invocation_id = Some(invocation_id);
+                                    }
                                 }
                                 new_command_results = Some((invocation_id, command_result));
                             }
@@ -419,6 +433,9 @@ impl HostManager {
                         else {
                             // Error-only update; still need to remove invocation data.
                             host_state.command_invocations.remove(&invocation_id);
+                            if invocation_id != 0 {
+                                completed_invocation_id = Some(invocation_id);
+                            }
                         }
 
                         host_state.update_status();
@@ -428,6 +445,7 @@ impl HostManager {
                             invocation_id,
                             None,
                             new_command_results,
+                            completed_invocation_id,
                             errors,
                         );
                     }
@@ -442,6 +460,7 @@ impl HostManager {
         invocation_id: u64,
         new_monitoring_data: Option<(u64, MonitoringData)>,
         new_command_result: Option<(u64, CommandResult)>,
+        completed_invocation_id: Option<u64>,
         errors: Vec<LkError>,
     ) {
         let (confirmation_requests, unhandled_errors): (Vec<_>, Vec<_>) = errors.into_iter()
@@ -459,22 +478,62 @@ impl HostManager {
                 parameter: error.parameter.unwrap_or_default(),
             }).collect();
 
-        let update = frontend::UIUpdate::Host(frontend::HostDisplayData {
+        let new_errors: Vec<_> = unhandled_errors.into_iter().map(ErrorMessage::from).collect();
+        let host_id = host_state.host.name.clone();
+        let event_update = completed_invocation_id.filter(|id| *id != 0).map(|invocation_id| {
+            let event = match (
+                new_monitoring_data.as_ref().filter(|(id, _)| *id == invocation_id),
+                new_command_result.as_ref().filter(|(id, result)| *id == invocation_id && result.progress >= 100),
+            ) {
+                (Some((_, data)), _) => frontend::InvocationEvent::Monitor {
+                    invocation_id,
+                    host_id: host_id.clone(),
+                    data: data.clone(),
+                },
+                (None, Some((_, result))) => frontend::InvocationEvent::Command {
+                    invocation_id,
+                    host_id: host_id.clone(),
+                    result: result.clone(),
+                },
+                (None, None) => frontend::InvocationEvent::Finished {
+                    invocation_id,
+                    host_id: host_id.clone(),
+                    errors: new_errors.clone(),
+                },
+            };
+            frontend::UIUpdate::InvocationEvent(event)
+        });
+
+        let host_update = frontend::UIUpdate::Host(frontend::HostDisplayData {
             host_state: host_state.clone(),
             new_monitoring_data,
             new_command_result,
-            new_errors: unhandled_errors.into_iter().map(ErrorMessage::from).collect(),
+            new_errors,
             confirmation_requests,
-            ..Default::default()
         });
         let mut observers = observers.lock().unwrap();
         observers.retain(|observer| {
-            match observer.send(update.clone()) {
+            let host_ok = match observer.send(host_update.clone()) {
                 Ok(()) => true,
                 Err(error) => {
                     log::debug!("Removing closed host observer: {}", error);
                     false
                 }
+            };
+            if !host_ok {
+                return false;
+            }
+            if let Some(event) = &event_update {
+                match observer.send(event.clone()) {
+                    Ok(()) => true,
+                    Err(error) => {
+                        log::debug!("Removing closed host observer: {}", error);
+                        false
+                    }
+                }
+            }
+            else {
+                true
             }
         });
     }

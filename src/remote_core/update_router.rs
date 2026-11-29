@@ -5,8 +5,8 @@
 
 use std::collections::HashMap;
 
-use crate::frontend::{HostDisplayData, UIUpdate};
-use crate::mcp_access::{EffectiveMcpHost, McpAccessMode};
+use crate::frontend::{InvocationEvent, UIUpdate};
+use crate::mcp_access::McpAccessMode;
 use crate::remote_core::protocol::{RemoteErrorCode, ServerMessage};
 use crate::remote_core::runtime::CoreRuntime;
 use crate::remote_core::session_role::SessionRole;
@@ -22,9 +22,14 @@ pub enum UpdateRecipients {
     None,
 }
 
-/// Maps an update to recipients using `ownership` (`invocation_id` / chart `request_id` -> `client_id`).
-/// `writable_client_id` is the fallback target for confirmations with no living owner (timers, disconnect).
-pub fn update_recipients(update: &UIUpdate, ownership: &HashMap<u64, u64>, writable_client_id: Option<u64>) -> UpdateRecipients {
+/// Maps an update to recipients. Invocation ids and chart ids use separate ownership maps.
+/// `writable_client_id` is the fallback target for confirmations with no living owner.
+pub fn update_recipients(
+    update: &UIUpdate,
+    invocation_ownership: &HashMap<u64, u64>,
+    chart_ownership: &HashMap<u64, u64>,
+    writable_client_id: Option<u64>,
+) -> UpdateRecipients {
     match update {
         UIUpdate::Host(data) => {
             if let Some(invocation_id) = data
@@ -33,19 +38,19 @@ pub fn update_recipients(update: &UIUpdate, ownership: &HashMap<u64, u64>, writa
                 .map(|request| request.invocation_id)
                 .filter(|id| *id != 0)
             {
-                match ownership.get(&invocation_id).copied().or(writable_client_id) {
+                match invocation_ownership.get(&invocation_id).copied().or(writable_client_id) {
                     Some(client_id) => UpdateRecipients::Owner(client_id),
                     None => UpdateRecipients::None,
                 }
             }
             else if let Some((invocation_id, _)) = data.new_command_result.as_ref() {
-                match ownership.get(invocation_id).copied() {
+                match invocation_ownership.get(invocation_id).copied() {
                     Some(client_id) => UpdateRecipients::Owner(client_id),
                     None => UpdateRecipients::None,
                 }
             }
             else if let Some((invocation_id, _)) = data.new_monitoring_data.as_ref().filter(|(id, _)| *id != 0) {
-                match ownership.get(invocation_id).copied() {
+                match invocation_ownership.get(invocation_id).copied() {
                     Some(client_id) => UpdateRecipients::Owner(client_id),
                     None => UpdateRecipients::All,
                 }
@@ -54,7 +59,12 @@ pub fn update_recipients(update: &UIUpdate, ownership: &HashMap<u64, u64>, writa
                 UpdateRecipients::All
             }
         }
-        UIUpdate::Chart(response) => match ownership.get(&response.request_id).copied() {
+        // Only the session that started the work waits on completion (unowned scheduled work: drop).
+        UIUpdate::InvocationEvent(event) => match invocation_ownership.get(&event.invocation_id()).copied() {
+            Some(client_id) => UpdateRecipients::Owner(client_id),
+            None => UpdateRecipients::None,
+        },
+        UIUpdate::Chart(response) => match chart_ownership.get(&response.request_id).copied() {
             Some(client_id) => UpdateRecipients::Owner(client_id),
             None => UpdateRecipients::None,
         },
@@ -70,6 +80,7 @@ pub fn update_recipients(update: &UIUpdate, ownership: &HashMap<u64, u64>, writa
 pub fn server_message_for_update(update: UIUpdate) -> Option<ServerMessage> {
     match update {
         UIUpdate::Host(host_update) => Some(ServerMessage::HostUpdate(host_update)),
+        UIUpdate::InvocationEvent(event) => Some(ServerMessage::InvocationEvent(event)),
         UIUpdate::Timers { hosts_secs_left, certs_secs_left } => Some(ServerMessage::Timers { hosts_secs_left, certs_secs_left }),
         UIUpdate::Chart(response) => Some(ServerMessage::Chart(response)),
         UIUpdate::FatalError() => Some(ServerMessage::error(None, RemoteErrorCode::Internal, "Core runtime crashed")),
@@ -84,46 +95,61 @@ pub fn server_message_for_update(update: UIUpdate) -> Option<ServerMessage> {
 /// Wire message for one session after role-based filtering. `None` means skip this client.
 pub fn server_message_for_session(runtime: &CoreRuntime, role: SessionRole, update: UIUpdate) -> Option<ServerMessage> {
     match role {
-        SessionRole::Full => server_message_for_update(update),
+        SessionRole::Full => match update {
+            // GUI keeps HostUpdate for results/state; InvocationEvent is for MCP until GUI migrates.
+            UIUpdate::InvocationEvent(_) => None,
+            other => server_message_for_update(other),
+        },
         SessionRole::Mcp => match update {
             UIUpdate::Timers { .. } => None,
-            UIUpdate::Host(data) => {
-                let effective = runtime.mcp_effective_for_host(&data.host_state.host.name)?;
-                let redacted = redact_host_update_for_mcp(data, &effective)?;
-                Some(ServerMessage::HostUpdate(redacted))
+            UIUpdate::InvocationEvent(event) => {
+                if !mcp_invocation_event_allowed(runtime, &event) {
+                    return None;
+                }
+                Some(ServerMessage::InvocationEvent(event))
+            }
+            // MCP never receives HostDisplayData; completions arrive as InvocationEvent.
+            UIUpdate::Host(_) => None,
+            UIUpdate::Chart(mut response) => {
+                response
+                    .alerts
+                    .retain(|alert| mcp_alert_allowed(runtime, alert.host_id.as_str(), alert.monitor_id.as_str()));
+                Some(ServerMessage::Chart(response))
             }
             other => server_message_for_update(other),
         },
     }
 }
 
-/// Drops Off hosts; strips disallowed monitors/commands and confirmations. Clears invocations
-/// (they only carry category, not module id).
-pub fn redact_host_update_for_mcp(mut data: HostDisplayData, effective: &EffectiveMcpHost) -> Option<HostDisplayData> {
-    if effective.mode == McpAccessMode::Off {
-        return None;
+fn mcp_alert_allowed(runtime: &CoreRuntime, host_id: &str, monitor_id: &str) -> bool {
+    match runtime.mcp_effective_for_host(host_id) {
+        Some(effective) if effective.mode != McpAccessMode::Off => effective.monitors.contains(monitor_id),
+        _ => false,
     }
+}
 
-    data.confirmation_requests.clear();
-    data.new_errors.clear();
-    data.host_state
-        .monitor_data
-        .retain(|monitor_id, _| effective.monitors.contains(monitor_id));
-    data.host_state.monitor_invocations.clear();
-    data.host_state.command_invocations.clear();
-
-    if let Some((_, ref monitoring)) = data.new_monitoring_data {
-        if !effective.monitors.contains(&monitoring.monitor_id) {
-            data.new_monitoring_data = None;
+fn mcp_invocation_event_allowed(runtime: &CoreRuntime, event: &InvocationEvent) -> bool {
+    match event {
+        InvocationEvent::Monitor { host_id, data, .. } => {
+            match runtime.mcp_effective_for_host(host_id) {
+                Some(effective) if effective.mode != McpAccessMode::Off => {
+                    effective.monitors.contains(&data.monitor_id)
+                }
+                _ => false,
+            }
+        }
+        InvocationEvent::Command { host_id, result, .. } => {
+            match runtime.mcp_effective_for_host(host_id) {
+                Some(effective) if effective.mode != McpAccessMode::Off => {
+                    effective.commands.contains(&result.command_id)
+                }
+                _ => false,
+            }
+        }
+        InvocationEvent::Finished { host_id, .. } => {
+            runtime.mcp_effective_for_host(host_id).is_some_and(|effective| effective.mode != McpAccessMode::Off)
         }
     }
-    if let Some((_, ref result)) = data.new_command_result {
-        if !effective.commands.contains(&result.command_id) {
-            data.new_command_result = None;
-        }
-    }
-
-    Some(data)
 }
 
 /// Whether `client_id` should get this update.

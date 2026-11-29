@@ -148,7 +148,7 @@ fn gui_and_mcp_can_connect_together() {
 }
 
 #[test]
-fn mcp_update_stream_drops_off_hosts_and_redacts_monitors() {
+fn mcp_update_stream_skips_host_and_filters_invocation_events() {
     let (runtime, host_id) = mcp_enabled_runtime("phase-b-redact");
     let mut hosts = runtime.applied_config.1.clone();
     let mut main_config = runtime.applied_config.0.clone();
@@ -170,6 +170,16 @@ fn mcp_update_stream_drops_off_hosts_and_redacts_monitors() {
         },
     )
     .is_none());
+    assert!(server_message_for_session(
+        &off_runtime,
+        SessionRole::Mcp,
+        UIUpdate::InvocationEvent(lightkeeper::frontend::InvocationEvent::Finished {
+            invocation_id: 1,
+            host_id: host_id.clone(),
+            errors: Vec::new(),
+        }),
+    )
+    .is_none());
 
     hosts.hosts.get_mut(&host_id).unwrap().mcp_access = McpAccessHostOverride {
         mode: Some(McpAccessMode::ReadOnly),
@@ -179,23 +189,36 @@ fn mcp_update_stream_drops_off_hosts_and_redacts_monitors() {
     };
     main_config.mcp_access.default_modules = McpModulesMode::None;
     let exposed_runtime = crate::test_core_runtime(&main_config, &hosts, off_runtime.config_dir.clone());
-    let mut data = HostDisplayData::default();
-    data.host_state.host.name = host_id;
-    data.host_state
-        .monitor_data
-        .insert(String::from("os"), MonitoringData::new(String::from("os"), DisplayOptions::default()));
-    data.host_state.monitor_data.insert(
-        String::from("secret-monitor"),
-        MonitoringData::new(String::from("secret-monitor"), DisplayOptions::default()),
-    );
 
-    match server_message_for_session(&exposed_runtime, SessionRole::Mcp, UIUpdate::Host(data)).unwrap() {
-        ServerMessage::HostUpdate(redacted) => {
-            assert!(redacted.host_state.monitor_data.contains_key("os"));
-            assert!(!redacted.host_state.monitor_data.contains_key("secret-monitor"));
-            assert!(redacted.confirmation_requests.is_empty());
-        }
-        other => panic!("expected HostUpdate, got {:?}", std::mem::discriminant(&other)),
+    // HostUpdates are not sent to MCP (avoid HostDisplayData on the wire).
+    let mut host_data = HostDisplayData::default();
+    host_data.host_state.host.name = host_id.clone();
+    assert!(server_message_for_session(&exposed_runtime, SessionRole::Mcp, UIUpdate::Host(host_data)).is_none());
+
+    assert!(server_message_for_session(
+        &exposed_runtime,
+        SessionRole::Mcp,
+        UIUpdate::InvocationEvent(lightkeeper::frontend::InvocationEvent::Monitor {
+            invocation_id: 8,
+            host_id: host_id.clone(),
+            data: MonitoringData::new(String::from("secret-monitor"), DisplayOptions::default()),
+        }),
+    )
+    .is_none());
+
+    match server_message_for_session(
+        &exposed_runtime,
+        SessionRole::Mcp,
+        UIUpdate::InvocationEvent(lightkeeper::frontend::InvocationEvent::Monitor {
+            invocation_id: 9,
+            host_id,
+            data: MonitoringData::new(String::from("os"), DisplayOptions::default()),
+        }),
+    )
+    .unwrap()
+    {
+        ServerMessage::InvocationEvent(event) => assert_eq!(event.invocation_id(), 9),
+        other => panic!("expected InvocationEvent, got {:?}", std::mem::discriminant(&other)),
     }
 }
 
@@ -247,7 +270,7 @@ fn mcp_cannot_interrupt_foreign_invocation_but_gui_can() {
 }
 
 #[test]
-fn mcp_execute_rejects_unsafe_params_and_refresh_stays_on_allowlist() {
+fn mcp_execute_denied_until_action_tools_and_refresh_stays_on_allowlist() {
     let (runtime, host_id) = mcp_enabled_runtime("phase-b-params");
     let mut hosts = runtime.applied_config.1.clone();
     let mut main_config = runtime.applied_config.0.clone();
@@ -262,7 +285,7 @@ fn mcp_execute_rejects_unsafe_params_and_refresh_stays_on_allowlist() {
     let runtime = crate::test_core_runtime(&main_config, &hosts, runtime.config_dir.clone());
     let ownership = HashMap::new();
 
-    let unsafe_param = authorize(
+    let execute_deny = authorize(
         &runtime,
         SessionRole::Mcp,
         1,
@@ -272,26 +295,11 @@ fn mcp_execute_rejects_unsafe_params_and_refresh_stays_on_allowlist() {
             request_id: 1,
             host_id: host_id.clone(),
             command_id: String::from("logs"),
-            parameters: vec![String::from("a;b")],
-        },
-    );
-    assert!(unsafe_param.is_err());
-    assert!(unsafe_param.unwrap_err().detail.contains("not allowed"));
-
-    assert!(authorize(
-        &runtime,
-        SessionRole::Mcp,
-        1,
-        false,
-        &ownership,
-        &ClientMessage::ExecuteCommand {
-            request_id: 2,
-            host_id: host_id.clone(),
-            command_id: String::from("logs"),
             parameters: vec![String::from("nginx.service")],
         },
-    )
-    .is_ok());
+    );
+    assert!(execute_deny.is_err());
+    assert!(execute_deny.unwrap_err().detail.contains("not available on MCP sessions yet"));
 
     let effective = runtime.mcp_effective_for_host(&host_id).unwrap();
     assert_eq!(
