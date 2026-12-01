@@ -54,7 +54,7 @@ fn mcp_role_denies_config_and_secrets() {
             command_id: "logs".into(),
             parameters: Vec::new(),
         })
-        .is_some());
+        .is_none());
     assert!(SessionRole::Full
         .denial_reason(&ClientMessage::GetConfig { request_id: 1 })
         .is_none());

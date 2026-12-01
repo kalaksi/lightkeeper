@@ -60,7 +60,8 @@ fn authorize_mcp(
         | ClientMessage::RefreshMonitorsOfCategory { host_id, .. }
         | ClientMessage::GetMcpHostStatus { host_id, .. } => deny_host(runtime, host_id),
         ClientMessage::CommandForHost { host_id, command_id, .. }
-        | ClientMessage::RefreshMonitorsForCommand { host_id, command_id, .. } => deny_command(runtime, host_id, command_id),
+        | ClientMessage::RefreshMonitorsForCommand { host_id, command_id, .. }
+        | ClientMessage::ExecuteCommand { host_id, command_id, .. } => deny_command(runtime, host_id, command_id),
         ClientMessage::InterruptInvocation { invocation_id, .. } => match invocation_ownership.get(invocation_id) {
             Some(owner) if *owner == client_id => Ok(()),
             _ => Err(invalid_request("MCP sessions may only interrupt their own invocations")),
@@ -84,9 +85,8 @@ fn authorize_mcp(
                 deny_monitor(runtime, host_id, monitor_id)
             }
         }
-        // GUI-only / deferred: denial_reason above already returned. Keep arms for exhaustiveness.
-        ClientMessage::ExecuteCommand { .. }
-        | ClientMessage::VerifyHostKey { .. }
+        // GUI-only: denial_reason above already returned. Keep arms for exhaustiveness.
+        ClientMessage::VerifyHostKey { .. }
         | ClientMessage::CustomCommandsForHost { .. }
         | ClientMessage::RefreshCertificateMonitors { .. }
         | ClientMessage::ResolveTextEditorPath { .. }

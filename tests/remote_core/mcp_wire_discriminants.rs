@@ -42,6 +42,15 @@ fn client_message_discriminants_for_mcp_client() {
         }),
         0
     );
+    assert_eq!(
+        client_discriminant(&ClientMessage::ExecuteCommand {
+            request_id: 1,
+            host_id: String::new(),
+            command_id: String::new(),
+            parameters: Vec::new(),
+        }),
+        1
+    );
     assert_eq!(client_discriminant(&ClientMessage::Disconnect), 7);
     assert_eq!(
         client_discriminant(&ClientMessage::GetMcpCapabilities { request_id: 1 }),
@@ -64,6 +73,13 @@ fn server_message_discriminants_for_mcp_client() {
             secret_store_status: SecretStoreStatus::Unlocked,
         }),
         0
+    );
+    assert_eq!(
+        server_discriminant(&ServerMessage::ExecuteCommand {
+            request_id: 1,
+            invocation_id: 1,
+        }),
+        1
     );
     assert_eq!(
         server_discriminant(&ServerMessage::Error {

@@ -367,9 +367,6 @@ fn dispatch_update(runtime: &CoreRuntime, registry: &mut SessionRegistry, update
         &registry.chart_ownership,
         registry.writable_client_id(),
     );
-    if let UpdateRecipients::Owner(_) = &recipients {
-        forget_delivered_ownership(registry, &update);
-    }
 
     match recipients {
         UpdateRecipients::All => {
@@ -388,15 +385,22 @@ fn dispatch_update(runtime: &CoreRuntime, registry: &mut SessionRegistry, update
             }
         }
         UpdateRecipients::Owner(client_id) => {
+            let role = match registry.get(client_id) {
+                Some(registered) => registered.role,
+                None => return Ok(()),
+            };
+            // Build the wire message before forgetting ownership so a role filter drop
+            // (e.g. MCP host off) does not clear ownership without a delivery attempt.
+            let Some(message) = server_message_for_session(runtime, role, update.clone()) else {
+                return Ok(());
+            };
+            forget_delivered_ownership(registry, &update);
             if let Some(registered) = registry.get(client_id) {
-                let role = registered.role;
-                if let Some(message) = server_message_for_session(runtime, role, update) {
-                    if matches!(&message, ServerMessage::Error { .. }) {
-                        log::error!("Stopping client sessions after a fatal core error");
-                    }
-                    if registered.session.send_update(message).is_err() {
-                        let _ = registered.shutdown_stream.shutdown(Shutdown::Both);
-                    }
+                if matches!(&message, ServerMessage::Error { .. }) {
+                    log::error!("Stopping client sessions after a fatal core error");
+                }
+                if registered.session.send_update(message).is_err() {
+                    let _ = registered.shutdown_stream.shutdown(Shutdown::Both);
                 }
             }
         }

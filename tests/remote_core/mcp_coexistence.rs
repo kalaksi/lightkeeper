@@ -12,6 +12,7 @@ use std::time::Duration;
 use lightkeeper::configuration::Configuration;
 use lightkeeper::frontend::{DisplayOptions, HostDisplayData, UIUpdate};
 use lightkeeper::mcp_access::{McpAccessGlobal, McpAccessHostOverride, McpAccessMode, McpModulesMode};
+use lightkeeper::module::command::CommandResult;
 use lightkeeper::module::monitoring::MonitoringData;
 use lightkeeper::remote_core::authorize::authorize;
 use lightkeeper::remote_core::protocol::{
@@ -170,7 +171,8 @@ fn mcp_update_stream_skips_host_and_filters_invocation_events() {
         },
     )
     .is_none());
-    assert!(server_message_for_session(
+    // Completions are still delivered for owner waiters even if the host is later set to off.
+    match server_message_for_session(
         &off_runtime,
         SessionRole::Mcp,
         UIUpdate::InvocationEvent(lightkeeper::frontend::InvocationEvent::Finished {
@@ -179,7 +181,11 @@ fn mcp_update_stream_skips_host_and_filters_invocation_events() {
             errors: Vec::new(),
         }),
     )
-    .is_none());
+    .unwrap()
+    {
+        ServerMessage::InvocationEvent(event) => assert_eq!(event.invocation_id(), 1),
+        other => panic!("expected InvocationEvent, got {:?}", std::mem::discriminant(&other)),
+    }
 
     hosts.hosts.get_mut(&host_id).unwrap().mcp_access = McpAccessHostOverride {
         mode: Some(McpAccessMode::ReadOnly),
@@ -195,17 +201,6 @@ fn mcp_update_stream_skips_host_and_filters_invocation_events() {
     host_data.host_state.host.name = host_id.clone();
     assert!(server_message_for_session(&exposed_runtime, SessionRole::Mcp, UIUpdate::Host(host_data)).is_none());
 
-    assert!(server_message_for_session(
-        &exposed_runtime,
-        SessionRole::Mcp,
-        UIUpdate::InvocationEvent(lightkeeper::frontend::InvocationEvent::Monitor {
-            invocation_id: 8,
-            host_id: host_id.clone(),
-            data: MonitoringData::new(String::from("secret-monitor"), DisplayOptions::default()),
-        }),
-    )
-    .is_none());
-
     match server_message_for_session(
         &exposed_runtime,
         SessionRole::Mcp,
@@ -219,6 +214,48 @@ fn mcp_update_stream_skips_host_and_filters_invocation_events() {
     {
         ServerMessage::InvocationEvent(event) => assert_eq!(event.invocation_id(), 9),
         other => panic!("expected InvocationEvent, got {:?}", std::mem::discriminant(&other)),
+    }
+}
+
+#[test]
+fn mcp_command_invocation_message_is_capped() {
+    let (runtime, host_id) = mcp_enabled_runtime("phase-b-truncate");
+    let mut hosts = runtime.applied_config.1.clone();
+    let mut main_config = runtime.applied_config.0.clone();
+    hosts.hosts.get_mut(&host_id).unwrap().mcp_access = McpAccessHostOverride {
+        mode: Some(McpAccessMode::ReadOnly),
+        modules: Some(McpModulesMode::None),
+        extra_commands: vec!["logs".into()],
+        ..McpAccessHostOverride::default()
+    };
+    main_config.mcp_access.default_modules = McpModulesMode::None;
+    let runtime = crate::test_core_runtime(&main_config, &hosts, runtime.config_dir.clone());
+
+    let mut result = CommandResult::new_info("x".repeat(
+        lightkeeper::remote_core::update_router::MCP_COMMAND_MESSAGE_MAX_BYTES + 100,
+    ));
+    result.command_id = String::from("logs");
+
+    match server_message_for_session(
+        &runtime,
+        SessionRole::Mcp,
+        UIUpdate::InvocationEvent(lightkeeper::frontend::InvocationEvent::Command {
+            invocation_id: 11,
+            host_id,
+            result,
+        }),
+    )
+    .unwrap()
+    {
+        ServerMessage::InvocationEvent(lightkeeper::frontend::InvocationEvent::Command { result, .. }) => {
+            assert!(result.message.ends_with("\n... truncated"));
+            assert!(
+                result.message.len()
+                    <= lightkeeper::remote_core::update_router::MCP_COMMAND_MESSAGE_MAX_BYTES
+                        + "\n... truncated".len()
+            );
+        }
+        other => panic!("expected Command InvocationEvent, got {:?}", std::mem::discriminant(&other)),
     }
 }
 
@@ -270,7 +307,7 @@ fn mcp_cannot_interrupt_foreign_invocation_but_gui_can() {
 }
 
 #[test]
-fn mcp_execute_denied_until_action_tools_and_refresh_stays_on_allowlist() {
+fn mcp_execute_allowed_on_effective_set_and_refresh_stays_on_allowlist() {
     let (runtime, host_id) = mcp_enabled_runtime("phase-b-params");
     let mut hosts = runtime.applied_config.1.clone();
     let mut main_config = runtime.applied_config.0.clone();
@@ -285,7 +322,7 @@ fn mcp_execute_denied_until_action_tools_and_refresh_stays_on_allowlist() {
     let runtime = crate::test_core_runtime(&main_config, &hosts, runtime.config_dir.clone());
     let ownership = HashMap::new();
 
-    let execute_deny = authorize(
+    assert!(authorize(
         &runtime,
         SessionRole::Mcp,
         1,
@@ -297,9 +334,22 @@ fn mcp_execute_denied_until_action_tools_and_refresh_stays_on_allowlist() {
             command_id: String::from("logs"),
             parameters: vec![String::from("nginx.service")],
         },
-    );
-    assert!(execute_deny.is_err());
-    assert!(execute_deny.unwrap_err().detail.contains("not available on MCP sessions yet"));
+    )
+    .is_ok());
+    assert!(authorize(
+        &runtime,
+        SessionRole::Mcp,
+        1,
+        false,
+        &ownership,
+        &ClientMessage::ExecuteCommand {
+            request_id: 2,
+            host_id: host_id.clone(),
+            command_id: String::from("not-a-real-command"),
+            parameters: Vec::new(),
+        },
+    )
+    .is_err());
 
     let effective = runtime.mcp_effective_for_host(&host_id).unwrap();
     assert_eq!(

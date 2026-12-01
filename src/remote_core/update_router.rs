@@ -11,6 +11,9 @@ use crate::remote_core::protocol::{RemoteErrorCode, ServerMessage};
 use crate::remote_core::runtime::CoreRuntime;
 use crate::remote_core::session_role::SessionRole;
 
+/// Max UTF-8 bytes of `CommandResult.message` forwarded to MCP sessions.
+pub const MCP_COMMAND_MESSAGE_MAX_BYTES: usize = 64 * 1024;
+
 /// Which connected clients should receive a UI update.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum UpdateRecipients {
@@ -102,10 +105,10 @@ pub fn server_message_for_session(runtime: &CoreRuntime, role: SessionRole, upda
         },
         SessionRole::Mcp => match update {
             UIUpdate::Timers { .. } => None,
-            UIUpdate::InvocationEvent(event) => {
-                if !mcp_invocation_event_allowed(runtime, &event) {
-                    return None;
-                }
+            UIUpdate::InvocationEvent(mut event) => {
+                // Owner-only routing already applies; authorize gated the start. Always deliver
+                // completions (including after mid-flight policy changes) so waiters cannot hang.
+                truncate_mcp_command_message(&mut event);
                 Some(ServerMessage::InvocationEvent(event))
             }
             // MCP never receives HostDisplayData; completions arrive as InvocationEvent.
@@ -128,20 +131,25 @@ fn mcp_alert_allowed(runtime: &CoreRuntime, host_id: &str, monitor_id: &str) -> 
     }
 }
 
-fn mcp_invocation_event_allowed(runtime: &CoreRuntime, event: &InvocationEvent) -> bool {
-    match event {
-        InvocationEvent::Monitor { host_id, data, .. } => match runtime.mcp_effective_for_host(host_id) {
-            Some(effective) if effective.mode != McpAccessMode::Off => effective.monitors.contains(&data.monitor_id),
-            _ => false,
-        },
-        InvocationEvent::Command { host_id, result, .. } => match runtime.mcp_effective_for_host(host_id) {
-            Some(effective) if effective.mode != McpAccessMode::Off => effective.commands.contains(&result.command_id),
-            _ => false,
-        },
-        InvocationEvent::Finished { host_id, .. } => runtime
-            .mcp_effective_for_host(host_id)
-            .is_some_and(|effective| effective.mode != McpAccessMode::Off),
+fn truncate_mcp_command_message(event: &mut InvocationEvent) {
+    let InvocationEvent::Command { result, .. } = event
+    else {
+        return;
+    };
+    truncate_mcp_text(&mut result.message);
+    truncate_mcp_text(&mut result.error);
+}
+
+fn truncate_mcp_text(text: &mut String) {
+    if text.len() <= MCP_COMMAND_MESSAGE_MAX_BYTES {
+        return;
     }
+    let mut end = MCP_COMMAND_MESSAGE_MAX_BYTES;
+    while end > 0 && !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text.truncate(end);
+    text.push_str("\n... truncated");
 }
 
 /// Whether `client_id` should get this update.
