@@ -32,6 +32,9 @@ Item {
                                                  .map(command => command.command_id)
     // Shown when `collapsible` is enabled and all of the commands aren't already visible.
     property bool _showMenu: collapsible && _alwaysShownCommandIds.length < commands.length
+    // Collapsed buttons are not created at all as an optimization.
+    property var _shownCommands: !collapsible || _showCommands ?
+        commands : commands.filter(command => _alwaysShownCommandIds.includes(command.command_id))
     /// Have to store button states so that they can be restored when expanding/collapsing.
     property var _buttonProgressStates: {}
 
@@ -69,12 +72,11 @@ Item {
 
             Repeater {
                 id: commandRepeater
-                model: root.commands
+                model: root._shownCommands
                 
                 CommandButton {
                     required property var modelData
 
-                    visible: !root.collapsible || root._showCommands || root._alwaysShownCommandIds.includes(modelData.command_id)
                     buttonId: root.createButtonId(modelData)
                     size: root.buttonSize
                     roundButton: root.roundButtons
@@ -153,7 +155,7 @@ Item {
     }
 
     function getButtonIdentifiers() {
-        return root.commands.map(command => root.createButtonId(command))
+        return root._shownCommands.map(command => root.createButtonId(command))
     }
 
     // Allows updating one button at a time.
