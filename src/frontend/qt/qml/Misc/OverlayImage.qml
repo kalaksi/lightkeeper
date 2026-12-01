@@ -11,7 +11,7 @@ Item {
     id: root
     property bool antialiasing: false
     property alias source: image.source
-    property alias color: overlay.color
+    property color color: "transparent"
     property alias sourceSize: image.sourceSize
 
     Image {
@@ -21,10 +21,15 @@ Item {
         antialiasing: root.antialiasing
     }
 
-    ColorOverlay {
-        id: overlay
+    // Transparent overlay has no visible effect, so it's not created at all as an optimization.
+    Loader {
         anchors.fill: image
-        source: image
-        antialiasing: root.antialiasing
+        active: root.color.a > 0
+
+        sourceComponent: ColorOverlay {
+            source: image
+            color: root.color
+            antialiasing: root.antialiasing
+        }
     }
 }
