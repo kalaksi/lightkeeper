@@ -127,6 +127,7 @@ TableView {
         DelegateChoice {
             column: 1
             delegate: PropertyTableCell {
+                id: valueCell
                 gradient: true
                 selected: root.selectedRow === row && !isSeparator
                 rowAcknowledged: !isSeparator && root.model.get_row_acknowledged(row)
@@ -144,16 +145,41 @@ TableView {
                     spacing: Theme.spacingTight
                     z: 2
 
+                    Loader {
+                        anchors.verticalCenter: parent.verticalCenter
+                        sourceComponent: {
+                            switch (valueCell.styledValue.display_options.display_style) {
+                                case "ProgressBar": return progressBarComponent
+                                case "Text": return textComponent
+                                case "CriticalityLevel": return criticalityComponent
+                                default: return null
+                            }
+                        }
+                    }
+
+                    Repeater {
+                        model: styledValue.data_point.tags
+
+                        PillText {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: modelData
+                            pillColor: Theme.colorForCriticality("Info")
+                        }
+                    }
+                }
+
+                Component {
+                    id: progressBarComponent
+
                     Row {
-                        visible: styledValue.display_options.display_style === "ProgressBar"
                         spacing: Theme.spacingNormal
 
                         ProgressBar {
                             id: progressBar
                             anchors.verticalCenter: parent.verticalCenter
-                            width: parent.parent.width * 0.6
+                            width: valueCell.width * 0.6
                             height: 6
-                            value: styledValue.data_point.value_float / 100.0
+                            value: valueCell.styledValue.data_point.value_float / 100.0
 
                             // The color can be wrong on some platforms and progress bar invisible, so force color.
                             // This can also later be used to set color according to criticality level.
@@ -173,35 +199,28 @@ TableView {
                         }
 
                         SmallerText {
-                            text: styledValue.data_point.value
+                            text: valueCell.styledValue.data_point.value
                             anchors.verticalCenter: parent.verticalCenter
                             lineHeight: 0.9
                         }
                     }
+                }
+
+                Component {
+                    id: textComponent
 
                     SmallText {
-                        visible: styledValue.display_options.display_style === "Text"
-                        text: ValueUnit.AsText(styledValue.data_point.value, styledValue.display_options.unit)
-
-                        anchors.verticalCenter: parent.verticalCenter
+                        text: ValueUnit.AsText(valueCell.styledValue.data_point.value, valueCell.styledValue.display_options.unit)
                         lineHeight: 0.9
                     }
+                }
+
+                Component {
+                    id: criticalityComponent
 
                     PillText {
-                        visible: styledValue.display_options.display_style === "CriticalityLevel"
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: ValueUnit.AsText(styledValue.data_point.value, styledValue.display_options.unit)
-                        pillColor: Theme.colorForCriticality(styledValue.data_point.criticality)
-                    }
-
-                    Repeater {
-                        model: styledValue.data_point.tags
-
-                        PillText {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: modelData
-                            pillColor: Theme.colorForCriticality("Info")
-                        }
+                        text: ValueUnit.AsText(valueCell.styledValue.data_point.value, valueCell.styledValue.display_options.unit)
+                        pillColor: Theme.colorForCriticality(valueCell.styledValue.data_point.criticality)
                     }
                 }
             }
@@ -210,6 +229,7 @@ TableView {
         DelegateChoice {
             column: 2
             delegate: PropertyTableCell {
+                id: commandCell
                 selected: root.selectedRow === row && !isSeparator
                 onClicked: toggleRow(row)
                 lastItem: true
@@ -222,34 +242,41 @@ TableView {
                 implicitWidth: root.width * root.model.get_column_width(row, column)
 
                 // Row-level command buttons, aligned to the right.
-                CommandButtonRow {
-                    id: commandButtonRow
-                    visible: parsedCommands.length > 0
+                Loader {
+                    active: parsedCommands.length > 0
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.right: parent.right
                     // TODO: how to account for scrollbar so margin is not used when scrollbar is not visible?
                     // For scrollbar.
                     anchors.rightMargin: _marginRight
                     z: 2
+                    sourceComponent: commandButtonRowComponent
+                }
 
-                    size: Math.min(parent.height, 28)
-                    collapsible: true
-                    menuTooltip: "More commands..."
-                    commands: parsedCommands
-                    forceCollapse: root.expandedCommandRow !== row
-                    onExpanded: {
-                        root.expandedCommandRow = row
-                    }
+                Component {
+                    id: commandButtonRowComponent
 
-                    onClicked: function(buttonId, commandId, params) {
-                        root.buttonClicked(buttonId, commandId, params)
-                    }
+                    CommandButtonRow {
+                        id: commandButtonRow
+                        size: Math.min(commandCell.height, 28)
+                        collapsible: true
+                        menuTooltip: "More commands..."
+                        commands: commandCell.parsedCommands
+                        forceCollapse: root.expandedCommandRow !== row
+                        onExpanded: {
+                            root.expandedCommandRow = row
+                        }
 
-                    Connections {
-                        target: root
+                        onClicked: function(buttonId, commandId, params) {
+                            root.buttonClicked(buttonId, commandId, params)
+                        }
 
-                        function onButtonProgressUpdated(buttonId, progress) {
-                            commandButtonRow.updateProgress(buttonId, progress)
+                        Connections {
+                            target: root
+
+                            function onButtonProgressUpdated(buttonId, progress) {
+                                commandButtonRow.updateProgress(buttonId, progress)
+                            }
                         }
                     }
                 }
