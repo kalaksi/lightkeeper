@@ -20,75 +20,86 @@ Item {
     property bool lastItem: false
     property int radius: 9
 
+    property color _backgroundColor: root.selected ? Qt.darker(Theme.categoryBackgroundColor, 1.20) : Theme.categoryBackgroundColor
+
     opacity: rowAcknowledged ? 0.45 : 1.0
 
     signal clicked()
     signal cellHovered(bool inside)
 
-    // Background for semicircle.
-    Rectangle {
-        visible: root.firstItem && root.selected
-        height: leftRounding.height
-        width: leftRounding.width / 2
-        color: root.getBackgroundColor(false)
-        z: 11
-    }
-
-    SemiCircle {
-        id: leftRounding
-        visible: root.firstItem && root.selected
-        radius: root.radius
-        color: root.getBackgroundColor(root.selected)
+    Loader {
+        active: root.firstItem && root.selected
         // Force on top so that scrolling text is cut neatly.
         z: 12
+        sourceComponent: leftRoundingComponent
     }
 
-    Rectangle {
-        id: background
-        visible: root.gradient === false
-        anchors.fill: parent
-        color: root.getBackgroundColor(root.selected)
+    // Only the active background is created as an optimization.
+    Loader {
+        // Sometimes drawing in order doesn't work correctly for some reason and gradient background doesn't cover the content
+        // like it should. Therefore, we need to play around with z indices a bit in PropertyTable and here.
+        z: root.gradient ? 1 : 0
+        sourceComponent: root.gradient ? gradientBackgroundComponent : backgroundComponent
+    }
 
-        MouseArea {
-            id: mouseArea
-            anchors.fill: parent
-            hoverEnabled: true
-            onClicked: root.clicked()
-            onEntered: root.cellHovered(true)
-            onExited: root.cellHovered(false)
+    Component {
+        id: leftRoundingComponent
+
+        Item {
+            width: leftRounding.width
+            height: leftRounding.height
+
+            // Background for semicircle.
+            Rectangle {
+                height: leftRounding.height
+                width: leftRounding.width / 2
+                color: Theme.categoryBackgroundColor
+            }
+
+            SemiCircle {
+                id: leftRounding
+                radius: root.radius
+                color: root._backgroundColor
+            }
+        }
+    }
+
+    Component {
+        id: backgroundComponent
+
+        Rectangle {
+            width: root.width
+            height: root.height
+            color: root._backgroundColor
+
+            MouseArea {
+                anchors.fill: parent
+                hoverEnabled: true
+                onClicked: root.clicked()
+                onEntered: root.cellHovered(true)
+                onExited: root.cellHovered(false)
+            }
         }
     }
 
     // Backgrounds are also used to clip overflowing text from label on the left.
     // Avoids clip-property on the label itself, since it could cause performance issues if not used sparingly.
     // This also allows more customized style for the clipping.
-    Rectangle {
-        id: gradientBackground
-        visible: root.gradient === true
-        x: -parent.width * 0.3
-        width: parent.width * 1.3
-        height: parent.height
-        radius: root.lastItem ? root.radius : 0
-        // Sometimes drawing in order doesn't work correctly for some reason and this Rectangle doesn't cover the content like it should.
-        // Therefore, we need to play around with z indices a bit in PropertyTable and here.
-        z: 1
+    Component {
+        id: gradientBackgroundComponent
 
-        gradient: Gradient {
-            orientation: Gradient.Horizontal
-            GradientStop { position: 0.0; color: "#00000000" }
-            GradientStop { position: 0.15; color: root.getBackgroundColor(root.selected) }
-            GradientStop { position: 1.0; color: root.getBackgroundColor(root.selected) }
-        }
-    }
+        Rectangle {
+            x: -root.width * 0.3
+            width: root.width * 1.3
+            height: root.height
+            radius: root.lastItem ? root.radius : 0
 
-
-
-    function getBackgroundColor(selected) {
-        if (selected === true) {
-            return Qt.darker(Theme.categoryBackgroundColor, 1.20)
-        }
-        else {
-            return Theme.categoryBackgroundColor
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0.0; color: "#00000000" }
+                GradientStop { position: 0.15; color: root._backgroundColor }
+                GradientStop { position: 1.0; color: root._backgroundColor }
+            }
         }
     }
 }
