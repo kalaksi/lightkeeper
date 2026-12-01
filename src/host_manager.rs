@@ -360,8 +360,12 @@ impl HostManager {
                                         }
 
                                         // Also add to a list of new data points.
-                                        let mut new = monitoring_data.clone();
-                                        new.values = VecDeque::from(vec![message_data_point.clone()]);
+                                        let new = MonitoringData {
+                                            monitor_id: monitoring_data.monitor_id.clone(),
+                                            values: VecDeque::from([message_data_point.clone()]),
+                                            display_options: monitoring_data.display_options.clone(),
+                                            is_critical: monitoring_data.is_critical,
+                                        };
                                         new_monitoring_data = Some((invocation_id, new));
                                     }
                                 }
@@ -512,8 +516,13 @@ impl HostManager {
             confirmation_requests,
         });
         let mut observers = observers.lock().unwrap();
+        let last_index = observers.len().saturating_sub(1);
+        let mut host_update = Some(host_update);
+        let mut index = 0;
         observers.retain(|observer| {
-            let host_ok = match observer.send(host_update.clone()) {
+            let update = if index == last_index { host_update.take() } else { host_update.clone() };
+            index += 1;
+            let host_ok = match observer.send(update.unwrap()) {
                 Ok(()) => true,
                 Err(error) => {
                     log::debug!("Removing closed host observer: {}", error);
@@ -594,10 +603,12 @@ impl HostManager {
                 point.apply_acknowledged_entries(&acknowledged);
             }
 
-            let mut updated = monitoring_data.clone();
-            if let Some(last) = updated.values.back().cloned() {
-                updated.values = VecDeque::from(vec![last]);
-            }
+            let updated = MonitoringData {
+                monitor_id: monitoring_data.monitor_id.clone(),
+                values: monitoring_data.values.back().cloned().into_iter().collect(),
+                display_options: monitoring_data.display_options.clone(),
+                is_critical: monitoring_data.is_critical,
+            };
             new_monitoring_data = Some((0, updated));
         }
 
@@ -609,8 +620,13 @@ impl HostManager {
             ..Default::default()
         });
         let mut observers = self.frontend_state_sender.lock().unwrap();
+        let last_index = observers.len().saturating_sub(1);
+        let mut update = Some(update);
+        let mut index = 0;
         observers.retain(|observer| {
-            match observer.send(update.clone()) {
+            let observer_update = if index == last_index { update.take() } else { update.clone() };
+            index += 1;
+            match observer.send(observer_update.unwrap()) {
                 Ok(()) => true,
                 Err(error) => {
                     log::debug!("Removing closed host observer: {}", error);
