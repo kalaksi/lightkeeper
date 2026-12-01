@@ -25,6 +25,8 @@ Item {
     property string menuTooltip: "More..."
     property int animationDuration: 150
     property bool hoverEnabled: true
+    /// Button progress states by button ID. Stored here since CommandButtons are recreated when expanding/collapsing.
+    property var buttonProgressStates: ({})
 
     property bool _showBackground: false
     property bool _showCommands: false
@@ -35,8 +37,6 @@ Item {
     // Collapsed buttons are not created at all as an optimization.
     property var _shownCommands: !collapsible || _showCommands ?
         commands : commands.filter(command => _alwaysShownCommandIds.includes(command.command_id))
-    /// Have to store button states so that they can be restored when expanding/collapsing.
-    property var _buttonProgressStates: {}
 
 
     implicitWidth: calculateWidth(!collapsible)
@@ -50,8 +50,6 @@ Item {
         if (root.commands.length < 2) {
             root.collapsible = false
         }
-
-        root._buttonProgressStates = {}
     }
 
     Rectangle {
@@ -82,7 +80,7 @@ Item {
                     roundButton: root.roundButtons
                     tooltip: modelData.display_options.display_text
                     imageSource: "qrc:/main/images/button/" + modelData.display_options.display_icon
-                    progressPercent: root._buttonProgressStates[buttonId] !== undefined ? root._buttonProgressStates[buttonId] : 100
+                    progressPercent: root.buttonProgressStates[buttonId] !== undefined ? root.buttonProgressStates[buttonId] : 100
                     onClicked: {
                         root.clicked(buttonId, modelData.command_id, modelData.command_params)
                     }
@@ -161,12 +159,12 @@ Item {
     // Allows updating one button at a time.
     // State has to be stored and handled on higher level and not in e.g. CommandButton or CommandButtonRow since those are not persistent.
     function updateProgress(buttonId, progressPercent) {
-        if (root._buttonProgressStates[buttonId] === progressPercent) {
+        if (root.buttonProgressStates[buttonId] === progressPercent) {
             return
         }
 
         // Do not use `as CommandButton` here: with ComponentBehavior Bound the cast fails and returns null.
-        root._buttonProgressStates[buttonId] = progressPercent
+        root.buttonProgressStates[buttonId] = progressPercent
         let index = getButtonIdentifiers().indexOf(buttonId)
         let button = index >= 0 ? commandRepeater.itemAt(index) : null
         if (button !== null) {

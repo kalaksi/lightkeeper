@@ -858,5 +858,10 @@ Module {
             type: "bool"
             Parameter { name: "row"; type: "QVariant" }
         }
+        Method {
+            name: "updateProgress"
+            Parameter { name: "button_id"; type: "string" }
+            Parameter { name: "progress"; type: "int" }
+        }
     }
 }

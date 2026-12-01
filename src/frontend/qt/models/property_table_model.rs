@@ -5,6 +5,7 @@
 
 
 extern crate qmetaobject;
+use std::collections::HashMap;
 use qmetaobject::*;
 use serde::Serialize;
 
@@ -15,6 +16,17 @@ use crate::module::monitoring::{DataPoint, MonitoringData};
 
 
 const SEPARATOR_TOKEN: &str = "sep";
+
+const LABEL_ROLE: i32 = USER_ROLE;
+const DESCRIPTION_ROLE: i32 = USER_ROLE + 1;
+const DISPLAY_STYLE_ROLE: i32 = USER_ROLE + 2;
+const VALUE_ROLE: i32 = USER_ROLE + 3;
+const VALUE_FLOAT_ROLE: i32 = USER_ROLE + 4;
+const UNIT_ROLE: i32 = USER_ROLE + 5;
+const CRITICALITY_ROLE: i32 = USER_ROLE + 6;
+const TAGS_ROLE: i32 = USER_ROLE + 7;
+const COMMANDS_ROLE: i32 = USER_ROLE + 8;
+const BUTTON_PROGRESSES_ROLE: i32 = USER_ROLE + 9;
 
 #[derive(QObject, Default)]
 #[allow(non_snake_case)]
@@ -32,6 +44,7 @@ pub struct PropertyTableModel {
     getRowHeight: qt_method!(fn(&mut self, row: QVariant) -> u32),
     get_column_width: qt_method!(fn(&self, row: QVariant, column: QVariant) -> f32),
     get_row_acknowledged: qt_method!(fn(&self, row: QVariant) -> bool),
+    updateProgress: qt_method!(fn(&mut self, button_id: QString, progress: i32)),
 
     // Internal data structures.
     i_monitoring_datas: Vec<MonitoringData>,
@@ -40,6 +53,8 @@ pub struct PropertyTableModel {
 
     /// Holds preprocessed data more fitting for table rows.
     row_datas: Vec<RowData>,
+    /// Command progress by button ID. Stored here so it persists when delegates are recreated.
+    button_progresses: HashMap<String, i32>,
 }
 
 #[allow(non_snake_case)]
@@ -124,6 +139,24 @@ impl PropertyTableModel {
         self.row_datas.get(row)
             .map(|row_data| row_data.value.acknowledged)
             .unwrap_or(false)
+    }
+
+    fn updateProgress(&mut self, button_id: QString, progress: i32) {
+        let button_id = button_id.to_string();
+        if self.button_progresses.insert(button_id.clone(), progress) == Some(progress) {
+            return;
+        }
+
+        let changed_rows = self.row_datas.iter().enumerate()
+            .filter(|(_, row_data)| row_data.command_datas.iter()
+                .any(|command| button_id.split('|').next() == Some(&command.command_id)))
+            .map(|(row, _)| row as i32)
+            .collect::<Vec<i32>>();
+
+        for row in changed_rows {
+            let index = self.index(row, 2);
+            self.data_changed(index.clone(), index);
+        }
     }
 
     fn get_column_width(&self, row: QVariant, column: QVariant) -> f32 {
@@ -290,56 +323,72 @@ impl QAbstractTableModel for PropertyTableModel {
     }
 
     fn data(&self, index: QModelIndex, role: i32) -> QVariant {
-        if role != USER_ROLE {
-            return QString::from(format!("Unknown role: {}", role)).to_qvariant();
-        }
+        let Some(row_data) = self.row_datas.get(index.row() as usize) else {
+            return QVariant::default();
+        };
+        let data_point = &row_data.value;
 
-        let row_data = self.row_datas.get(index.row() as usize).unwrap().clone();
- 
-        // TODO: avoid JSON encoding?
-        match index.column() {
-            0 => {
-                let label = match row_data.display_options.use_multivalue {
-                    true => row_data.value.label.clone(),
-                    false => row_data.display_options.display_text.clone()
-                };
-                let label_with_description = LabelAndDescription {
-                    label: label,
-                    description: row_data.value.description.clone(),
-                };
-                let label_with_description_json = serde_json::to_string(&label_with_description).unwrap();
-                label_with_description_json.to_qvariant()
+        match role {
+            LABEL_ROLE => match row_data.display_options.use_multivalue {
+                true => QString::from(data_point.label.as_str()).to_qvariant(),
+                false => QString::from(row_data.display_options.display_text.as_str()).to_qvariant(),
             },
-            1 => {
-                let styled_value = StyledValue {
-                    data_point: row_data.value.clone(),
-                    display_options: row_data.display_options.clone()
-                };
-
-                let styled_value_json = serde_json::to_string(&styled_value).unwrap();
-                styled_value_json.to_qvariant()
-            },
-            2 => {
+            DESCRIPTION_ROLE => QString::from(data_point.description.as_str()).to_qvariant(),
+            DISPLAY_STYLE_ROLE => QString::from(row_data.display_options.display_style.to_string()).to_qvariant(),
+            VALUE_ROLE => QString::from(data_point.value.as_str()).to_qvariant(),
+            VALUE_FLOAT_ROLE => (data_point.value_float as f64).to_qvariant(),
+            UNIT_ROLE => QString::from(row_data.display_options.unit.as_str()).to_qvariant(),
+            CRITICALITY_ROLE => QString::from(data_point.criticality.to_string()).to_qvariant(),
+            TAGS_ROLE => data_point.tags.iter().map(|tag| QString::from(tag.as_str())).collect::<QVariantList>().to_qvariant(),
+            COMMANDS_ROLE => {
                 // Filters out commands that depend on specific criticality, value or tag that isn't present currently.
-                let command_datas = row_data.command_datas.into_iter()
+                let command_datas = row_data.command_datas.iter()
                     .filter(|command| command.display_options.depends_on_criticality.is_empty() ||
-                                      command.display_options.depends_on_criticality.contains(&row_data.value.criticality))
+                                      command.display_options.depends_on_criticality.contains(&data_point.criticality))
                     .filter(|command| command.display_options.depends_on_value.is_empty() ||
-                                      command.display_options.depends_on_value.contains(&row_data.value.value))
+                                      command.display_options.depends_on_value.contains(&data_point.value))
                     .filter(|command| command.display_options.depends_on_no_value.is_empty() ||
-                                      !command.display_options.depends_on_no_value.iter().any(|excluded| row_data.value.value.starts_with(excluded)))
-                    .filter(|command| command.display_options.depends_on_tags.iter().all(|tag| row_data.value.tags.contains(tag)))
-                    .filter(|command| command.display_options.depends_on_no_tags.iter().all(|tag| !row_data.value.tags.contains(tag)))
-                    .collect::<Vec<CommandButtonData>>();
+                                      !command.display_options.depends_on_no_value.iter()
+                                          .any(|excluded| data_point.value.starts_with(excluded)))
+                    .filter(|command| command.display_options.depends_on_tags.iter().all(|tag| data_point.tags.contains(tag)))
+                    .filter(|command| command.display_options.depends_on_no_tags.iter().all(|tag| !data_point.tags.contains(tag)))
+                    .collect::<Vec<&CommandButtonData>>();
 
+                // Commands are nested structures shared with CommandButtonRow, so they are still passed as JSON.
                 serde_json::to_string(&command_datas).unwrap().to_qvariant()
             },
-            _ => QString::from("").to_qvariant(),
+            BUTTON_PROGRESSES_ROLE => {
+                let mut progresses = QVariantMap::default();
+                // Button ID format must match CommandButtonRow.createButtonId().
+                let button_ids = row_data.command_datas.iter()
+                    .map(|command| {
+                        format!("{}|{}", command.command_id, command.command_params.first().map(String::as_str).unwrap_or(""))
+                    });
+
+                for button_id in button_ids {
+                    if let Some(progress) = self.button_progresses.get(&button_id) {
+                        progresses.insert(QString::from(button_id), progress.to_qvariant());
+                    }
+                }
+                progresses.to_qvariant()
+            },
+            _ => QVariant::default(),
         }
     }
 
     fn role_names(&self) -> std::collections::HashMap<i32, QByteArray> {
-        vec![(USER_ROLE, QByteArray::from("value"))].into_iter().collect()
+        vec![
+            (LABEL_ROLE, QByteArray::from("label")),
+            (DESCRIPTION_ROLE, QByteArray::from("description")),
+            (DISPLAY_STYLE_ROLE, QByteArray::from("displayStyle")),
+            (VALUE_ROLE, QByteArray::from("value")),
+            (VALUE_FLOAT_ROLE, QByteArray::from("valueFloat")),
+            (UNIT_ROLE, QByteArray::from("unit")),
+            (CRITICALITY_ROLE, QByteArray::from("criticality")),
+            (TAGS_ROLE, QByteArray::from("tags")),
+            (COMMANDS_ROLE, QByteArray::from("commands")),
+            (BUTTON_PROGRESSES_ROLE, QByteArray::from("buttonProgresses")),
+        ].into_iter().collect()
     }
 }
 
@@ -350,17 +399,4 @@ struct RowData {
     value: DataPoint,
     display_options: frontend::DisplayOptions,
     command_datas: Vec<CommandButtonData>,
-}
-
-#[derive(Default, Clone, Serialize)]
-struct StyledValue {
-    data_point: DataPoint,
-    display_options: frontend::DisplayOptions,
-}
-
-
-#[derive(Default, Clone, Serialize)]
-struct LabelAndDescription {
-    label: String,
-    description: String,
 }

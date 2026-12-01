@@ -46,7 +46,6 @@ TableView {
 
 
     signal buttonClicked(string buttonId, string commandId, var params)
-    signal buttonProgressUpdated(string buttonId, int progress)
 
 
     ScrollBar.vertical: ScrollBar {
@@ -69,7 +68,8 @@ TableView {
 
                 property string separatorLabel: root.model.get_separator_label(row)
                 property bool isSeparator: separatorLabel !== ""
-                property var labelAndDescription: JSON.parse(model.value)
+                property string label: model.label
+                property string description: model.description
                 // Gradient blocks part of the effective display width so compensate here for scrolling detection.
                 property int scrollableWidth: implicitWidth - 20
 
@@ -108,15 +108,15 @@ TableView {
                     ScrollableNormalText {
                         id: labelComponent
                         width: parent.parent.scrollableWidth
-                        text: parent.parent.labelAndDescription.label
+                        text: parent.parent.label
                         scrollAnimation: root.selectedRow === row
                     }
 
                     ScrollableSmallerText {
-                        visible: parent.parent.labelAndDescription.description !== ""
+                        visible: parent.parent.description !== ""
                         opacity: 0.7
                         width: parent.parent.scrollableWidth
-                        text: parent.parent.labelAndDescription.description
+                        text: parent.parent.description
                         scrollAnimation: root.selectedRow === row
                     }
                 }
@@ -134,7 +134,12 @@ TableView {
                 onClicked: toggleRow(row)
 
                 property bool isSeparator: root.model.get_separator_label(row) !== ""
-                property var styledValue: JSON.parse(model.value)
+                property string displayStyle: model.displayStyle
+                property string value: model.value
+                property real valueFloat: model.valueFloat
+                property string unit: model.unit
+                property string criticality: model.criticality
+                property var tags: model.tags
 
                 visible: !isSeparator
                 implicitWidth: root.width * root.model.get_column_width(row, column)
@@ -148,7 +153,7 @@ TableView {
                     Loader {
                         anchors.verticalCenter: parent.verticalCenter
                         sourceComponent: {
-                            switch (valueCell.styledValue.display_options.display_style) {
+                            switch (valueCell.displayStyle) {
                                 case "ProgressBar": return progressBarComponent
                                 case "Text": return textComponent
                                 case "CriticalityLevel": return criticalityComponent
@@ -158,7 +163,7 @@ TableView {
                     }
 
                     Repeater {
-                        model: styledValue.data_point.tags
+                        model: valueCell.tags
 
                         PillText {
                             anchors.verticalCenter: parent.verticalCenter
@@ -179,7 +184,7 @@ TableView {
                             anchors.verticalCenter: parent.verticalCenter
                             width: valueCell.width * 0.6
                             height: 6
-                            value: valueCell.styledValue.data_point.value_float / 100.0
+                            value: valueCell.valueFloat / 100.0
 
                             // The color can be wrong on some platforms and progress bar invisible, so force color.
                             // This can also later be used to set color according to criticality level.
@@ -199,7 +204,7 @@ TableView {
                         }
 
                         SmallerText {
-                            text: valueCell.styledValue.data_point.value
+                            text: valueCell.value
                             anchors.verticalCenter: parent.verticalCenter
                             lineHeight: 0.9
                         }
@@ -210,7 +215,7 @@ TableView {
                     id: textComponent
 
                     SmallText {
-                        text: ValueUnit.AsText(valueCell.styledValue.data_point.value, valueCell.styledValue.display_options.unit)
+                        text: ValueUnit.AsText(valueCell.value, valueCell.unit)
                         lineHeight: 0.9
                     }
                 }
@@ -219,8 +224,8 @@ TableView {
                     id: criticalityComponent
 
                     PillText {
-                        text: ValueUnit.AsText(valueCell.styledValue.data_point.value, valueCell.styledValue.display_options.unit)
-                        pillColor: Theme.colorForCriticality(valueCell.styledValue.data_point.criticality)
+                        text: ValueUnit.AsText(valueCell.value, valueCell.unit)
+                        pillColor: Theme.colorForCriticality(valueCell.criticality)
                     }
                 }
             }
@@ -235,7 +240,10 @@ TableView {
                 lastItem: true
 
                 property bool isSeparator: root.model.get_separator_label(row) !== ""
-                property var parsedCommands: JSON.parse(model.value)
+                // String property only notifies on actual changes, so progress updates don't recreate the buttons.
+                property string commandsJson: model.commands
+                property var parsedCommands: JSON.parse(commandsJson)
+                property var buttonProgresses: model.buttonProgresses
                 property real _marginRight: scrollBar.width + 8
 
                 visible: !isSeparator
@@ -257,11 +265,11 @@ TableView {
                     id: commandButtonRowComponent
 
                     CommandButtonRow {
-                        id: commandButtonRow
                         size: Math.min(commandCell.height, 28)
                         collapsible: true
                         menuTooltip: "More commands..."
                         commands: commandCell.parsedCommands
+                        buttonProgressStates: commandCell.buttonProgresses
                         forceCollapse: root.expandedCommandRow !== row
                         onExpanded: {
                             root.expandedCommandRow = row
@@ -270,14 +278,6 @@ TableView {
                         onClicked: function(buttonId, commandId, params) {
                             root.buttonClicked(buttonId, commandId, params)
                         }
-
-                        Connections {
-                            target: root
-
-                            function onButtonProgressUpdated(buttonId, progress) {
-                                commandButtonRow.updateProgress(buttonId, progress)
-                            }
-                        }
                     }
                 }
             }
@@ -285,7 +285,7 @@ TableView {
     }
 
     function updateProgress(buttonId, progress) {
-        root.buttonProgressUpdated(buttonId, progress)
+        root.model.updateProgress(buttonId, progress)
     }
 
     function toggleRow(row) {

@@ -391,7 +391,8 @@ fn dispatch_update(runtime: &CoreRuntime, registry: &mut SessionRegistry, update
             };
             // Build the wire message before forgetting ownership so a role filter drop
             // (e.g. MCP host off) does not clear ownership without a delivery attempt.
-            let Some(message) = server_message_for_session(runtime, role, update.clone()) else {
+            let Some(message) = server_message_for_session(runtime, role, update.clone())
+            else {
                 return Ok(());
             };
             forget_delivered_ownership(registry, &update);
