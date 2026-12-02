@@ -18,11 +18,13 @@ use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::error::LkError;
+#[cfg(any(feature = "native", feature = "flatpak"))]
 use crate::utils::strip_unprintable;
 
 /// Plaintext secret value wiped on drop.
 pub type Secret = Zeroizing<String>;
 
+#[cfg(any(feature = "native", feature = "flatpak"))]
 const SERVICE_NAME: &str = "lightkeeper";
 
 /// UI / config identifier for the OS keyring secrets backend.
@@ -40,6 +42,8 @@ pub const SECRETSFILE_PREFIX: &str = "secretsfile:";
 pub const KEYRING_PREFIX: &str = NATIVE_KEYRING_PREFIX;
 #[cfg(feature = "flatpak")]
 pub const KEYRING_PREFIX: &str = PORTAL_KEYRING_PREFIX;
+#[cfg(not(any(feature = "native", feature = "flatpak")))]
+pub const KEYRING_PREFIX: &str = NATIVE_KEYRING_PREFIX;
 
 const ALL_SECRET_PREFIXES: &[&str] = &[NATIVE_KEYRING_PREFIX, PORTAL_KEYRING_PREFIX, SECRETSFILE_PREFIX];
 
@@ -208,6 +212,21 @@ impl SecretStore for KeyringSecretStore {
         let attributes = [("service", SERVICE_NAME), ("key", key)];
         runtime().block_on(keyring().delete(&attributes))?;
         Ok(())
+    }
+
+    #[cfg(not(any(feature = "native", feature = "flatpak")))]
+    fn get(&self, _key: &str) -> Result<Option<Secret>, LkError> {
+        Err(LkError::other("Keyring support is not enabled in this build"))
+    }
+
+    #[cfg(not(any(feature = "native", feature = "flatpak")))]
+    fn set(&self, _key: &str, _value: &str) -> Result<(), LkError> {
+        Err(LkError::other("Keyring support is not enabled in this build"))
+    }
+
+    #[cfg(not(any(feature = "native", feature = "flatpak")))]
+    fn delete(&self, _key: &str) -> Result<(), LkError> {
+        Err(LkError::other("Keyring support is not enabled in this build"))
     }
 }
 
