@@ -9,7 +9,10 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::module::ModuleAccess;
+use crate::enums::HostStatus;
+use crate::frontend::UserInputField;
+use crate::module::monitoring::DataPoint;
+use crate::module::{ModuleAccess, PlatformInfo};
 
 const DEFAULT_SOCKET_GROUP: &str = "lightkeeper-mcp";
 
@@ -129,30 +132,19 @@ pub struct McpPolicy {
     pub hosts: HashMap<String, EffectiveMcpHost>,
 }
 
-/// Prompt field advertised for MCP command modules (`DisplayOptions::user_parameters`).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct McpUserParameter {
-    pub field_type: String,
-    pub label: String,
-    pub is_secret: bool,
-    pub default_value: String,
-    pub units: Vec<String>,
-    pub validator_regexp: String,
-    pub options: Vec<String>,
-}
-
-/// Compact module entry for `GetMcpCapabilities`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// Module entry for `GetMcpCapabilities`.
+#[derive(Clone, Serialize, Deserialize)]
 pub struct McpModuleCapability {
     pub id: String,
     pub access: String,
     pub description: String,
-    /// Empty for monitors; command modules may list `user_parameters`.
+    /// Empty for monitors; command modules list `DisplayOptions::user_parameters`.
+    /// Secret fields have `default_value` cleared before advertising.
     #[serde(default)]
-    pub user_parameters: Vec<McpUserParameter>,
+    pub user_parameters: Vec<UserInputField>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct McpHostCapability {
     pub host_id: String,
     pub mode: McpAccessMode,
@@ -160,27 +152,25 @@ pub struct McpHostCapability {
     pub commands: Vec<McpModuleCapability>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct McpCapabilities {
     pub enabled: bool,
     pub hosts: Vec<McpHostCapability>,
 }
 
-/// Latest value for one MCP-allowed monitor.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// Latest reading for one MCP-allowed monitor (`DataPoint`, including multivalue children).
+#[derive(Clone, Serialize, Deserialize)]
 pub struct McpMonitorStatus {
     pub id: String,
-    pub value: String,
-    pub label: String,
-    pub criticality: String,
+    pub latest: DataPoint,
 }
 
-/// Compact host status for MCP (`GetMcpHostStatus`). Not a full `HostDisplayData` dump.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// Host status for MCP (`GetMcpHostStatus`). Not a full `HostDisplayData` dump.
+#[derive(Clone, Serialize, Deserialize)]
 pub struct McpHostStatus {
     pub host_id: String,
-    pub status: String,
-    pub platform: String,
+    pub status: HostStatus,
+    pub platform: PlatformInfo,
     pub groups: Vec<String>,
     pub monitors: Vec<McpMonitorStatus>,
     pub critical_count: u32,

@@ -10,7 +10,10 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 
 use crate::configuration;
-use crate::enums::Criticality;
+use crate::enums::{Criticality, HostStatus};
+use crate::frontend::UserInputField;
+use crate::module::monitoring::DataPoint;
+use crate::module::PlatformInfo;
 use crate::error::LkError;
 use crate::file_handler;
 use crate::frontend;
@@ -25,7 +28,6 @@ use crate::mcp_access::{
     McpModuleCapability,
     McpMonitorStatus,
     McpPolicy,
-    McpUserParameter,
 };
 use crate::metrics::MetricsManager;
 use crate::module::{ModuleAccess, ModuleSpecification, ModuleType};
@@ -180,16 +182,17 @@ impl CoreRuntime {
                 .iter()
                 .map(|monitor_id| McpMonitorStatus {
                     id: monitor_id.clone(),
-                    value: String::new(),
-                    label: String::new(),
-                    criticality: Criticality::NoData.to_string(),
+                    latest: DataPoint {
+                        criticality: Criticality::NoData,
+                        ..Default::default()
+                    },
                 })
                 .collect();
             monitors.sort_by(|left, right| left.id.cmp(&right.id));
             return Some(McpHostStatus {
                 host_id: host_id.to_string(),
-                status: "unknown".to_string(),
-                platform: String::new(),
+                status: HostStatus::Unknown,
+                platform: PlatformInfo::default(),
                 groups,
                 monitors,
                 critical_count: 0,
@@ -199,35 +202,20 @@ impl CoreRuntime {
         };
 
         let host_state = &host_display.host_state;
-        let platform = &host_state.host.platform;
-        let platform_text = if platform.is_set() {
-            format!(
-                "{} {} {} {}",
-                platform.os, platform.os_flavor, platform.os_version, platform.architecture
-            )
-        }
-        else {
-            String::new()
-        };
-
         let mut monitors = Vec::new();
         let mut critical_count = 0_u32;
         let mut warning_count = 0_u32;
         let mut error_count = 0_u32;
         for monitor_id in &effective.monitors {
-            let Some(monitor_data) = host_state.monitor_data.get(monitor_id)
-            else {
-                monitors.push(McpMonitorStatus {
-                    id: monitor_id.clone(),
-                    value: String::new(),
-                    label: String::new(),
-                    criticality: Criticality::NoData.to_string(),
+            let latest = host_state
+                .monitor_data
+                .get(monitor_id)
+                .and_then(|monitor_data| monitor_data.values.back().cloned())
+                .unwrap_or(DataPoint {
+                    criticality: Criticality::NoData,
+                    ..Default::default()
                 });
-                continue;
-            };
-            let latest = monitor_data.values.back();
-            let criticality = latest.map(|point| point.criticality).unwrap_or(Criticality::NoData);
-            match criticality {
+            match latest.criticality {
                 Criticality::Critical => critical_count += 1,
                 Criticality::Warning => warning_count += 1,
                 Criticality::Error => error_count += 1,
@@ -235,17 +223,15 @@ impl CoreRuntime {
             }
             monitors.push(McpMonitorStatus {
                 id: monitor_id.clone(),
-                value: latest.map(|point| point.value.clone()).unwrap_or_default(),
-                label: latest.map(|point| point.label.clone()).unwrap_or_default(),
-                criticality: criticality.to_string(),
+                latest,
             });
         }
         monitors.sort_by(|left, right| left.id.cmp(&right.id));
 
         Some(McpHostStatus {
             host_id: host_id.to_string(),
-            status: host_state.status.to_string(),
-            platform: platform_text,
+            status: host_state.status,
+            platform: host_state.host.platform.clone(),
             groups,
             monitors,
             critical_count,
@@ -523,7 +509,7 @@ impl Drop for CoreRuntime {
 struct ModuleMeta {
     access: ModuleAccess,
     description: String,
-    user_parameters: Vec<McpUserParameter>,
+    user_parameters: Vec<UserInputField>,
 }
 
 fn module_capability_maps(factory: &ModuleFactory) -> (HashMap<String, ModuleMeta>, HashMap<String, ModuleMeta>) {
@@ -539,15 +525,12 @@ fn module_capability_maps(factory: &ModuleFactory) -> (HashMap<String, ModuleMet
                     command
                         .get_display_options()
                         .user_parameters
-                        .iter()
-                        .map(|field| McpUserParameter {
-                            field_type: field.field_type.to_string(),
-                            label: field.label.clone(),
-                            is_secret: field.is_secret,
-                            default_value: field.default_value.clone(),
-                            units: field.units.clone(),
-                            validator_regexp: field.validator_regexp.clone(),
-                            options: field.options.clone(),
+                        .into_iter()
+                        .map(|mut field| {
+                            if field.is_secret {
+                                field.default_value.clear();
+                            }
+                            field
                         })
                         .collect()
                 })
