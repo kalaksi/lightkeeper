@@ -29,6 +29,7 @@ struct ModuleArgs {
     settings: HashMap<String, String>,
     secrets: HashMap<String, String>,
     uses_sudo: Option<bool>,
+    sensitive: Option<bool>,
     access: Option<String>,
 }
 
@@ -42,6 +43,7 @@ impl syn::parse::Parse for ModuleArgs {
         let mut settings = HashMap::new();
         let mut secrets = HashMap::new();
         let mut uses_sudo = None;
+        let mut sensitive = None;
         let mut access = None;
 
         while !input.is_empty() {
@@ -65,6 +67,9 @@ impl syn::parse::Parse for ModuleArgs {
                 }
                 "uses_sudo" => {
                     uses_sudo = Some(input.parse::<syn::LitBool>()?.value);
+                }
+                "sensitive" => {
+                    sensitive = Some(input.parse::<syn::LitBool>()?.value);
                 }
                 "access" => {
                     let value = input.parse::<syn::LitStr>()?;
@@ -121,6 +126,7 @@ impl syn::parse::Parse for ModuleArgs {
             settings: settings,
             secrets: secrets,
             uses_sudo: uses_sudo,
+            sensitive: sensitive,
             access: access,
         })
     }
@@ -150,6 +156,7 @@ pub fn monitoring_module(args: TokenStream, input: TokenStream) -> TokenStream {
     let module_version = args_parsed.version;
     let module_description = args_parsed.description;
     let uses_sudo = args_parsed.uses_sudo.unwrap_or(false);
+    let sensitive = args_parsed.sensitive.unwrap_or(false);
     let access = module_access_tokens!(args_parsed.access);
     let settings = args_parsed.settings.iter().map(|(key, value)| {
         quote! {
@@ -179,6 +186,7 @@ pub fn monitoring_module(args: TokenStream, input: TokenStream) -> TokenStream {
                         parent_module: None,
                         is_stateless: true,
                         uses_sudo: #uses_sudo,
+                        sensitive: #sensitive,
                         access: #access,
                     }
                 }
@@ -214,6 +222,7 @@ pub fn monitoring_extension_module(args: TokenStream, input: TokenStream) -> Tok
     let parent_module_name = args_parsed.parent_module_name;
     let parent_module_version = args_parsed.parent_module_version;
     let uses_sudo = args_parsed.uses_sudo.unwrap_or(false);
+    let sensitive = args_parsed.sensitive.unwrap_or(false);
     let access = module_access_tokens!(args_parsed.access);
     let settings = args_parsed.settings.iter().map(|(key, value)| {
         quote! {
@@ -243,6 +252,7 @@ pub fn monitoring_extension_module(args: TokenStream, input: TokenStream) -> Tok
                         parent_module: Some(ModuleSpecification::monitor(#parent_module_name, #parent_module_version)),
                         is_stateless: true,
                         uses_sudo: #uses_sudo,
+                        sensitive: #sensitive,
                         access: #access,
                     }
                 }
@@ -275,6 +285,7 @@ pub fn command_module(args: TokenStream, input: TokenStream) -> TokenStream {
     let module_version = args_parsed.version;
     let module_description = args_parsed.description;
     let uses_sudo = args_parsed.uses_sudo.unwrap_or(false);
+    let sensitive = args_parsed.sensitive.unwrap_or(false);
     let access = module_access_tokens!(args_parsed.access);
     let settings = args_parsed.settings.iter().map(|(key, value)| {
         quote! {
@@ -302,6 +313,7 @@ pub fn command_module(args: TokenStream, input: TokenStream) -> TokenStream {
                     parent_module: None,
                     is_stateless: true,
                     uses_sudo: #uses_sudo,
+                    sensitive: #sensitive,
                     access: #access,
                 }
             }
@@ -332,6 +344,7 @@ pub fn connection_module(args: TokenStream, input: TokenStream) -> TokenStream {
     let module_version = args_parsed.version;
     let module_description = args_parsed.description;
     let uses_sudo = args_parsed.uses_sudo.unwrap_or(false);
+    let sensitive = args_parsed.sensitive.unwrap_or(false);
     let settings = args_parsed.settings.iter().map(|(key, value)| {
         quote! {
             (#key.to_string(), #value.to_string())
@@ -365,6 +378,7 @@ pub fn connection_module(args: TokenStream, input: TokenStream) -> TokenStream {
                     parent_module: None,
                     is_stateless: false,
                     uses_sudo: #uses_sudo,
+                    sensitive: #sensitive,
                     access: None,
                 }
             }
@@ -394,6 +408,7 @@ pub fn stateless_connection_module(args: TokenStream, input: TokenStream) -> Tok
     let module_version = args_parsed.version;
     let module_description = args_parsed.description;
     let uses_sudo = args_parsed.uses_sudo.unwrap_or(false);
+    let sensitive = args_parsed.sensitive.unwrap_or(false);
     let settings = args_parsed.settings.iter().map(|(key, value)| {
         quote! {
             (#key.to_string(), #value.to_string())
@@ -429,6 +444,7 @@ pub fn stateless_connection_module(args: TokenStream, input: TokenStream) -> Tok
                         parent_module: None,
                         is_stateless: true,
                         uses_sudo: #uses_sudo,
+                        sensitive: #sensitive,
                         access: None,
                     }
                 }

@@ -792,9 +792,9 @@ impl ConfigManagerModel {
         if !is_inherited && !is_extra {
             return None;
         }
-        let sudo = self.module_metadatas.iter().any(|metadata| {
-            metadata.module_spec.id == module_id && metadata.uses_sudo
-        });
+        let module_metadata = self.module_metadatas.iter().find(|metadata| metadata.module_spec.id == module_id);
+        let sudo = module_metadata.is_some_and(|metadata| metadata.uses_sudo);
+        let sensitive = module_metadata.is_some_and(|metadata| metadata.sensitive);
         let Some(access) = access else {
             let access = self
                 .module_metadatas
@@ -806,6 +806,7 @@ impl ConfigManagerModel {
                 id: module_id.to_string(),
                 access: access.as_str().to_string(),
                 sudo,
+                sensitive,
                 source: String::from("extra"),
                 enabled: !disabled.contains(module_id),
                 blocked_reason: Some(String::from("not on host")),
@@ -821,6 +822,7 @@ impl ConfigManagerModel {
             id: module_id.to_string(),
             access: access.as_str().to_string(),
             sudo,
+            sensitive,
             source: if is_extra {
                 String::from("extra")
             }
@@ -2268,6 +2270,7 @@ struct McpEditorModule {
     id: String,
     access: String,
     sudo: bool,
+    sensitive: bool,
     /// `inherited` or `extra`
     source: String,
     enabled: bool,

@@ -18,6 +18,7 @@ use lightkeeper_module::command_module;
     description="Show docker-compose logs for services.",
     uses_sudo=true,
     access="read",
+    sensitive=true,
 )]
 pub struct Logs {
 }

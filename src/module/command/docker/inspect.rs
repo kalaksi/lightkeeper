@@ -20,6 +20,7 @@ use lightkeeper_module::command_module;
     description="Inspects a Docker container.",
     uses_sudo=true,
     access="read",
+    sensitive=true,
 )]
 pub struct Inspect;
 

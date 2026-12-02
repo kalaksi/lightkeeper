@@ -60,6 +60,8 @@ pub struct Metadata {
     pub is_stateless: bool,
     /// Module uses sudo if available. True for modules that require sudo or can work with/without it.
     pub uses_sudo: bool,
+    /// Output may contain secrets or other sensitive data (e.g. logs, environment variables, file listings).
+    pub sensitive: bool,
     /// Required for monitors and commands. Connectors leave this as `None`.
     pub access: Option<ModuleAccess>,
 }

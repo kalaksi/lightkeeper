@@ -20,6 +20,7 @@ use serde_json::json;
     description="Calculate disk usage for files and directories.",
     uses_sudo=true,
     access="read",
+    sensitive=true,
 )]
 pub struct FileBrowserDu {
 }

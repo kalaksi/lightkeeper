@@ -19,6 +19,7 @@ use lightkeeper_module::command_module;
     description="Shows package manager logs",
     uses_sudo=true,
     access="read",
+    sensitive=true,
 )]
 pub struct Logs;
 

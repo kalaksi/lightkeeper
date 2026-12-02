@@ -22,6 +22,7 @@ use lightkeeper_module::command_module;
     version="0.0.1",
     description="Shows journald logs of a SystemD user service.",
     access="read",
+    sensitive=true,
 )]
 pub struct Logs;
 

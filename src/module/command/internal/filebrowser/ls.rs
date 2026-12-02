@@ -20,6 +20,7 @@ use serde_json::{json, Value};
     description="List files and directories.",
     uses_sudo=true,
     access="read",
+    sensitive=true,
 )]
 pub struct FileBrowserLs {
 }

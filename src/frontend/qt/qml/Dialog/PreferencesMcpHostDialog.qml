@@ -284,6 +284,13 @@ LightkeeperDialog {
                                 pillColor: Theme.colorForCriticality("Info")
                                 tooltip: "may require sudo for root privileges"
                             }
+
+                            PillText {
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: !!moduleData.sensitive
+                                text: "Sensitive?"
+                                tooltip: "May contain sensitive information such as secrets"
+                            }
                         }
 
                         Item {
