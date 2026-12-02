@@ -294,14 +294,12 @@ impl HostManager {
                         let mut completed_invocation_id: Option<u64> = None;
 
                         if let Some(mut message_data_point) = data_point {
-                            let host_config = current_config.lock().unwrap().get(&host_name).cloned();
-
-                            if let Some(ref host_config) = host_config {
-                                if !message_data_point.is_platform_info() {
-                                    let acknowledged = Self::get_acknowledged_entries(host_config, &module_spec.id);
-                                    if !acknowledged.is_empty() {
-                                        message_data_point.apply_acknowledged_entries(&acknowledged);
-                                    }
+                            if !message_data_point.is_platform_info() {
+                                let acknowledged = current_config.lock().unwrap().get(&host_name)
+                                    .map(|host_config| Self::get_acknowledged_entries(host_config, &module_spec.id))
+                                    .unwrap_or_default();
+                                if !acknowledged.is_empty() {
+                                    message_data_point.apply_acknowledged_entries(&acknowledged);
                                 }
                             }
 
@@ -333,7 +331,7 @@ impl HostManager {
                                             module_spec.id.clone(),
                                             display_options,
                                         );
-                                        new_data.values.push_back(message_data_point.clone());
+                                        new_data.values.push_back(message_data_point);
                                         host_state.monitor_data.insert(module_spec.id.clone(), new_data);
                                     }
                                 }
@@ -362,7 +360,7 @@ impl HostManager {
                                         // Also add to a list of new data points.
                                         let new = MonitoringData {
                                             monitor_id: monitoring_data.monitor_id.clone(),
-                                            values: VecDeque::from([message_data_point.clone()]),
+                                            values: VecDeque::from([message_data_point]),
                                             display_options: monitoring_data.display_options.clone(),
                                             is_critical: monitoring_data.is_critical,
                                         };

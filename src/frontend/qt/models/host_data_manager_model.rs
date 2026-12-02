@@ -150,16 +150,21 @@ impl HostDataManagerModel {
 
     pub fn process_update(&mut self, new_display_data: frontend::HostDisplayData) {
         // HostDataModel cannot be passed between threads so parsing happens here.
-        let host_state = &new_display_data.host_state;
-        let maybe_old_data = self.display_data.hosts.insert(host_state.host.name.clone(), new_display_data.clone());
+        let frontend::HostDisplayData { host_state, new_monitoring_data, new_command_result, new_errors, confirmation_requests } =
+            new_display_data;
+        let host_name = host_state.host.name.clone();
+        let maybe_old_data = self.display_data.hosts.insert(host_name.clone(), frontend::HostDisplayData {
+            host_state,
+            ..Default::default()
+        });
 
-        if let Some((invocation_id, command_result)) = new_display_data.new_command_result {
+        if let Some((invocation_id, command_result)) = new_command_result {
             let json = QString::from(serde_json::to_string(&command_result).unwrap());
             self.commandResultReceived(json, invocation_id);
         }
 
-        if let Some((invocation_id, new_monitor_data)) = new_display_data.new_monitoring_data {
-            self.monitoringDataReceived(QString::from(host_state.host.name.clone()),
+        if let Some((invocation_id, new_monitor_data)) = new_monitoring_data {
+            self.monitoringDataReceived(QString::from(host_name.as_str()),
                                         QString::from(new_monitor_data.display_options.category.clone()),
                                         new_monitor_data.to_qvariant(),
                                         invocation_id);
@@ -173,7 +178,7 @@ impl HostDataManagerModel {
 
                     if new_criticality != old_criticality {
                         self.monitorStateChanged(
-                            QString::from(host_state.host.name.clone()),
+                            QString::from(host_name.as_str()),
                             QString::from(new_monitor_data.monitor_id.clone()),
                             QString::from(new_criticality.to_string())
                         );
@@ -185,13 +190,13 @@ impl HostDataManagerModel {
             self.update_criticality_counts();
         }
 
-        for error in new_display_data.new_errors {
+        for error in new_errors {
             self.errorReceived(QString::from(error.criticality.to_string()), QString::from(error.message));
         }
 
-        for request in new_display_data.confirmation_requests {
+        for request in confirmation_requests {
             self.confirmationRequested(
-                QString::from(host_state.host.name.clone()),
+                QString::from(host_name.as_str()),
                 QString::from(request.kind),
                 request.invocation_id,
                 QString::from(request.source_id),
@@ -200,7 +205,7 @@ impl HostDataManagerModel {
             );
         }
 
-        self.updateReceived(QString::from(host_state.host.name.clone()));
+        self.updateReceived(QString::from(host_name));
     }
 
     pub fn process_command_result(&mut self, invocation_id: u64, command_result: CommandResult) {
@@ -213,8 +218,10 @@ impl HostDataManagerModel {
         let host_id = host_id.to_string();
         let monitor_id = monitor_id.to_string();
 
-        let display_data = self.display_data.hosts.get(&host_id).cloned().unwrap_or_default();
-        display_data.host_state.monitor_data.get(&monitor_id).cloned().unwrap_or_default().to_qvariant()
+        self.display_data.hosts.get(&host_id)
+            .and_then(|display_data| display_data.host_state.monitor_data.get(&monitor_id))
+            .map(|monitor_data| monitor_data.to_qvariant())
+            .unwrap_or_else(|| MonitoringData::default().to_qvariant())
     }
 
     // TODO: getMonitorDisplayData and a QML model for it?
@@ -222,8 +229,10 @@ impl HostDataManagerModel {
         let host_id = host_id.to_string();
         let monitor_id = monitor_id.to_string();
 
-        let display_data = self.display_data.hosts.get(&host_id).cloned().unwrap_or_default();
-        let monitor_data = display_data.host_state.monitor_data.get(&monitor_id).cloned().unwrap_or_default();
+        let default_monitor_data = MonitoringData::default();
+        let monitor_data = self.display_data.hosts.get(&host_id)
+            .and_then(|display_data| display_data.host_state.monitor_data.get(&monitor_id))
+            .unwrap_or(&default_monitor_data);
 
         let mut value = serde_json::to_value(&monitor_data).unwrap_or(serde_json::Value::Null);
         if let Some(obj) = value.as_object_mut() {
@@ -262,9 +271,8 @@ impl HostDataManagerModel {
     fn getHostDisplayData(&self, host_id: QString) -> QVariant {
         self.display_data.hosts
             .get(&host_id.to_string())
-            .cloned()
-            .unwrap_or_default()
-            .to_qvariant()
+            .map(|display_data| display_data.to_qvariant())
+            .unwrap_or_else(|| frontend::HostDisplayData::default().to_qvariant())
     }
 
     // Get list of monitors for category.

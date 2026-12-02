@@ -847,7 +847,7 @@ impl MonitorManager {
                         if error.is_empty() {
                             // Was not implemented, so try the other method.
                             let message = responses[0].clone();
-                            datapoint_result = monitor.process_response(response.host.clone(), message.clone(), parent_datapoint.clone().unwrap_or_default())
+                            datapoint_result = monitor.process_response(response.host.clone(), message, parent_datapoint.clone().unwrap_or_default())
                         }
                         else {
                             datapoint_result = Err(error);
