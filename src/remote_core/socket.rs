@@ -7,7 +7,7 @@ use std::ffi::CString;
 use std::fs;
 use std::io;
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
+use std::os::unix::fs::{chown, FileTypeExt, MetadataExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 
@@ -56,9 +56,9 @@ pub fn bind_mcp(socket_path: &Path, group_name: &str) -> io::Result<UnixListener
     let listener = bind_listener(socket_path, MCP_SOCKET_FILE_MODE)?;
 
     if let Some(parent_dir) = socket_path.parent() {
-        chown_gid(parent_dir, gid)?;
+        chown(parent_dir, None, Some(gid))?;
     }
-    chown_gid(socket_path, gid)?;
+    chown(socket_path, None, Some(gid))?;
     Ok(listener)
 }
 
@@ -97,16 +97,6 @@ fn lookup_group(group_name: &str) -> io::Result<GroupInfo> {
         ));
     }
     Ok(GroupInfo { gid: unsafe { (*group).gr_gid } })
-}
-
-fn chown_gid(path: &Path, gid: u32) -> io::Result<()> {
-    let c_path = CString::new(path.as_os_str().as_encoded_bytes())
-        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "path contains NUL"))?;
-    let result = unsafe { libc::chown(c_path.as_ptr(), u32::MAX, gid) };
-    if result != 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(())
 }
 
 /// Rejects peers whose kernel-attested UID differs from this process (Linux `SO_PEERCRED`).
