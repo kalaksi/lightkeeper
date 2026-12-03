@@ -4,18 +4,18 @@
  */
 
 use std::collections::HashMap;
-use crate::error::LkError;
+use crate::error::{ErrorKind, LkError};
 use crate::module::connection::ResponseMessage;
 use crate::{
     Host,
     frontend,
-    enums,
 };
 
 use lightkeeper_module::monitoring_module;
 use crate::module::*;
 use crate::module::monitoring::*;
 use crate::module::monitoring::systemd::units;
+use crate::module::command::systemd::user::supports_systemctl_user;
 
 #[monitoring_module(
     name="systemd-user-service",
@@ -65,17 +65,16 @@ impl MonitoringModule for User {
     }
 
     fn get_connector_message(&self, host: Host, _result: DataPoint) -> Result<String, LkError> {
+        if !supports_systemctl_user(&host) {
+            return Err(LkError::new(ErrorKind::UnsupportedPlatform, "SystemD user services not supported"));
+        }
         units::list_units_command(&host, true)
     }
 
     fn process_response(&self, host: Host, response: ResponseMessage, _result: DataPoint) -> Result<DataPoint, String> {
-        // User sessions are optional; treat any command failure as unavailable
-        // (BusyBox hosts often lack dbus/systemd user bus with varied error text).
+        // User session may be missing even on supported distros (no linger / no dbus).
         if response.is_error() {
-            return Ok(DataPoint::value_with_level(
-                String::from("SystemD user session not available"),
-                enums::Criticality::NotAvailable,
-            ));
+            return Ok(DataPoint::not_available("SystemD user session not available"));
         }
         units::process_units_response(
             &host,

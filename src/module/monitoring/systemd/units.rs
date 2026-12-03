@@ -55,11 +55,11 @@ pub fn process_units_response(
     unavailable_message: &str,
 ) -> Result<DataPoint, String> {
     if response.is_command_not_found() {
-        return Ok(DataPoint::value_with_level(unavailable_message.to_string(), enums::Criticality::NotAvailable));
+        return Ok(DataPoint::not_available(unavailable_message));
     }
     if response.is_error() {
         if response.message.contains("Failed to connect to bus") {
-            return Ok(DataPoint::value_with_level(unavailable_message.to_string(), enums::Criticality::NotAvailable));
+            return Ok(DataPoint::not_available(unavailable_message));
         }
         return Err(response.message);
     }

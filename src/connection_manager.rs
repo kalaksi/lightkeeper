@@ -405,11 +405,10 @@ impl ConnectionManager {
             if request_message.is_empty() {
                 log::debug!("[{}][{}] Ignoring empty command", request.host.name, request.source_id);
                 results.push(Ok(ResponseMessage::empty()));
-            }
-            else {
-                log::debug!("[{}][{}] Command: {}", request.host.name, request.source_id, request_message);
+                continue;
             }
 
+            log::debug!("[{}][{}] Command: {}", request.host.name, request.source_id, request_message);
             let response_result = connector.send_message(request_message);
 
             if let Ok(response) = response_result {

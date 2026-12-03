@@ -112,7 +112,7 @@ fn test_user_service_no_session() {
     harness.verify_next_datapoint(&systemd::User::get_metadata().module_spec.id, |datapoint| {
         let datapoint = datapoint.expect("Should have datapoint");
         assert_eq!(datapoint.criticality, Criticality::NotAvailable);
-        assert_eq!(datapoint.value, "SystemD user session not available");
+        assert_eq!(datapoint.label, "SystemD user session not available");
     });
 }
 

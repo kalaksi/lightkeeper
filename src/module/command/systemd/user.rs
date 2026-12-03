@@ -24,7 +24,7 @@ pub use unmask::Unmask;
 pub mod logs;
 pub use logs::Logs;
 
-pub(crate) fn supports_systemctl_user(host: &Host) -> bool {
+pub fn supports_systemctl_user(host: &Host) -> bool {
     host.platform.is_same_or_greater(platform_info::Flavor::Debian, "9") ||
         host.platform.is_same_or_greater(platform_info::Flavor::Ubuntu, "20") ||
         host.platform.is_same_or_greater(platform_info::Flavor::RedHat, "7") ||

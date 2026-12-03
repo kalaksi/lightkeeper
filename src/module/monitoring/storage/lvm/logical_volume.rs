@@ -81,8 +81,7 @@ impl MonitoringModule for LogicalVolume {
             return Ok(DataPoint::empty());
         }
         else if response.is_command_not_found() {
-            result.multivalue.push(DataPoint::value_with_level("LVM not available".to_string(), crate::enums::Criticality::NotAvailable));
-            return Ok(result);
+            return Ok(DataPoint::not_available("LVM not available"));
         }
 
 

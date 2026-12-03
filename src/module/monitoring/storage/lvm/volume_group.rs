@@ -68,7 +68,7 @@ impl MonitoringModule for VolumeGroup {
             return Ok(DataPoint::empty());
         }
         else if response.is_command_not_found() {
-            return Ok(DataPoint::value_with_level("LVM not available".to_string(), crate::enums::Criticality::NotAvailable));
+            return Ok(DataPoint::not_available("LVM not available"));
         }
 
         let mut result = DataPoint::empty();

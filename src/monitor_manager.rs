@@ -686,16 +686,30 @@ impl MonitorManager {
             let messages = match get_monitor_connector_messages(&host, &monitor, &DataPoint::empty()) {
                 Ok(messages) => messages,
                 Err(error) => {
-                    log::error!("Monitor failed: {}", error);
-
-                    send_state_update(StateUpdateMessage::Monitor {
-                        host_name: host.name.clone(),
-                        display_options: monitor.get_display_options(),
-                        module_spec: monitor.get_module_spec(),
-                        data_point: None,
-                        errors: vec![error],
-                        invocation_id: current_invocation_id,
-                    });
+                    // Unsupported platform is expected for some hosts; report as NotAvailable
+                    // so host indicators update without an error toast.
+                    if error.kind == ErrorKind::UnsupportedPlatform {
+                        log::warn!("[{}][{}] {}", host.name, monitor.get_module_spec().id, error.message);
+                        send_state_update(StateUpdateMessage::Monitor {
+                            host_name: host.name.clone(),
+                            display_options: monitor.get_display_options(),
+                            module_spec: monitor.get_module_spec(),
+                            data_point: Some(DataPoint::not_available(&error.message)),
+                            errors: Vec::new(),
+                            invocation_id: current_invocation_id,
+                        });
+                    }
+                    else {
+                        log::error!("Monitor failed: {}", error);
+                        send_state_update(StateUpdateMessage::Monitor {
+                            host_name: host.name.clone(),
+                            display_options: monitor.get_display_options(),
+                            module_spec: monitor.get_module_spec(),
+                            data_point: None,
+                            errors: vec![error],
+                            invocation_id: current_invocation_id,
+                        });
+                    }
 
                     continue;
                 }
@@ -917,18 +931,34 @@ impl MonitorManager {
                             messages
                         },
                         Err(error1) => {
-                            log::error!("[{}][{}] Monitor failed: {}", response.host.name, monitor_id, error1);
+                            if error1.kind == ErrorKind::UnsupportedPlatform {
+                                log::warn!("[{}][{}] {}", response.host.name, next_monitor.get_module_spec().id, error1.message);
+                                if let Err(error2) = state_update_sender.send(StateUpdateMessage::Monitor {
+                                    host_name: response.host.name.clone(),
+                                    display_options: next_monitor.get_display_options(),
+                                    module_spec: next_monitor.get_module_spec(),
+                                    data_point: Some(DataPoint::not_available(&error1.message)),
+                                    errors: Vec::new(),
+                                    invocation_id: response.invocation_id,
+                                }) {
+                                    log::error!("Failed to send state update: {}", error2);
+                                    panic!("Failed to send state update: {}", error2);
+                                }
+                            }
+                            else {
+                                log::error!("[{}][{}] Monitor failed: {}", response.host.name, monitor_id, error1);
 
-                            if let Err(error2) = state_update_sender.send(StateUpdateMessage::Monitor {
-                                host_name: response.host.name.clone(),
-                                display_options: next_monitor.get_display_options(),
-                                module_spec: next_monitor.get_module_spec(),
-                                data_point: None,
-                                errors: vec![error1],
-                                invocation_id: response.invocation_id,
-                            }) {
-                                log::error!("Failed to send state update: {}", error2);
-                                panic!("Failed to send state update: {}", error2);
+                                if let Err(error2) = state_update_sender.send(StateUpdateMessage::Monitor {
+                                    host_name: response.host.name.clone(),
+                                    display_options: next_monitor.get_display_options(),
+                                    module_spec: next_monitor.get_module_spec(),
+                                    data_point: None,
+                                    errors: vec![error1],
+                                    invocation_id: response.invocation_id,
+                                }) {
+                                    log::error!("Failed to send state update: {}", error2);
+                                    panic!("Failed to send state update: {}", error2);
+                                }
                             }
 
                             return;
