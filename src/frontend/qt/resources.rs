@@ -18,7 +18,10 @@ pub fn init_resources() {
             "images/fontawesome/circle-exclamation.svg" as "images/criticality/error",
             "images/fontawesome/circle-exclamation.svg" as "images/criticality/warning",
             "images/fontawesome/circle-check.svg" as "images/criticality/normal",
+            "images/fontawesome/circle-check.svg" as "images/criticality/info",
             "images/breeze/light/alarm-symbolic.svg" as "images/criticality/nodata",
+            "images/breeze/light/alarm-symbolic.svg" as "images/criticality/notavailable",
+            "images/breeze/light/alarm-symbolic.svg" as "images/criticality/ignore",
 
             "images/fontawesome/circle-arrow-up.svg" as "images/status/up",
             "images/fontawesome/circle-arrow-down.svg" as "images/status/down",
@@ -134,7 +137,10 @@ pub fn init_resources() {
             "images/fontawesome/circle-exclamation.svg" as "images/criticality/error",
             "images/fontawesome/circle-exclamation.svg" as "images/criticality/warning",
             "images/fontawesome/circle-check.svg" as "images/criticality/normal",
+            "images/fontawesome/circle-check.svg" as "images/criticality/info",
             "images/breeze/light/alarm-symbolic.svg" as "images/criticality/nodata",
+            "images/breeze/light/alarm-symbolic.svg" as "images/criticality/notavailable",
+            "images/breeze/light/alarm-symbolic.svg" as "images/criticality/ignore",
 
             "images/fontawesome/circle-arrow-up.svg" as "images/status/up",
             "images/fontawesome/circle-arrow-down.svg" as "images/status/down",
