@@ -8,8 +8,13 @@ services:
     cap_drop:
       - ALL
     # MCP socket (mcp.sock) is owned by this GID. Keep group_add and LIGHTKEEPER_MCP_SOCKET_GROUP the same.
-    # On the host, the user that lightkeeper-mcp connects as must be a member of a group with this GID, e.g.:
-    #   groupadd -g 63413 lightkeeper-mcp && usermod -aG lightkeeper-mcp <mcp-ssh-user>
+    # On the host, the user that lightkeeper-mcp connects as must be a member of a group with this GID.
+    # Minimal-access account (no shell, only local socket forwarding), e.g.:
+    #   groupadd -g 63413 lightkeeper-mcp
+    #   useradd -r -m -s /usr/sbin/nologin -g lightkeeper-mcp lightkeeper-mcp
+    # To further restrict the key in ~lightkeeper-mcp/.ssh/authorized_keys:
+    #   restrict,port-forwarding,permitopen="127.0.0.1:9",permitlisten="127.0.0.1:9",command="/usr/sbin/nologin" ssh-ed25519 ...
+    # permitopen / permitlisten point TCP forwarding to an unused port, effectively disabling it.
     # Not used if MCP is disabled.
     group_add:
       - "63413"
