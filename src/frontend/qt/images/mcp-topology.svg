@@ -1,9 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="848" height="160" viewBox="0 0 848 160">
-  <!-- Outline/labels lighter for dark dialogs. Accent #3daee9. Fonts sized for Image rasterization. -->
+  <!-- Outline/labels lighter for dark dialogs. Accents: core #3daee9, mcp #d06a00. Fonts sized for Image rasterization. -->
   <rect x="16" y="36" width="56" height="36" rx="2" fill="none" stroke="#d0d4d8" stroke-width="2"/>
   <text x="25" y="59" style="font-family:sans-serif;font-size:13px;fill:#f5f5f5">Agent</text>
   <line x1="72" y1="54" x2="88" y2="54" stroke="#d0d4d8" stroke-width="1.5" stroke-linecap="round"/>
-  <rect x="88" y="32" width="128" height="44" rx="2" fill="none" stroke="#d0d4d8" stroke-width="2"/>
+  <rect x="88" y="32" width="128" height="44" rx="2" fill="#d06a00" fill-opacity="0.2" stroke="#d06a00" stroke-width="2"/>
   <text x="98" y="52" style="font-family:sans-serif;font-size:13px;fill:#f5f5f5">lightkeeper-mcp</text>
   <text x="120" y="68" style="font-family:sans-serif;font-size:11px;fill:#d0d4d8">MCP server</text>
 

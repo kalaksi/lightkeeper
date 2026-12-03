@@ -236,7 +236,7 @@ Item {
 
             SmallText {
                 Layout.fillWidth: true
-                text: "lightkeeper-mcp should only have access to mcp.sock on lightkeeper-core, which controls what gets executed on monitored hosts"
+                text: "lightkeeper-mcp should ideally use a separate SSH account that only has access to mcp.sock. Lightkeeper Core can then fully control what operations are allowed."
                 wrapMode: Text.WordWrap
                 color: Theme.textColorDark
             }
