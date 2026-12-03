@@ -236,9 +236,20 @@ Item {
 
             SmallText {
                 Layout.fillWidth: true
-                text: "lightkeeper-mcp should ideally use a separate SSH account that only has access to mcp.sock (and not core.sock). Lightkeeper Core can then fully control what operations are allowed."
+                text: "lightkeeper-mcp should ideally use a separate SSH account that only has access to mcp.sock "
+                    + "(and not core.sock). Lightkeeper Core can then fully control what operations are allowed. "
+                    + 'See <a href="https://github.com/kalaksi/lightkeeper/blob/master/doc/lightkeeper-mcp.md">'
+                    + "setup guide</a>."
+                textFormat: Text.RichText
                 wrapMode: Text.WordWrap
                 color: Theme.textColorDark
+                onLinkActivated: (link) => Qt.openUrlExternally(link)
+
+                MouseArea {
+                    anchors.fill: parent
+                    acceptedButtons: Qt.NoButton
+                    cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor
+                }
             }
         }
 
