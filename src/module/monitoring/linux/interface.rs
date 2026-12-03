@@ -3,8 +3,6 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-use serde::Deserialize;
-use serde_json;
 use std::collections::HashMap;
 use crate::error::LkError;
 use crate::module::connection::ResponseMessage;
@@ -59,37 +57,30 @@ impl MonitoringModule for Interface {
     }
 
     fn get_connector_message(&self, host: Host, _result: DataPoint) -> Result<String, LkError> {
+        // BusyBox ip has no -j; plain "addr show" works on both BusyBox and iproute2.
+        // RHEL-family often lacks /sbin on non-root PATH, so use the absolute path there.
+        // Elsewhere prefer bare "ip" so NixOS (no /sbin/ip) and similar still work.
         if host.platform.os_flavor == platform_info::Flavor::CentOS ||
            host.platform.os_flavor == platform_info::Flavor::RedHat ||
            host.platform.os_flavor == platform_info::Flavor::AlmaLinux ||
            host.platform.os_flavor == platform_info::Flavor::Rocky {
-            Ok(String::from("/sbin/ip -j addr show"))
-        }
-        else if host.platform.os_flavor == platform_info::Flavor::Alpine {
-            // BusyBox ip has no -j; parse plain text instead.
-            Ok(String::from("ip addr show"))
+            Ok(String::from("/sbin/ip addr show"))
         }
         else if host.platform.os == platform_info::OperatingSystem::Linux {
-            Ok(String::from("ip -j addr show"))
+            Ok(String::from("ip addr show"))
         }
         else {
             Err(LkError::unsupported_platform())
         }
     }
 
-    fn process_response(&self, host: Host, response: ResponseMessage, _result: DataPoint) -> Result<DataPoint, String> {
+    fn process_response(&self, _host: Host, response: ResponseMessage, _result: DataPoint) -> Result<DataPoint, String> {
         if response.is_error() {
             return Err(response.message);
         }
 
         let mut result = DataPoint::empty();
-
-        let interfaces = if host.platform.os_flavor == platform_info::Flavor::Alpine {
-            parse_ip_addr_text(&response.message)?
-        }
-        else {
-            serde_json::from_str(response.message.as_str()).map_err(|e| e.to_string())?
-        };
+        let interfaces = parse_ip_addr_text(&response.message)?;
 
         for interface in interfaces.iter() {
             if self.ignored_interfaces.iter().any(|item| interface.ifname.starts_with(item)) {
@@ -172,7 +163,6 @@ fn parse_ip_addr_text(message: &str) -> Result<Vec<InterfaceDetails>, String> {
                             ifname,
                             flags,
                             operstate,
-                            link_type: String::new(),
                             address: None,
                             addr_info: Vec::new(),
                         });
@@ -188,8 +178,7 @@ fn parse_ip_addr_text(message: &str) -> Result<Vec<InterfaceDetails>, String> {
 
         if trimmed.starts_with("link/") {
             let mut parts = trimmed.split_whitespace();
-            let link_type = parts.next().unwrap_or_default().trim_start_matches("link/");
-            interface.link_type = link_type.to_string();
+            let _link_type = parts.next().unwrap_or_default().trim_start_matches("link/");
             if let Some(mac) = parts.next() {
                 if mac.contains(':') {
                     interface.address = Some(mac.to_string());
@@ -198,7 +187,7 @@ fn parse_ip_addr_text(message: &str) -> Result<Vec<InterfaceDetails>, String> {
         }
         else if trimmed.starts_with("inet ") || trimmed.starts_with("inet6 ") {
             let mut parts = trimmed.split_whitespace();
-            let family = parts.next().unwrap_or_default().to_string();
+            let _family = parts.next().unwrap_or_default();
             let Some(addr_prefix) = parts.next() else {
                 continue;
             };
@@ -209,7 +198,6 @@ fn parse_ip_addr_text(message: &str) -> Result<Vec<InterfaceDetails>, String> {
                 continue;
             };
             interface.addr_info.push(InterfaceAddress {
-                family,
                 local: local.to_string(),
                 prefixlen,
             });
@@ -223,19 +211,15 @@ fn parse_ip_addr_text(message: &str) -> Result<Vec<InterfaceDetails>, String> {
     Ok(interfaces)
 }
 
-#[derive(Deserialize)]
-pub struct InterfaceDetails {
-    pub ifname: String,
-    pub flags: Vec<String>,
-    pub operstate: String,
-    pub link_type: String,
-    pub address: Option<String>,
-    pub addr_info: Vec<InterfaceAddress>,
+struct InterfaceDetails {
+    ifname: String,
+    flags: Vec<String>,
+    operstate: String,
+    address: Option<String>,
+    addr_info: Vec<InterfaceAddress>,
 }
 
-#[derive(Deserialize)]
-pub struct InterfaceAddress {
-    pub family: String,
-    pub local: String,
-    pub prefixlen: u8,
+struct InterfaceAddress {
+    local: String,
+    prefixlen: u8,
 }

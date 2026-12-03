@@ -13,41 +13,6 @@ use crate::{MonitorTestHarness, StubSsh2};
 #[test]
 fn test_interface() {
     let new_stub_ssh = |_settings: &HashMap<String, String>| {
-        StubSsh2::new("ip -j addr show", 
-r#"[{"ifindex":1,"ifname":"lo","flags":["LOOPBACK","UP","LOWER_UP"],"mtu":65536,"qdisc":"noqueue",
-"operstate":"UNKNOWN","group":"default","txqlen":1000,"link_type":"loopback","address":"00:00:00:00:00:00",
-"broadcast":"00:00:00:00:00:00","addr_info":[{"family":"inet","local":"127.0.0.1","prefixlen":8,"scope":"host",
-"label":"lo","valid_life_time":4294967295,"preferred_life_time":4294967295},{"family":"inet6","local":"::1",
-"prefixlen":128,"scope":"host","noprefixroute":true,"valid_life_time":4294967295,"preferred_life_time":4294967295}]},
-{"ifindex":2,"ifname":"eth0","flags":["BROADCAST","MULTICAST","UP","LOWER_UP"],"mtu":1500,"qdisc":"fq_codel",
-"operstate":"UP","group":"default","txqlen":1000,"link_type":"ether","address":"00:00:00:00:00:00",
-"broadcast":"ff:ff:ff:ff:ff:ff","altnames":["enp0s3","ens3"],"addr_info":[{"family":"inet","local":"1.2.3.4",
-"prefixlen":32,"broadcast":"1.2.3.4","scope":"global","dynamic":true,"label":"eth0","valid_life_time":63633,
-"preferred_life_time":63633}]}]"#, 0)
-    };
-
-    let mut harness = MonitorTestHarness::new_monitor_tester(
-        PlatformInfo::linux(Flavor::Debian, "12.0"),
-        (StubSsh2::get_metadata(), new_stub_ssh),
-        (linux::Interface::get_metadata(), linux::Interface::new_monitoring_module),
-    );
-
-    harness.refresh_monitors();
-
-    harness.verify_next_datapoint(&linux::Interface::get_metadata().module_spec.id, |datapoint| {
-        let datapoint = datapoint.expect("Should have datapoint");
-        assert_eq!(datapoint.multivalue[0].label, "lo");
-        assert_eq!(datapoint.multivalue[0].multivalue[0].label, "127.0.0.1/8");
-        assert_eq!(datapoint.multivalue[0].multivalue[1].label, "::1/128");
-        assert_eq!(datapoint.multivalue[1].label, "eth0");
-        assert_eq!(datapoint.multivalue[1].value, "up");
-        assert_eq!(datapoint.multivalue[1].multivalue[0].label, "1.2.3.4/32");
-    });
-}
-
-#[test]
-fn test_interface_alpine() {
-    let new_stub_ssh = |_settings: &HashMap<String, String>| {
         StubSsh2::new("ip addr show",
 r#"1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN qlen 1000
     link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00
@@ -55,16 +20,16 @@ r#"1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN qlen 1000
        valid_lft forever preferred_lft forever
     inet6 ::1/128 scope host
        valid_lft forever preferred_lft forever
-2: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc pfifo_fast state UP qlen 1000
-    link/ether 52:54:00:12:34:56 brd ff:ff:ff:ff:ff:ff
-    inet 192.168.1.10/24 scope global eth0
-       valid_lft forever preferred_lft forever
+2: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP qlen 1000
+    link/ether 00:00:00:00:00:00 brd ff:ff:ff:ff:ff:ff
+    inet 1.2.3.4/32 scope global dynamic eth0
+       valid_lft 63633sec preferred_lft 63633sec
 3: eth1: <NO-CARRIER,BROADCAST,MULTICAST,UP> mtu 1500 qdisc pfifo_fast state DOWN qlen 1000
     link/ether 52:54:00:65:43:21 brd ff:ff:ff:ff:ff:ff"#, 0)
     };
 
     let mut harness = MonitorTestHarness::new_monitor_tester(
-        PlatformInfo::linux(Flavor::Alpine, "3.18"),
+        PlatformInfo::linux(Flavor::Debian, "12.0"),
         (StubSsh2::get_metadata(), new_stub_ssh),
         (linux::Interface::get_metadata(), linux::Interface::new_monitoring_module),
     );
@@ -79,8 +44,8 @@ r#"1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN qlen 1000
         assert_eq!(datapoint.multivalue[0].multivalue[1].label, "::1/128");
         assert_eq!(datapoint.multivalue[1].label, "eth0");
         assert_eq!(datapoint.multivalue[1].value, "up");
-        assert_eq!(datapoint.multivalue[1].description, "52:54:00:12:34:56");
-        assert_eq!(datapoint.multivalue[1].multivalue[0].label, "192.168.1.10/24");
+        assert_eq!(datapoint.multivalue[1].description, "00:00:00:00:00:00");
+        assert_eq!(datapoint.multivalue[1].multivalue[0].label, "1.2.3.4/32");
         assert_eq!(datapoint.multivalue[2].label, "eth1");
         assert_eq!(datapoint.multivalue[2].value, "down");
         assert_eq!(datapoint.multivalue[2].criticality, Criticality::Error);

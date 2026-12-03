@@ -414,8 +414,15 @@ impl ConnectionManager {
 
             if let Ok(response) = response_result {
                 if response.return_code != 0 {
-                    log::warn!("[{}][{}] Command returned non-zero exit code: {}",
-                        request.host.name, request.source_id, response.return_code);
+                    // 127 = command not found; monitors often treat that as NotAvailable.
+                    if response.return_code == 127 {
+                        log::debug!("[{}][{}] Command not found (exit 127)",
+                            request.host.name, request.source_id);
+                    }
+                    else {
+                        log::warn!("[{}][{}] Command returned non-zero exit code: {}",
+                            request.host.name, request.source_id, response.return_code);
+                    }
                 }
                 results.push(Ok(response))
             }
@@ -506,8 +513,14 @@ impl ConnectionManager {
                     }
                     else {
                         if response_message.return_code != 0 {
-                            log::warn!("[{}][{}] Command returned non-zero exit code: {}",
-                                request.host.name, request.source_id, response_message.return_code)
+                            if response_message.return_code == 127 {
+                                log::debug!("[{}][{}] Command not found (exit 127)",
+                                    request.host.name, request.source_id);
+                            }
+                            else {
+                                log::warn!("[{}][{}] Command returned non-zero exit code: {}",
+                                    request.host.name, request.source_id, response_message.return_code);
+                            }
                         }
 
                         break Ok(response_message);

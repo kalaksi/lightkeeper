@@ -67,7 +67,8 @@ impl MonitoringModule for Routes {
             return Err(LkError::unsupported_platform());
         };
 
-        Ok(vec![format!("{} route", ip), format!("{} -6 route", ip)])
+        // BusyBox ip has no -6; -f inet6 works on both BusyBox and iproute2.
+        Ok(vec![format!("{} route", ip), format!("{} -f inet6 route", ip)])
     }
 
     fn process_responses(&self, _host: Host, responses: Vec<ResponseMessage>, _result: DataPoint) -> Result<DataPoint, String> {

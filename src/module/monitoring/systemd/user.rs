@@ -9,6 +9,7 @@ use crate::module::connection::ResponseMessage;
 use crate::{
     Host,
     frontend,
+    enums,
 };
 
 use lightkeeper_module::monitoring_module;
@@ -68,6 +69,14 @@ impl MonitoringModule for User {
     }
 
     fn process_response(&self, host: Host, response: ResponseMessage, _result: DataPoint) -> Result<DataPoint, String> {
+        // User sessions are optional; treat any command failure as unavailable
+        // (BusyBox hosts often lack dbus/systemd user bus with varied error text).
+        if response.is_error() {
+            return Ok(DataPoint::value_with_level(
+                String::from("SystemD user session not available"),
+                enums::Criticality::NotAvailable,
+            ));
+        }
         units::process_units_response(
             &host,
             response,

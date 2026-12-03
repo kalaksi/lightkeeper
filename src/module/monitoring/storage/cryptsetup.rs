@@ -83,8 +83,7 @@ impl MonitoringModule for Cryptsetup {
             return Ok(DataPoint::empty());
         }
         else if response.is_command_not_found() {
-            result.multivalue.push(DataPoint::not_available("lsblk not available"));
-            return Ok(result);
+            return Ok(DataPoint::not_available("lsblk not available"));
         }
 
         if self.only_crypttab {

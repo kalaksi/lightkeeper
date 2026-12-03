@@ -93,7 +93,7 @@ fn test_routes() {
 r#"default via 192.168.1.1 dev eth0 proto static
 10.0.0.0/8 dev eth1 proto kernel scope link src 10.0.0.1
 192.168.1.0/24 dev eth0 proto kernel scope link src 192.168.1.100"#, 0);
-        ssh.add_response("ip -6 route",
+        ssh.add_response("ip -f inet6 route",
 r#"::1 dev lo proto kernel metric 256 pref medium
 2001:db8::/64 dev eth0 proto kernel metric 256 pref medium
 default via fe80::1 dev eth0 proto static metric 1024 pref medium"#, 0);

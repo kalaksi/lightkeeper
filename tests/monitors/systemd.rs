@@ -117,27 +117,22 @@ fn test_user_service_no_session() {
 }
 
 #[test]
-/// Test handling of invalid responses of all systemd-category monitors.
+/// Test handling of invalid responses for system services.
+/// User services treat command failures as NotAvailable (see test_user_service_no_session).
 fn test_invalid_responses() {
     let new_stub_ssh = |_settings: &HashMap<String, String>| {
         StubSsh2::new_any("invalid-response", 1)
     };
 
-    let mut harness = MonitorTestHarness::new_monitor_testers(
+    let mut harness = MonitorTestHarness::new_monitor_tester(
         PlatformInfo::linux(Flavor::Debian, "12.0"),
         (StubSsh2::get_metadata(), new_stub_ssh),
-        vec![
-            (systemd::Service::get_metadata(), systemd::Service::new_monitoring_module),
-            (systemd::User::get_metadata(), systemd::User::new_monitoring_module),
-        ],
+        (systemd::Service::get_metadata(), systemd::Service::new_monitoring_module),
     );
 
     harness.refresh_monitors();
 
     harness.verify_next_datapoint(&systemd::Service::get_metadata().module_spec.id, |datapoint| {
-        assert_eq!(datapoint.is_none(), true);
-    });
-    harness.verify_next_datapoint(&systemd::User::get_metadata().module_spec.id, |datapoint| {
         assert_eq!(datapoint.is_none(), true);
     });
 }
