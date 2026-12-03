@@ -241,14 +241,14 @@ impl CoreRuntime {
     }
 
     /// Denial reason when an MCP session must not touch this host.
+    /// Off and unknown hosts share one message so probing cannot reveal whether a host exists.
     pub fn mcp_deny_host(&self, host_id: &str) -> Option<String> {
         if !self.mcp_policy.enabled {
             return Some("MCP access is disabled".to_string());
         }
         match self.mcp_effective_for_host(host_id) {
-            None => Some(format!("host '{host_id}' is not configured")),
-            Some(effective) if effective.mode == McpAccessMode::Off => Some(format!("host '{host_id}' is not exposed to MCP")),
-            Some(_) => None,
+            Some(effective) if effective.mode != McpAccessMode::Off => None,
+            _ => Some(format!("host '{host_id}' is not available over MCP")),
         }
     }
 

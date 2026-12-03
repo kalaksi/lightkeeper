@@ -10,7 +10,7 @@ use std::thread;
 use std::time::Duration;
 
 use lightkeeper::configuration::Configuration;
-use lightkeeper::mcp_access::{McpAccessGlobal, McpAccessMode, McpModulesMode};
+use lightkeeper::mcp_access::{McpAccessGlobal, McpAccessHostOverride, McpAccessMode, McpModulesMode};
 use lightkeeper::remote_core::protocol::{
     read_message, write_message, ClientMessage, ServerMessage, PROTOCOL_VERSION,
 };
@@ -114,6 +114,31 @@ fn mcp_deny_helpers_block_custom_and_unknown() {
 }
 
 #[test]
+fn mcp_deny_host_hides_off_vs_missing() {
+    let config_dir = crate::unique_target_dir("mcp-deny-host-oracle");
+    let config_dir_str = config_dir.to_string_lossy().to_string();
+    Configuration::write_initial_config(&config_dir).unwrap();
+    let (mut main_config, mut hosts, _groups) = Configuration::read(&config_dir_str).unwrap();
+    main_config.mcp_access = McpAccessGlobal {
+        enabled: true,
+        default_mode: McpAccessMode::ReadOnly,
+        default_modules: McpModulesMode::FollowHost,
+        ..McpAccessGlobal::default()
+    };
+    let host_id = hosts.hosts.keys().next().cloned().unwrap();
+    hosts.hosts.get_mut(&host_id).unwrap().mcp_access = McpAccessHostOverride {
+        mode: Some(McpAccessMode::Off),
+        ..McpAccessHostOverride::default()
+    };
+    let runtime = crate::test_core_runtime(&main_config, &hosts, config_dir_str);
+
+    let off_reason = runtime.mcp_deny_host(&host_id).unwrap();
+    let missing_reason = runtime.mcp_deny_host("no-such-host").unwrap();
+    assert_eq!(off_reason, format!("host '{host_id}' is not available over MCP"));
+    assert_eq!(missing_reason, "host 'no-such-host' is not available over MCP");
+}
+
+#[test]
 fn mcp_session_rejects_disallowed_execute() {
     let _ = env_logger::Builder::from_default_env().is_test(true).try_init();
 
@@ -163,7 +188,7 @@ fn mcp_session_rejects_disallowed_execute() {
                 message,
             } => {
                 assert!(
-                    message.contains("not allowed") || message.contains("not exposed"),
+                    message.contains("not allowed") || message.contains("not available"),
                     "{}",
                     message
                 );
