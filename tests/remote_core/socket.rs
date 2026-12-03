@@ -45,7 +45,7 @@ fn bind_sets_socket_file_mode() {
     let dir = crate::unique_target_dir("core-sock-bind");
     let socket_path = dir.join("core.sock");
     socket::prepare_socket_path(&socket_path).unwrap();
-    let _listener = socket::bind_listener(&socket_path).unwrap();
+    let _listener = socket::bind_listener(&socket_path, socket::SOCKET_FILE_MODE).unwrap();
 
     let mode = fs::metadata(&socket_path).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode, SOCKET_FILE_MODE);
@@ -56,7 +56,7 @@ fn verify_peer_uid_accepts_same_uid() {
     let dir = crate::unique_target_dir("core-sock-peercred");
     let socket_path = dir.join("core.sock");
     socket::prepare_socket_path(&socket_path).unwrap();
-    let listener = socket::bind_listener(&socket_path).unwrap();
+    let listener = socket::bind_listener(&socket_path, socket::SOCKET_FILE_MODE).unwrap();
 
     let connect_path = socket_path.clone();
     let client = thread::spawn(move || UnixStream::connect(&connect_path).unwrap());

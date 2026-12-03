@@ -131,7 +131,7 @@ impl CoreRuntime {
     }
 
     pub fn default_mcp_socket_path() -> Result<PathBuf, LkError> {
-        Ok(file_handler::get_data_dir()?.join("mcp").join("mcp.sock"))
+        Ok(file_handler::get_data_dir()?.join("mcp.sock"))
     }
 
     /// Per-host MCP capability view from cached policy + module metadata (not full GetConfig).

@@ -7,6 +7,10 @@ services:
     user: "1000:1000"
     cap_drop:
       - ALL
+    # For MCP: add the host GID of the MCP socket group and set the same numeric GID as
+    # mcp_access.socket_group in config, since the group name doesn't exist inside the container.
+    # group_add:
+    #   - "1001"
     # environment:
     #   RUST_LOG: debug
     volumes:

@@ -127,31 +127,30 @@ fn mcp_session_rejects_write_config() {
 #[test]
 fn mcp_socket_modes_are_group_accessible() {
     let dir = crate::unique_target_dir("mcp-sock-modes");
-    let socket_path = dir.join("mcp").join("mcp.sock");
-    socket::prepare_mcp_socket_path(&socket_path).unwrap();
-    let _listener = socket::bind_mcp_listener(&socket_path).unwrap();
+    let socket_path = dir.join("mcp.sock");
+    socket::prepare_socket_path(&socket_path).unwrap();
+    let _listener = socket::bind_listener(&socket_path, socket::MCP_SOCKET_FILE_MODE).unwrap();
 
     let parent = socket_path.parent().unwrap();
     let dir_mode = std::fs::metadata(parent).unwrap().permissions().mode() & 0o777;
     let file_mode = std::fs::metadata(&socket_path).unwrap().permissions().mode() & 0o777;
-    assert_eq!(dir_mode, socket::MCP_SOCKET_DIR_MODE);
+    assert_eq!(dir_mode, socket::DATA_DIR_MODE);
     assert_eq!(file_mode, socket::MCP_SOCKET_FILE_MODE);
 }
 
 #[test]
-fn apply_socket_group_refuses_primary_group() {
+fn bind_mcp_refuses_primary_group() {
     let dir = crate::unique_target_dir("mcp-sock-primary-group");
     let socket_path = dir.join("mcp.sock");
-    socket::prepare_mcp_socket_path(&socket_path).unwrap();
-    let _listener = socket::bind_mcp_listener(&socket_path).unwrap();
 
     let primary = primary_group_name();
     let error = socket::validate_socket_group(&primary).unwrap_err();
     assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
     assert!(error.to_string().contains("primary group"), "{}", error);
 
-    let error = socket::apply_socket_group(&socket_path, &primary).unwrap_err();
+    let error = socket::bind_mcp(&socket_path, &primary).unwrap_err();
     assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+    assert!(!socket_path.exists());
 }
 
 fn primary_group_name() -> String {

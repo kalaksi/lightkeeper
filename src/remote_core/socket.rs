@@ -11,78 +11,61 @@ use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 
-use crate::error::LkError;
 use crate::file_handler;
 pub use crate::file_handler::DATA_DIR_MODE;
-use crate::remote_core::session_role::SessionRole;
 
 pub const SOCKET_FILE_MODE: u32 = 0o600;
-/// MCP socket directory: owner + group search; not world-accessible.
-pub const MCP_SOCKET_DIR_MODE: u32 = 0o750;
-/// MCP socket: owner + group read/write.
 pub const MCP_SOCKET_FILE_MODE: u32 = 0o660;
 
-pub fn prepare_socket_path(socket_path: &Path) -> Result<(), LkError> {
-    prepare_socket_path_with_mode(socket_path, DATA_DIR_MODE)
-}
-
-pub fn prepare_mcp_socket_path(socket_path: &Path) -> Result<(), LkError> {
-    prepare_socket_path_with_mode(socket_path, MCP_SOCKET_DIR_MODE)
-}
-
-fn prepare_socket_path_with_mode(socket_path: &Path, dir_mode: u32) -> Result<(), LkError> {
+pub fn prepare_socket_path(socket_path: &Path) -> io::Result<()> {
     if let Some(parent_dir) = socket_path.parent() {
         fs::create_dir_all(parent_dir)?;
-        fs::set_permissions(parent_dir, fs::Permissions::from_mode(dir_mode))?;
-        verify_dir_owned_by_us(parent_dir, dir_mode)?;
+        verify_dir_owned_by_us(parent_dir)?;
+        fs::set_permissions(parent_dir, fs::Permissions::from_mode(DATA_DIR_MODE))?;
     }
 
     remove_stale_socket(socket_path)?;
     Ok(())
 }
 
-/// Binds a Unix listener so the socket is created owner-only (no bind-then-chmod race).
-pub fn bind_listener(socket_path: &Path) -> io::Result<UnixListener> {
-    bind_listener_with_mode(socket_path, SOCKET_FILE_MODE, 0o177)
-}
-
-/// Binds an MCP socket as `0660` (group-writable after `chown` to `socket_group`).
-pub fn bind_mcp_listener(socket_path: &Path) -> io::Result<UnixListener> {
-    bind_listener_with_mode(socket_path, MCP_SOCKET_FILE_MODE, 0o117)
-}
-
-fn bind_listener_with_mode(socket_path: &Path, file_mode: u32, bind_umask: libc::mode_t) -> io::Result<UnixListener> {
+/// Binds a Unix listener so the socket is created with `file_mode` (no bind-then-chmod race).
+/// `SOCKET_FILE_MODE` is owner-only, `MCP_SOCKET_FILE_MODE` is group-writable after `chown` to `socket_group`.
+pub fn bind_listener(socket_path: &Path, file_mode: u32) -> io::Result<UnixListener> {
     // Tighten umask only for bind (avoid a world-open socket before chmod). Restores the process
     // umask afterward (normally `utils::restrict_file_creation_umask`, 0007).
-    let old_umask = unsafe { libc::umask(bind_umask) };
+    let old_umask = unsafe { libc::umask(!file_mode as libc::mode_t & 0o777) };
     let bind_result = UnixListener::bind(socket_path);
     unsafe { libc::umask(old_umask) };
 
     let listener = bind_result?;
-    // Exact mode (0600 / 0660); umask alone cannot express owner-only vs group sockets.
+    // Exact mode (0600 / 0660) regardless of how the platform applies umask to sockets.
     fs::set_permissions(socket_path, fs::Permissions::from_mode(file_mode))?;
     Ok(listener)
 }
 
-pub fn set_socket_permissions(socket_path: &Path) -> io::Result<()> {
-    fs::set_permissions(socket_path, fs::Permissions::from_mode(SOCKET_FILE_MODE))
+pub fn bind_core(socket_path: &Path) -> io::Result<UnixListener> {
+    prepare_socket_path(socket_path)?;
+    bind_listener(socket_path, SOCKET_FILE_MODE)
 }
 
-pub fn prepare_and_bind(socket_path: &Path, role: SessionRole) -> Result<UnixListener, LkError> {
-    match role {
-        SessionRole::Full => {
-            prepare_socket_path(socket_path)?;
-            Ok(bind_listener(socket_path)?)
-        }
-        SessionRole::Mcp => {
-            prepare_mcp_socket_path(socket_path)?;
-            Ok(bind_mcp_listener(socket_path)?)
-        }
+/// Binds the MCP socket and hands its directory and the socket to `socket_group`.
+/// The directory stays `DATA_DIR_MODE`, so members can traverse to the socket but not list the directory.
+pub fn bind_mcp(socket_path: &Path, group_name: &str) -> io::Result<UnixListener> {
+    let gid = validate_socket_group(group_name)?;
+    prepare_socket_path(socket_path)?;
+    let listener = bind_listener(socket_path, MCP_SOCKET_FILE_MODE)?;
+
+    if let Some(parent_dir) = socket_path.parent() {
+        chown_gid(parent_dir, gid)?;
     }
+    chown_gid(socket_path, gid)?;
+    Ok(listener)
 }
 
-/// Validates MCP `socket_group` exists and is not the core user's primary group (no chown).
-pub fn validate_socket_group(group_name: &str) -> io::Result<()> {
+/// Validates MCP `socket_group` and returns its GID. The group must not be the core user's primary group:
+/// the data dir is group-owned by `socket_group`, and its files (e.g. secrets) are created with group
+/// permissions for the primary group, so the two must differ for the MCP account to be kept out.
+pub fn validate_socket_group(group_name: &str) -> io::Result<u32> {
     let group = lookup_group(group_name)?;
     let our_uid = file_handler::effective_uid()?;
     let primary_gid = primary_gid(our_uid)?;
@@ -95,37 +78,18 @@ pub fn validate_socket_group(group_name: &str) -> io::Result<()> {
             ),
         ));
     }
-    Ok(())
-}
-
-/// Sets directory and socket group ownership for MCP access. Refuses the caller's primary group.
-/// For the default `{data_dir}/mcp/mcp.sock` layout, also sets `data_dir` to `DATA_DIR_MODE` and
-/// `socket_group` so group members can traverse to the MCP socket.
-pub fn apply_socket_group(socket_path: &Path, group_name: &str) -> io::Result<()> {
-    validate_socket_group(group_name)?;
-    let group = lookup_group(group_name)?;
-
-    if let Some(parent_dir) = socket_path.parent() {
-        if parent_dir.file_name().is_some_and(|name| name == "mcp") {
-            if let Some(data_dir) = parent_dir.parent() {
-                fs::create_dir_all(data_dir)?;
-                chown_gid(data_dir, group.gid)?;
-                fs::set_permissions(data_dir, fs::Permissions::from_mode(DATA_DIR_MODE))?;
-            }
-        }
-        chown_gid(parent_dir, group.gid)?;
-        fs::set_permissions(parent_dir, fs::Permissions::from_mode(MCP_SOCKET_DIR_MODE))?;
-    }
-    chown_gid(socket_path, group.gid)?;
-    fs::set_permissions(socket_path, fs::Permissions::from_mode(MCP_SOCKET_FILE_MODE))?;
-    Ok(())
+    Ok(group.gid)
 }
 
 struct GroupInfo {
     gid: u32,
 }
 
+/// Accepts a group name or a numeric GID (containers often lack a matching `/etc/group` entry).
 fn lookup_group(group_name: &str) -> io::Result<GroupInfo> {
+    if let Ok(gid) = group_name.parse::<u32>() {
+        return Ok(GroupInfo { gid });
+    }
     let c_name = CString::new(group_name).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "socket_group contains NUL"))?;
     let group = unsafe { libc::getgrnam(c_name.as_ptr()) };
     if group.is_null() {
@@ -221,7 +185,7 @@ pub fn remove_stale_socket(socket_path: &Path) -> io::Result<()> {
     fs::remove_file(socket_path)
 }
 
-fn verify_dir_owned_by_us(path: &Path, expected_mode: u32) -> io::Result<()> {
+fn verify_dir_owned_by_us(path: &Path) -> io::Result<()> {
     let metadata = fs::metadata(path)?;
     if !metadata.is_dir() {
         return Err(io::Error::new(
@@ -241,17 +205,6 @@ fn verify_dir_owned_by_us(path: &Path, expected_mode: u32) -> io::Result<()> {
                 our_uid,
             ),
         ));
-    }
-
-    let mode = metadata.permissions().mode() & 0o777;
-    if mode != expected_mode {
-        log::warn!(
-            "socket directory {} mode is {:o}, expected {:o}",
-            path.display(),
-            mode,
-            expected_mode,
-        );
-        fs::set_permissions(path, fs::Permissions::from_mode(expected_mode))?;
     }
 
     Ok(())

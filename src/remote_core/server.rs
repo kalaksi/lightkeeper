@@ -1058,26 +1058,13 @@ impl CoreListener {
             return Err(LkError::other("At least one core socket is required"));
         }
 
-        // Validate MCP groups before binding so a bad group never leaves a half-started listener.
-        for (_, role, socket_group) in &sockets {
-            if *role == SessionRole::Mcp {
-                let group = socket_group
-                    .as_ref()
-                    .ok_or_else(|| LkError::other("MCP socket requires socket_group"))?;
-                socket::validate_socket_group(group)?;
-            }
-        }
-
         let mut bound: Vec<(PathBuf, SessionRole, std::os::unix::net::UnixListener)> = Vec::new();
         for (socket_path, role, socket_group) in sockets {
-            let bind_result = (|| -> Result<std::os::unix::net::UnixListener, LkError> {
-                let listener = socket::prepare_and_bind(&socket_path, role)?;
-                if role == SessionRole::Mcp {
-                    let group = socket_group.ok_or_else(|| LkError::other("MCP socket requires socket_group"))?;
-                    socket::apply_socket_group(&socket_path, &group)?;
-                }
-                Ok(listener)
-            })();
+            let bind_result = match (role, socket_group) {
+                (SessionRole::Full, _) => socket::bind_core(&socket_path).map_err(LkError::from),
+                (SessionRole::Mcp, Some(group)) => socket::bind_mcp(&socket_path, &group).map_err(LkError::from),
+                (SessionRole::Mcp, None) => Err(LkError::other("MCP socket requires socket_group")),
+            };
 
             match bind_result {
                 Ok(listener) => bound.push((socket_path, role, listener)),
