@@ -174,7 +174,7 @@ LightkeeperDialog {
                     placeholderTextColor: Theme.textColorDark
                     text: root.hostId === "new-host-id" ? "" : root.hostId
                     validator: RegularExpressionValidator {
-                        regularExpression: /[a-zA-Z\d\-\.]+/
+                        regularExpression: /[a-zA-Z\d\-]+/
                     }
                     onTextChanged: root.updateOkButton()
                 }
