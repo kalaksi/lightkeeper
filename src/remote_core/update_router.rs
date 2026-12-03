@@ -6,7 +6,6 @@
 use std::collections::HashMap;
 
 use crate::frontend::{InvocationEvent, UIUpdate};
-use crate::mcp_access::McpAccessMode;
 use crate::remote_core::protocol::{RemoteErrorCode, ServerMessage};
 use crate::remote_core::runtime::CoreRuntime;
 use crate::remote_core::session_role::SessionRole;
@@ -116,18 +115,13 @@ pub fn server_message_for_session(runtime: &CoreRuntime, role: SessionRole, upda
             UIUpdate::Chart(mut response) => {
                 response
                     .alerts
-                    .retain(|alert| mcp_alert_allowed(runtime, alert.host_id.as_str(), alert.monitor_id.as_str()));
+                    .retain(|alert| {
+                        runtime.mcp_monitor_allowed(alert.host_id.as_str(), alert.monitor_id.as_str())
+                    });
                 Some(ServerMessage::Chart(response))
             }
             other => server_message_for_update(other),
         },
-    }
-}
-
-fn mcp_alert_allowed(runtime: &CoreRuntime, host_id: &str, monitor_id: &str) -> bool {
-    match runtime.mcp_effective_for_host(host_id) {
-        Some(effective) if effective.mode != McpAccessMode::Off => effective.monitors.contains(monitor_id),
-        _ => false,
     }
 }
 

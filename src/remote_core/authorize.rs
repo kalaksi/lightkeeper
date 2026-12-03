@@ -58,16 +58,18 @@ fn authorize_mcp(
         | ClientMessage::RefreshHostMonitors { host_id, .. }
         | ClientMessage::RefreshPlatformInfo { host_id, .. }
         | ClientMessage::RefreshMonitorsOfCategory { host_id, .. }
-        | ClientMessage::GetMcpHostStatus { host_id, .. } => deny_host(runtime, host_id),
+        | ClientMessage::GetMcpHostStatus { host_id, .. } => require_mcp_host(runtime, host_id),
         ClientMessage::CommandForHost { host_id, command_id, .. }
         | ClientMessage::RefreshMonitorsForCommand { host_id, command_id, .. }
-        | ClientMessage::ExecuteCommand { host_id, command_id, .. } => deny_command(runtime, host_id, command_id),
+        | ClientMessage::ExecuteCommand { host_id, command_id, .. } => {
+            require_mcp_command(runtime, host_id, command_id)
+        }
         ClientMessage::InterruptInvocation { invocation_id, .. } => match invocation_ownership.get(invocation_id) {
             Some(owner) if *owner == client_id => Ok(()),
             _ => Err(invalid_request("MCP sessions may only interrupt their own invocations")),
         },
         ClientMessage::RefreshPlatformInfoAll { .. } | ClientMessage::GetMcpCapabilities { .. } => Ok(()),
-        ClientMessage::GetMetrics { host_id, monitor_id, .. } => deny_monitor(runtime, host_id, monitor_id),
+        ClientMessage::GetMetrics { host_id, monitor_id, .. } => require_mcp_monitor(runtime, host_id, monitor_id),
         ClientMessage::GetAlerts { host_id, monitor_id, .. } => {
             if host_id.is_empty() {
                 // Cross-host query (get_all_alerts). Chart path filters to effective MCP monitors.
@@ -79,10 +81,10 @@ fn authorize_mcp(
                 }
             }
             else if monitor_id.is_empty() {
-                deny_host(runtime, host_id)
+                require_mcp_host(runtime, host_id)
             }
             else {
-                deny_monitor(runtime, host_id, monitor_id)
+                require_mcp_monitor(runtime, host_id, monitor_id)
             }
         }
         // GUI-only: denial_reason above already returned. Keep arms for exhaustiveness.
@@ -109,25 +111,46 @@ fn authorize_mcp(
     }
 }
 
-fn deny_host(runtime: &CoreRuntime, host_id: &str) -> Result<(), AuthorizeDenial> {
-    match runtime.mcp_deny_host(host_id) {
-        Some(reason) => Err(invalid_request(reason)),
-        None => Ok(()),
+fn require_mcp_host(runtime: &CoreRuntime, host_id: &str) -> Result<(), AuthorizeDenial> {
+    if !runtime.mcp_policy.enabled {
+        return Err(invalid_request("MCP access is disabled"));
     }
+    if !runtime.mcp_host_allowed(host_id) {
+        // Same wording for Off and unknown so probing cannot reveal host existence.
+        return Err(invalid_request(format!("host '{host_id}' is not available over MCP")));
+    }
+    Ok(())
 }
 
-fn deny_command(runtime: &CoreRuntime, host_id: &str, command_id: &str) -> Result<(), AuthorizeDenial> {
-    match runtime.mcp_deny_command(host_id, command_id) {
-        Some(reason) => Err(invalid_request(reason)),
-        None => Ok(()),
+fn require_mcp_command(
+    runtime: &CoreRuntime,
+    host_id: &str,
+    command_id: &str,
+) -> Result<(), AuthorizeDenial> {
+    if command_id == "_custom-command" {
+        return Err(invalid_request("GUI custom commands are not available on MCP sessions"));
     }
+    require_mcp_host(runtime, host_id)?;
+    if !runtime.mcp_command_allowed(host_id, command_id) {
+        return Err(invalid_request(format!(
+            "command '{command_id}' is not allowed for host '{host_id}' over MCP"
+        )));
+    }
+    Ok(())
 }
 
-fn deny_monitor(runtime: &CoreRuntime, host_id: &str, monitor_id: &str) -> Result<(), AuthorizeDenial> {
-    match runtime.mcp_deny_monitor(host_id, monitor_id) {
-        Some(reason) => Err(invalid_request(reason)),
-        None => Ok(()),
+fn require_mcp_monitor(
+    runtime: &CoreRuntime,
+    host_id: &str,
+    monitor_id: &str,
+) -> Result<(), AuthorizeDenial> {
+    require_mcp_host(runtime, host_id)?;
+    if !runtime.mcp_monitor_allowed(host_id, monitor_id) {
+        return Err(invalid_request(format!(
+            "monitor '{monitor_id}' is not allowed for host '{host_id}' over MCP"
+        )));
     }
+    Ok(())
 }
 
 fn invalid_request(detail: impl Into<String>) -> AuthorizeDenial {

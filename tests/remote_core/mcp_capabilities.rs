@@ -89,8 +89,8 @@ fn mcp_capabilities_disabled_when_global_off() {
 }
 
 #[test]
-fn mcp_deny_helpers_block_custom_and_unknown() {
-    let config_dir = crate::unique_target_dir("mcp-deny-helpers");
+fn mcp_command_allowed_blocks_custom_and_unknown() {
+    let config_dir = crate::unique_target_dir("mcp-command-allowed");
     let config_dir_str = config_dir.to_string_lossy().to_string();
     Configuration::write_initial_config(&config_dir).unwrap();
     let (mut main_config, hosts, _groups) = Configuration::read(&config_dir_str).unwrap();
@@ -103,19 +103,13 @@ fn mcp_deny_helpers_block_custom_and_unknown() {
     let runtime = crate::test_core_runtime(&main_config, &hosts, config_dir_str);
     let host_id = hosts.hosts.keys().next().unwrap();
 
-    assert!(runtime
-        .mcp_deny_command(host_id, "_custom-command")
-        .unwrap()
-        .contains("custom commands"));
-    assert!(runtime
-        .mcp_deny_command(host_id, "not-a-real-command")
-        .unwrap()
-        .contains("not allowed"));
+    assert!(!runtime.mcp_command_allowed(host_id, "_custom-command"));
+    assert!(!runtime.mcp_command_allowed(host_id, "not-a-real-command"));
 }
 
 #[test]
-fn mcp_deny_host_hides_off_vs_missing() {
-    let config_dir = crate::unique_target_dir("mcp-deny-host-oracle");
+fn mcp_host_allowed_treats_off_like_missing() {
+    let config_dir = crate::unique_target_dir("mcp-host-allowed-off");
     let config_dir_str = config_dir.to_string_lossy().to_string();
     Configuration::write_initial_config(&config_dir).unwrap();
     let (mut main_config, mut hosts, _groups) = Configuration::read(&config_dir_str).unwrap();
@@ -132,10 +126,8 @@ fn mcp_deny_host_hides_off_vs_missing() {
     };
     let runtime = crate::test_core_runtime(&main_config, &hosts, config_dir_str);
 
-    let off_reason = runtime.mcp_deny_host(&host_id).unwrap();
-    let missing_reason = runtime.mcp_deny_host("no-such-host").unwrap();
-    assert_eq!(off_reason, format!("host '{host_id}' is not available over MCP"));
-    assert_eq!(missing_reason, "host 'no-such-host' is not available over MCP");
+    assert!(!runtime.mcp_host_allowed(&host_id));
+    assert!(!runtime.mcp_host_allowed("no-such-host"));
 }
 
 #[test]

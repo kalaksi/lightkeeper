@@ -240,41 +240,25 @@ impl CoreRuntime {
         })
     }
 
-    /// Denial reason when an MCP session must not touch this host.
-    /// Off and unknown hosts share one message so probing cannot reveal whether a host exists.
-    pub fn mcp_deny_host(&self, host_id: &str) -> Option<String> {
-        if !self.mcp_policy.enabled {
-            return Some("MCP access is disabled".to_string());
-        }
-        match self.mcp_effective_for_host(host_id) {
-            Some(effective) if effective.mode != McpAccessMode::Off => None,
-            _ => Some(format!("host '{host_id}' is not available over MCP")),
-        }
+    /// Whether an MCP session may touch this host. Off and unknown hosts are both denied.
+    pub fn mcp_host_allowed(&self, host_id: &str) -> bool {
+        self.mcp_effective_for_host(host_id)
+            .is_some_and(|effective| effective.mode != McpAccessMode::Off)
     }
 
-    pub fn mcp_deny_command(&self, host_id: &str, command_id: &str) -> Option<String> {
+    pub fn mcp_command_allowed(&self, host_id: &str, command_id: &str) -> bool {
         if command_id == "_custom-command" {
-            return Some("GUI custom commands are not available on MCP sessions".to_string());
+            return false;
         }
-        if let Some(reason) = self.mcp_deny_host(host_id) {
-            return Some(reason);
-        }
-        let effective = self.mcp_effective_for_host(host_id)?;
-        if !effective.commands.contains(command_id) {
-            return Some(format!("command '{command_id}' is not allowed for host '{host_id}' over MCP"));
-        }
-        None
+        self.mcp_effective_for_host(host_id).is_some_and(|effective| {
+            effective.mode != McpAccessMode::Off && effective.commands.contains(command_id)
+        })
     }
 
-    pub fn mcp_deny_monitor(&self, host_id: &str, monitor_id: &str) -> Option<String> {
-        if let Some(reason) = self.mcp_deny_host(host_id) {
-            return Some(reason);
-        }
-        let effective = self.mcp_effective_for_host(host_id)?;
-        if !effective.monitors.contains(monitor_id) {
-            return Some(format!("monitor '{monitor_id}' is not allowed for host '{host_id}' over MCP"));
-        }
-        None
+    pub fn mcp_monitor_allowed(&self, host_id: &str, monitor_id: &str) -> bool {
+        self.mcp_effective_for_host(host_id).is_some_and(|effective| {
+            effective.mode != McpAccessMode::Off && effective.monitors.contains(monitor_id)
+        })
     }
 
     pub fn mcp_allowed_command_ids(&self, host_id: &str) -> std::collections::BTreeSet<String> {
