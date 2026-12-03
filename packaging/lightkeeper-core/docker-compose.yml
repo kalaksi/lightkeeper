@@ -7,12 +7,15 @@ services:
     user: "1000:1000"
     cap_drop:
       - ALL
-    # For MCP: add the host GID of the MCP socket group and set the same numeric GID as
-    # mcp_access.socket_group in config, since the group name doesn't exist inside the container.
-    # group_add:
-    #   - "1001"
-    # environment:
-    #   RUST_LOG: debug
+    # MCP socket (mcp.sock) is owned by this GID. Keep group_add and LIGHTKEEPER_MCP_SOCKET_GROUP the same.
+    # On the host, the user that lightkeeper-mcp connects as must be a member of a group with this GID, e.g.:
+    #   groupadd -g 63413 lightkeeper-mcp && usermod -aG lightkeeper-mcp <mcp-ssh-user>
+    # Not used if MCP is disabled.
+    group_add:
+      - "63413"
+    environment:
+      LIGHTKEEPER_MCP_SOCKET_GROUP: "63413"
+      # RUST_LOG: debug
     volumes:
       # Lightkeeper configuration, SSH keys, known_hosts, and possible secrets.key (for secret store).
       - ./config:/config

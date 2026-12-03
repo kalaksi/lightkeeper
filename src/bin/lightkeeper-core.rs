@@ -93,7 +93,11 @@ fn main() {
 
     let mcp_listener = if main_config.mcp_access.enabled {
         match CoreRuntime::default_mcp_socket_path() {
-            Ok(path) => Some((path, main_config.mcp_access.socket_group.clone())),
+            Ok(path) => {
+                let socket_group = std::env::var("LIGHTKEEPER_MCP_SOCKET_GROUP")
+                    .unwrap_or_else(|_| main_config.mcp_access.socket_group.clone());
+                Some((path, socket_group))
+            }
             Err(error) => {
                 log::error!("Failed to determine MCP socket path: {}", error);
                 std::process::exit(1);

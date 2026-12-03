@@ -67,9 +67,7 @@ pub fn bind_mcp(socket_path: &Path, group_name: &str) -> io::Result<UnixListener
 /// permissions for the primary group, so the two must differ for the MCP account to be kept out.
 pub fn validate_socket_group(group_name: &str) -> io::Result<u32> {
     let group = lookup_group(group_name)?;
-    let our_uid = file_handler::effective_uid()?;
-    let primary_gid = primary_gid(our_uid)?;
-    if group.gid == primary_gid {
+    if group.gid == unsafe { libc::getegid() } {
         return Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
             format!(
@@ -99,17 +97,6 @@ fn lookup_group(group_name: &str) -> io::Result<GroupInfo> {
         ));
     }
     Ok(GroupInfo { gid: unsafe { (*group).gr_gid } })
-}
-
-fn primary_gid(uid: u32) -> io::Result<u32> {
-    let passwd = unsafe { libc::getpwuid(uid) };
-    if passwd.is_null() {
-        return Err(io::Error::new(
-            io::ErrorKind::NotFound,
-            format!("passwd entry for uid {} not found", uid),
-        ));
-    }
-    Ok(unsafe { (*passwd).pw_gid })
 }
 
 fn chown_gid(path: &Path, gid: u32) -> io::Result<()> {
