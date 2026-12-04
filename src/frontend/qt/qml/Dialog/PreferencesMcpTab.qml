@@ -24,6 +24,7 @@ Item {
     property string defaultModules: "follow_host"
     property var hostRows: []
     property bool _loadingUi: false
+    property bool _showHostSummary: hostFrame.width >= 760
 
     function loadFromConfig() {
         root._loadingUi = true
@@ -387,12 +388,14 @@ Item {
 
             TextField {
                 id: hostFilter
+                Layout.fillWidth: true
                 Layout.preferredWidth: 220
                 placeholderText: "Filter hosts..."
                 onTextChanged: root._rebuildHostModel()
             }
 
             Frame {
+                id: hostFrame
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 padding: 0
@@ -411,23 +414,34 @@ Item {
                         Label {
                             text: "Host"
                             font.bold: true
-                            Layout.preferredWidth: 160
+                            Layout.preferredWidth: 140
+                            Layout.minimumWidth: 100
                         }
 
                         Label {
                             text: "Access"
                             font.bold: true
-                            Layout.preferredWidth: 150
+                            Layout.preferredWidth: 130
+                            Layout.minimumWidth: 120
                         }
 
                         Label {
                             text: "Modules"
                             font.bold: true
-                            Layout.preferredWidth: 220
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 180
+                        }
+
+                        Label {
+                            visible: root._showHostSummary
+                            text: "Summary"
+                            font.bold: true
+                            Layout.preferredWidth: 160
+                            Layout.minimumWidth: 120
                         }
 
                         Item {
-                            Layout.fillWidth: true
+                            Layout.preferredWidth: 100 + Theme.spacingTight + 28
                         }
                     }
 
@@ -442,6 +456,11 @@ Item {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         clip: true
+                        boundsBehavior: Flickable.StopAtBounds
+                        ScrollBar.vertical: ScrollBar {
+                            policy: ScrollBar.AsNeeded
+                            fadeWhenIdle: false
+                        }
                         model: ListModel {
                             id: hostModel
                         }
@@ -459,15 +478,16 @@ Item {
 
                             NormalText {
                                 text: hostRow.hostId
-                                Layout.preferredWidth: 160
-                                Layout.minimumWidth: 120
+                                Layout.preferredWidth: 140
+                                Layout.minimumWidth: 100
                                 Layout.leftMargin: Theme.spacingNormal
                                 elide: Text.ElideRight
                             }
 
                             ComboBox {
                                 id: accessCombo
-                                Layout.preferredWidth: 150
+                                Layout.preferredWidth: 130
+                                Layout.minimumWidth: 120
                                 textRole: "label"
                                 valueRole: "value"
                                 model: hostAccessModel
@@ -477,7 +497,8 @@ Item {
 
                             ComboBox {
                                 id: modulesCombo
-                                Layout.preferredWidth: 220
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 180
                                 textRole: "label"
                                 valueRole: "value"
                                 model: hostModulesModel
@@ -486,9 +507,10 @@ Item {
                             }
 
                             NormalText {
+                                visible: root._showHostSummary
                                 text: hostRow.summary
                                 Layout.preferredWidth: 160
-                                Layout.fillWidth: true
+                                Layout.minimumWidth: 120
                                 elide: Text.ElideRight
                             }
 
