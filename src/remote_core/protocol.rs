@@ -10,7 +10,7 @@ use std::io::{self, Read, Write};
 use bincode::Options;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
-use crate::command_handler::CommandButtonData;
+use crate::frontend::CommandButtonData;
 use crate::configuration::CustomCommandConfig;
 use crate::frontend::InvocationEvent;
 use crate::frontend::{DisplayData, HostDisplayData};

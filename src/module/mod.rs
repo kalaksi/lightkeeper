@@ -3,7 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
+#[cfg(any(feature = "gui", feature = "core"))]
 pub mod module_factory;
+#[cfg(any(feature = "gui", feature = "core"))]
 pub use module_factory::ModuleFactory;
 
 pub mod metadata;

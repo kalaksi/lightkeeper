@@ -4,6 +4,7 @@
  */
 
 pub mod frontend;
+pub use frontend::CommandButtonData;
 pub use frontend::ConfirmationRequest;
 pub use frontend::DisplayData;
 pub use frontend::HostDisplayData;

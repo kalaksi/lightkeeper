@@ -3,11 +3,20 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
+use std::collections::HashMap;
 use std::{net::IpAddr, net::Ipv4Addr, net::ToSocketAddrs};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{error::*, module::PlatformInfo, utils};
+#[cfg(any(feature = "gui", feature = "core"))]
+use crate::enums::Criticality;
+use crate::enums::HostStatus;
+use crate::module::monitoring::MonitoringData;
+use crate::module::PlatformInfo;
+use crate::{error::*, utils};
+
+/// Certificate monitor is implemented as a special internal host.
+pub const CERT_MONITOR_HOST_ID: &str = "_cert-monitor";
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Host {
@@ -125,4 +134,76 @@ pub enum HostSetting {
     #[default]
     /// Use sudo for commands that require higher privileges.
     UseSudo,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct HostState {
+    pub host: Host,
+    pub status: HostStatus,
+    /// Host has received a real-time update for platform info.
+    pub just_initialized: bool,
+    pub is_initialized: bool,
+    /// Monitor ID as key.
+    pub monitor_data: HashMap<String, MonitoringData>,
+    /// Invocations in progress. Keeps track of monitor progress. Empty when all is done.
+    pub monitor_invocations: HashMap<u64, InvocationDetails>,
+    /// Invocations in progress. Keeps track of command progress. Empty when all is done.
+    pub command_invocations: HashMap<u64, InvocationDetails>,
+}
+
+#[cfg(any(feature = "gui", feature = "core"))]
+impl HostState {
+    pub(crate) fn from_host(host: Host, status: HostStatus) -> Self {
+        HostState {
+            host: host,
+            status: status,
+            just_initialized: false,
+            is_initialized: false,
+            monitor_data: HashMap::new(),
+            monitor_invocations: HashMap::new(),
+            command_invocations: HashMap::new(),
+        }
+    }
+
+    pub(crate) fn update_status(&mut self) {
+        // There should always be some monitoring data available at this point.
+        let critical_monitor = self.monitor_data.iter()
+            .find(|(_, data)| data.is_critical && data.values.back().unwrap().criticality == Criticality::Critical);
+
+        if let Some((name, _)) = critical_monitor {
+            log::debug!("Host is now down since monitor \"{}\" is at critical level", name);
+        }
+
+        self.status = if critical_monitor.is_some() {
+            HostStatus::Down
+        }
+        else if self.is_initialized {
+            HostStatus::Up
+        }
+        else if !self.monitor_invocations.is_empty() {
+            HostStatus::Pending
+        }
+        else {
+            HostStatus::Unknown
+        };
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct InvocationDetails {
+    pub invocation_id: u64,
+    pub time: chrono::DateTime<chrono::Utc>,
+    pub category: String,
+    pub progress: u8,
+}
+
+impl InvocationDetails {
+    pub fn new(invocation_id: u64, category: String) -> Self {
+        InvocationDetails {
+            invocation_id: invocation_id,
+            time: chrono::Utc::now(),
+            category: category,
+            progress: 0,
+        }
+    }
 }

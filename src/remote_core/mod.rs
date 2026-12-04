@@ -10,9 +10,12 @@ pub mod protocol;
 pub mod runtime;
 #[cfg(any(feature = "gui", feature = "core"))]
 pub mod server;
+#[cfg(any(feature = "gui", feature = "core"))]
 pub mod session;
+#[cfg(any(feature = "gui", feature = "core"))]
 pub mod session_registry;
 pub mod session_role;
+#[cfg(any(feature = "gui", feature = "core"))]
 pub mod socket;
 #[cfg(any(feature = "gui", feature = "core"))]
 pub mod update_router;

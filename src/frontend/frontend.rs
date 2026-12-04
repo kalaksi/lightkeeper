@@ -8,11 +8,35 @@ use serde::{Serialize, Deserialize};
 
 use crate::enums::HostStatus;
 use crate::host::Host;
-use crate::host_manager::HostState;
+use crate::host::HostState;
 use crate::metrics::lmserver;
 use crate::module::command::CommandResult;
 use crate::module::monitoring::MonitoringData;
 use crate::utils::ErrorMessage;
+
+use super::DisplayOptions;
+
+#[derive(Default, Clone, Serialize, Deserialize)]
+pub struct CommandButtonData {
+    pub command_id: String,
+    pub command_params: Vec<String>,
+    pub display_options: DisplayOptions,
+}
+
+impl CommandButtonData {
+    pub fn new(command_id: String, mut display_options: DisplayOptions) -> Self {
+        // Append "..." to tooltip for commands that require input or confirmation.
+        if !display_options.user_parameters.is_empty() || !display_options.confirmation_text.is_empty() {
+            display_options.display_text.push_str("...");
+        }
+
+        CommandButtonData {
+            command_id: command_id,
+            command_params: Vec::new(),
+            display_options: display_options,
+        }
+    }
+}
 
 
 #[derive(Clone)]

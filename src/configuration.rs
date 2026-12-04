@@ -5,17 +5,23 @@
 
 use std::collections::BTreeMap;
 use std::hash::{BuildHasher, RandomState};
+#[cfg(any(feature = "gui", feature = "core"))]
 use std::io::Write;
+#[cfg(any(feature = "gui", feature = "core"))]
 use std::os::unix::prelude::PermissionsExt;
+#[cfg(any(feature = "gui", feature = "core"))]
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
-use std::{collections::HashMap, fs, io};
+use std::collections::HashMap;
+#[cfg(any(feature = "gui", feature = "core"))]
+use std::{fs, io};
 
 use serde::{Deserialize, Serialize};
 use serde_yaml;
 
 use crate::enums::{CoreTransportPreference, EditMode};
 use crate::error::LkError;
+#[cfg(any(feature = "gui", feature = "core"))]
 use crate::file_handler;
 use crate::host::HostSetting;
 use crate::mcp_access::{McpAccessGlobal, McpAccessHostOverride};
@@ -23,10 +29,15 @@ use crate::module::PlatformInfo;
 use crate::secrets_manager;
 use crate::secrets_manager::{Secret, SecretStore};
 
+#[cfg(any(feature = "gui", feature = "core"))]
 const MAIN_CONFIG_FILE: &str = "config.yml";
+#[cfg(any(feature = "gui", feature = "core"))]
 const HOSTS_FILE: &str = "hosts.yml";
+#[cfg(any(feature = "gui", feature = "core"))]
 const GROUPS_FILE: &str = "groups.yml";
+#[cfg(any(feature = "gui", feature = "core"))]
 const CORE_CONNECTION_FILE: &str = "core-connection.yml";
+#[cfg(any(feature = "gui", feature = "core"))]
 const CONFIG_BACKUP_SUFFIX: &str = ".prev";
 pub const DEFAULT_GROUPS_CONFIG: &str = include_str!("../groups.example.yml");
 pub const DEFAULT_MAIN_CONFIG: &str = include_str!("../config.example.yml");
@@ -218,6 +229,7 @@ impl CoreConnectionProfile {
         !self.host.is_empty()
     }
 
+    #[cfg(any(feature = "gui", feature = "core"))]
     pub fn read(config_dir: &str) -> io::Result<Self> {
         let config_dir = if config_dir.is_empty() {
             file_handler::get_config_dir()
@@ -235,6 +247,7 @@ impl CoreConnectionProfile {
         serde_yaml::from_str(&contents).map_err(|error| io::Error::new(io::ErrorKind::Other, error.to_string()))
     }
 
+    #[cfg(any(feature = "gui", feature = "core"))]
     pub fn write(&self, config_dir: &str) -> io::Result<()> {
         let config_dir = if config_dir.is_empty() {
             file_handler::get_config_dir()
@@ -543,6 +556,7 @@ pub struct ConnectorConfig {
 
 impl Configuration {
     #![cfg_attr(any(), rustfmt::skip)]
+    #[cfg(any(feature = "gui", feature = "core"))]
     pub fn read(config_dir: &str) -> io::Result<(Configuration, Hosts, Groups)> {
         let config_dir = if config_dir.is_empty() {
             file_handler::get_config_dir()
@@ -835,6 +849,7 @@ impl Configuration {
 
     /// Rewrites `[host]:22` entries in known_hosts to plain `host` format
     /// to match OpenSSH convention (bracketed format is only for non-standard ports).
+    #[cfg(any(feature = "gui", feature = "core"))]
     fn migrate_known_hosts_format(config_dir: &Path) {
         let known_hosts_path = config_dir.join("known_hosts");
         let contents = match fs::read_to_string(&known_hosts_path) {
@@ -869,6 +884,7 @@ impl Configuration {
         }
     }
 
+    #[cfg(any(feature = "gui", feature = "core"))]
     pub fn write_initial_config(config_dir: &PathBuf) -> io::Result<()> {
         let main_config_file_path = config_dir.join(MAIN_CONFIG_FILE);
         let hosts_file_path = config_dir.join(HOSTS_FILE);
@@ -953,6 +969,7 @@ impl Configuration {
     }
 
     /// Writes the hosts.yml configuration file.
+    #[cfg(any(feature = "gui", feature = "core"))]
     pub fn write_hosts_config(config_dir: &String, hosts: &Hosts) -> io::Result<()> {
         let config_dir = if config_dir.is_empty() {
             file_handler::get_config_dir()
@@ -993,6 +1010,7 @@ impl Configuration {
     }
 
     /// Writes the groups.yml configuration file.
+    #[cfg(any(feature = "gui", feature = "core"))]
     pub fn write_groups_config(config_dir: &String, groups: &Groups) -> io::Result<()> {
         let config_dir = if config_dir.is_empty() {
             file_handler::get_config_dir()
@@ -1035,6 +1053,7 @@ impl Configuration {
     }
 
     /// Writes the config.yml configuration file.
+    #[cfg(any(feature = "gui", feature = "core"))]
     pub fn write_main_config(config_dir: &String, config: &Configuration) -> io::Result<()> {
         let config_dir = if config_dir.is_empty() {
             file_handler::get_config_dir()
@@ -1094,6 +1113,7 @@ impl Configuration {
 
     /// Backs up all three config files, writes them, then re-reads to validate.
     /// Restores backups if any write or validation fails. Clears backups on success.
+    #[cfg(any(feature = "gui", feature = "core"))]
     pub fn write_all_configs_transactional(
         config_dir: &String,
         main: &Configuration,
@@ -1127,6 +1147,7 @@ impl Configuration {
     }
 
     /// Creates `.prev` for config.yml, hosts.yml, and groups.yml. Fails if any live file is missing.
+    #[cfg(any(feature = "gui", feature = "core"))]
     pub fn backup_config_files(config_dir: &String) -> io::Result<()> {
         let config_dir = Self::resolve_config_dir(config_dir);
         for name in [MAIN_CONFIG_FILE, HOSTS_FILE, GROUPS_FILE] {
@@ -1146,6 +1167,7 @@ impl Configuration {
     }
 
     /// Restores all three `.prev` backups. Fails if any backup is missing (no partial restore).
+    #[cfg(any(feature = "gui", feature = "core"))]
     pub fn restore_config_backups(config_dir: &String) -> io::Result<()> {
         let config_dir = Self::resolve_config_dir(config_dir);
         for name in [MAIN_CONFIG_FILE, HOSTS_FILE, GROUPS_FILE] {
@@ -1164,6 +1186,7 @@ impl Configuration {
         Ok(())
     }
 
+    #[cfg(any(feature = "gui", feature = "core"))]
     pub fn clear_config_backups(config_dir: &String) -> io::Result<()> {
         let config_dir = Self::resolve_config_dir(config_dir);
         for name in [MAIN_CONFIG_FILE, HOSTS_FILE, GROUPS_FILE] {
@@ -1177,6 +1200,7 @@ impl Configuration {
         Ok(())
     }
 
+    #[cfg(any(feature = "gui", feature = "core"))]
     fn resolve_config_dir(config_dir: &String) -> PathBuf {
         if config_dir.is_empty() {
             file_handler::get_config_dir()

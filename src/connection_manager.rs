@@ -4,7 +4,6 @@
  */
 
 use std::collections::BTreeMap;
-use std::fmt::Debug;
 use std::{
     collections::HashMap,
     sync::mpsc,
@@ -13,12 +12,10 @@ use std::{
     thread,
 };
 
-use serde::{Deserialize, Serialize};
 use zeroize::Zeroize;
 
 use crate::error::LkError;
-use crate::module::monitoring::DataPoint;
-use crate::monitor_manager::CERT_MONITOR_HOST_ID;
+use crate::host::CERT_MONITOR_HOST_ID;
 use crate::Host;
 use crate::configuration::{HostSettings, Hosts, RuntimeSecrets};
 use crate::file_handler::{self, FileMetadata};
@@ -26,7 +23,7 @@ use crate::module::{ModuleFactory, ModuleSpecification, ModuleType};
 use crate::module::connection::*;
 use crate::utils::{normalize_line, ShellCommand};
 
-use self::request_response::RequestResponse;
+pub use crate::module::connection::{ConnectorRequest, RequestType};
 
 
 type ConnectorStates = HashMap<ModuleSpecification, Connector>;
@@ -686,68 +683,4 @@ impl ConnectionManager {
 
         Ok(ResponseMessage::empty())
     }
-}
-
-pub struct ConnectorRequest {
-    pub connector_spec: Option<ModuleSpecification>,
-    pub source_id: String,
-    pub host: Host,
-    pub invocation_id: u64,
-    pub request_type: RequestType,
-    pub response_sender: mpsc::Sender<RequestResponse>,
-}
-
-impl ConnectorRequest {
-    pub fn exit_token() -> Self {
-        let dummy_sender = mpsc::channel::<RequestResponse>().0;
-        ConnectorRequest {
-            connector_spec: None,
-            source_id: String::new(),
-            host: Host::default(),
-            invocation_id: 0,
-            request_type: RequestType::Exit,
-            response_sender: dummy_sender,
-        }
-    }
-}
-
-impl Debug for ConnectorRequest {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "[ConnectorRequest {:?}]", self.connector_spec)
-    }
-}
-
-#[derive(Debug, Default, Clone, Serialize, Deserialize)]
-pub enum RequestType {
-    MonitorCommand {
-        extension_monitors: Vec<String>,
-        parent_datapoint: Option<DataPoint>,
-        commands: Vec<String>,
-    },
-    Command {
-        commands: Vec<String>,
-    },
-    CommandFollowOutput {
-        commands: Vec<String>,
-    },
-    Interrupt {
-        invocation_id: u64,
-    },
-    Download {
-        remote_file_path: String,
-    },
-    Upload {
-        local_file_path: String,
-        metadata: FileMetadata,
-        /// Hash of remote contents at download time (before local edits).
-        remote_hash: String,
-        /// Skip remote conflict check when true (user confirmed overwrite).
-        force: bool,
-    },
-    KeyVerification {
-        key_id: String,
-    },
-    /// Causes the receiver thread to exit.
-    #[default]
-    Exit,
 }

@@ -3,42 +3,57 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
+#[cfg(any(feature = "gui", feature = "core"))]
 extern crate openssl;
 
 pub mod error;
 pub mod module;
 pub mod configuration;
 pub mod mcp_access;
-// Made public for integration tests
+#[cfg(any(feature = "gui", feature = "core"))]
 pub mod host_manager;
+#[cfg(any(feature = "gui", feature = "core"))]
 pub mod connection_manager;
+#[cfg(any(feature = "gui", feature = "core"))]
 pub mod command_handler;
+#[cfg(any(feature = "gui", feature = "core"))]
 pub mod monitor_manager;
 pub mod secrets_manager;
 // Made public for integration tests
 #[cfg(feature = "core")]
 pub mod file_secret_store;
 mod host;
-pub use host::{Host, HostSetting};
+pub use host::{Host, HostSetting, HostState, InvocationDetails, CERT_MONITOR_HOST_ID};
 pub mod utils;
 pub mod enums;
 // Made public for integration tests
 pub mod frontend;
 pub mod metrics;
+#[cfg(any(feature = "gui", feature = "core"))]
 pub mod news;
 pub mod file_handler;
 pub mod remote_core;
+#[cfg(any(feature = "gui", feature = "core"))]
 pub mod backend;
 
+#[cfg(any(feature = "gui", feature = "core"))]
 pub use module::ModuleFactory;
 pub use configuration::Configuration;
+#[cfg(any(feature = "gui", feature = "core"))]
 use std::sync::atomic::AtomicU64;
+#[cfg(any(feature = "gui", feature = "core"))]
 use std::sync::Arc;
+#[cfg(any(feature = "gui", feature = "core"))]
 use std::cell::RefCell;
+#[cfg(any(feature = "gui", feature = "core"))]
 use std::rc::Rc;
+#[cfg(any(feature = "gui", feature = "core"))]
 use host_manager::HostManager;
+#[cfg(any(feature = "gui", feature = "core"))]
 use monitor_manager::MonitorManager;
+#[cfg(any(feature = "gui", feature = "core"))]
 use connection_manager::ConnectionManager;
+#[cfg(any(feature = "gui", feature = "core"))]
 use command_handler::CommandHandler;
 
 #[derive(PartialEq)]
@@ -49,6 +64,7 @@ pub enum ExitReason {
     RestartLocal,
 }
 
+#[cfg(any(feature = "gui", feature = "core"))]
 pub struct CoreComponents {
     pub module_factory: Arc<ModuleFactory>,
     pub host_manager: Rc<RefCell<HostManager>>,
@@ -57,6 +73,7 @@ pub struct CoreComponents {
     pub monitor_manager: MonitorManager,
 }
 
+#[cfg(any(feature = "gui", feature = "core"))]
 impl CoreComponents {
     /// Reconfigure managers in place, retaining host states for unchanged hosts (same as local reload).
     /// Returns host IDs whose state was reset due to a configuration change.
@@ -106,6 +123,7 @@ impl CoreComponents {
 
 /// Applies config updates that running managers can take without reconfigure(), like local mode soft writes.
 /// Returns false if reconfigure() is still needed.
+#[cfg(any(feature = "gui", feature = "core"))]
 pub fn apply_soft_config_update(
     host_manager: &HostManager,
     monitor_manager: &mut MonitorManager,
@@ -147,6 +165,7 @@ pub fn apply_soft_config_update(
     host_manager.apply_monitors_acknowledged(&runtime_hosts)
 }
 
+#[cfg(any(feature = "gui", feature = "core"))]
 pub fn initialize_openssl() -> Result<(), error::LkError> {
     // Due to some weirdness between ssh2, openssl and qmetaobject crates, openssl initialization needs to be forced here.
     // Otherwise, there might be a problem in ssh2 handshake with error "Unable to exchange encryption keys" for no apparent reason.
@@ -156,6 +175,7 @@ pub fn initialize_openssl() -> Result<(), error::LkError> {
     Ok(())
 }
 
+#[cfg(any(feature = "gui", feature = "core"))]
 pub fn initialize_core(
     main_config: &Configuration,
     hosts_config: &configuration::Hosts,
