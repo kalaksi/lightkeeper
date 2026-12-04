@@ -11,12 +11,10 @@ use std::thread;
 
 use crate::configuration;
 use crate::enums::{Criticality, HostStatus};
-use crate::frontend::UserInputField;
-use crate::module::monitoring::DataPoint;
-use crate::module::PlatformInfo;
 use crate::error::LkError;
 use crate::file_handler;
 use crate::frontend;
+use crate::frontend::UserInputField;
 use crate::mcp_access::{
     resolve_effective_host,
     EffectiveMcpHost,
@@ -30,6 +28,8 @@ use crate::mcp_access::{
     McpPolicy,
 };
 use crate::metrics::MetricsManager;
+use crate::module::monitoring::DataPoint;
+use crate::module::PlatformInfo;
 use crate::module::{ModuleAccess, ModuleSpecification, ModuleType};
 use crate::secrets_manager::SecretStore;
 use crate::Configuration;
@@ -221,10 +221,7 @@ impl CoreRuntime {
                 Criticality::Error => error_count += 1,
                 _ => {}
             }
-            monitors.push(McpMonitorStatus {
-                id: monitor_id.clone(),
-                latest,
-            });
+            monitors.push(McpMonitorStatus { id: monitor_id.clone(), latest });
         }
         monitors.sort_by(|left, right| left.id.cmp(&right.id));
 
@@ -250,15 +247,13 @@ impl CoreRuntime {
         if command_id == "_custom-command" {
             return false;
         }
-        self.mcp_effective_for_host(host_id).is_some_and(|effective| {
-            effective.mode != McpAccessMode::Off && effective.commands.contains(command_id)
-        })
+        self.mcp_effective_for_host(host_id)
+            .is_some_and(|effective| effective.mode != McpAccessMode::Off && effective.commands.contains(command_id))
     }
 
     pub fn mcp_monitor_allowed(&self, host_id: &str, monitor_id: &str) -> bool {
-        self.mcp_effective_for_host(host_id).is_some_and(|effective| {
-            effective.mode != McpAccessMode::Off && effective.monitors.contains(monitor_id)
-        })
+        self.mcp_effective_for_host(host_id)
+            .is_some_and(|effective| effective.mode != McpAccessMode::Off && effective.monitors.contains(monitor_id))
     }
 
     pub fn mcp_allowed_command_ids(&self, host_id: &str) -> std::collections::BTreeSet<String> {

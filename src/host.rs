@@ -167,7 +167,9 @@ impl HostState {
 
     pub(crate) fn update_status(&mut self) {
         // There should always be some monitoring data available at this point.
-        let critical_monitor = self.monitor_data.iter()
+        let critical_monitor = self
+            .monitor_data
+            .iter()
             .find(|(_, data)| data.is_critical && data.values.back().unwrap().criticality == Criticality::Critical);
 
         if let Some((name, _)) = critical_monitor {

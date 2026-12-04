@@ -4,6 +4,7 @@
  */
 
 use std::collections::BTreeMap;
+use std::collections::HashMap;
 use std::hash::{BuildHasher, RandomState};
 #[cfg(any(feature = "gui", feature = "core"))]
 use std::io::Write;
@@ -12,7 +13,6 @@ use std::os::unix::prelude::PermissionsExt;
 #[cfg(any(feature = "gui", feature = "core"))]
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
-use std::collections::HashMap;
 #[cfg(any(feature = "gui", feature = "core"))]
 use std::{fs, io};
 

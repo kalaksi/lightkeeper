@@ -145,6 +145,11 @@ Item {
         _refreshCounts()
     }
 
+    function _scrollHostList(deltaY) {
+        let maxY = Math.max(0, hostList.contentHeight - hostList.height)
+        hostList.contentY = Math.max(0, Math.min(maxY, hostList.contentY - deltaY))
+    }
+
     function _openConfigure(hostId) {
         let row = root.hostRows.find((item) => item.hostId === hostId)
         if (!row) {
@@ -253,25 +258,37 @@ Item {
                 }
             }
 
-            Button {
-                text: "Copy client config..."
-                onClicked: clientConfigDialog.open()
-            }
         }
 
         ColumnLayout {
             Layout.fillWidth: true
             spacing: Theme.spacingTight
 
-            CheckBox {
-                id: enableMcpBox
-                text: "Enable MCP"
-                onCheckStateChanged: {
-                    if (root._loadingUi) {
-                        return
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Theme.spacingNormal
+
+                CheckBox {
+                    id: enableMcpBox
+                    text: "Enable MCP"
+                    onCheckStateChanged: {
+                        if (root._loadingUi) {
+                            return
+                        }
+                        root.enabledMcp = checkState === Qt.Checked
+                        _refreshCounts()
                     }
-                    root.enabledMcp = checkState === Qt.Checked
-                    _refreshCounts()
+                }
+
+                Item {
+                    Layout.fillWidth: true
+                }
+
+                Button {
+                    text: "Copy client config..."
+                    enabled: root.enabledMcp
+                    opacity: root.enabledMcp ? 1.0 : 0.45
+                    onClicked: clientConfigDialog.open()
                 }
             }
 
@@ -349,6 +366,7 @@ Item {
         }
 
         ColumnLayout {
+            visible: false
             Layout.fillWidth: true
             spacing: Theme.spacingNormal
             enabled: root.enabledMcp
@@ -490,6 +508,7 @@ Item {
                                 Layout.minimumWidth: 120
                                 textRole: "label"
                                 valueRole: "value"
+                                wheelEnabled: false
                                 model: hostAccessModel
                                 Component.onCompleted: currentIndex = Math.max(0, indexOfValue(hostRow.mode))
                                 onActivated: root._updateHostRow(hostRow.hostId, "mode", currentValue)
@@ -501,6 +520,7 @@ Item {
                                 Layout.minimumWidth: 180
                                 textRole: "label"
                                 valueRole: "value"
+                                wheelEnabled: false
                                 model: hostModulesModel
                                 Component.onCompleted: currentIndex = Math.max(0, indexOfValue(hostRow.modules))
                                 onActivated: root._updateHostRow(hostRow.hostId, "modules", currentValue)

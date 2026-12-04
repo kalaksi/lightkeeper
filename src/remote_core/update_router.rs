@@ -115,9 +115,7 @@ pub fn server_message_for_session(runtime: &CoreRuntime, role: SessionRole, upda
             UIUpdate::Chart(mut response) => {
                 response
                     .alerts
-                    .retain(|alert| {
-                        runtime.mcp_monitor_allowed(alert.host_id.as_str(), alert.monitor_id.as_str())
-                    });
+                    .retain(|alert| runtime.mcp_monitor_allowed(alert.host_id.as_str(), alert.monitor_id.as_str()));
                 Some(ServerMessage::Chart(response))
             }
             other => server_message_for_update(other),

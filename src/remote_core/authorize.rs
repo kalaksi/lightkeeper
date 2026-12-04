@@ -61,9 +61,7 @@ fn authorize_mcp(
         | ClientMessage::GetMcpHostStatus { host_id, .. } => require_mcp_host(runtime, host_id),
         ClientMessage::CommandForHost { host_id, command_id, .. }
         | ClientMessage::RefreshMonitorsForCommand { host_id, command_id, .. }
-        | ClientMessage::ExecuteCommand { host_id, command_id, .. } => {
-            require_mcp_command(runtime, host_id, command_id)
-        }
+        | ClientMessage::ExecuteCommand { host_id, command_id, .. } => require_mcp_command(runtime, host_id, command_id),
         ClientMessage::InterruptInvocation { invocation_id, .. } => match invocation_ownership.get(invocation_id) {
             Some(owner) if *owner == client_id => Ok(()),
             _ => Err(invalid_request("MCP sessions may only interrupt their own invocations")),
@@ -122,11 +120,7 @@ fn require_mcp_host(runtime: &CoreRuntime, host_id: &str) -> Result<(), Authoriz
     Ok(())
 }
 
-fn require_mcp_command(
-    runtime: &CoreRuntime,
-    host_id: &str,
-    command_id: &str,
-) -> Result<(), AuthorizeDenial> {
+fn require_mcp_command(runtime: &CoreRuntime, host_id: &str, command_id: &str) -> Result<(), AuthorizeDenial> {
     if command_id == "_custom-command" {
         return Err(invalid_request("GUI custom commands are not available on MCP sessions"));
     }
@@ -139,11 +133,7 @@ fn require_mcp_command(
     Ok(())
 }
 
-fn require_mcp_monitor(
-    runtime: &CoreRuntime,
-    host_id: &str,
-    monitor_id: &str,
-) -> Result<(), AuthorizeDenial> {
+fn require_mcp_monitor(runtime: &CoreRuntime, host_id: &str, monitor_id: &str) -> Result<(), AuthorizeDenial> {
     require_mcp_host(runtime, host_id)?;
     if !runtime.mcp_monitor_allowed(host_id, monitor_id) {
         return Err(invalid_request(format!(
