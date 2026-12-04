@@ -1041,10 +1041,7 @@ impl ConfigManagerModel {
                 }
                 Some(format!("{} {}", parts.next()?, parts.next()?))
             });
-            env.insert(
-                "LIGHTKEEPER_MCP_SSH_HOST_KEY".into(),
-                host_key.unwrap_or_else(|| "ssh-ed25519 AAAA...".to_string()).into(),
-            );
+            env.insert("LIGHTKEEPER_MCP_SSH_HOST_KEY".into(), host_key.unwrap_or_default().into());
         }
 
         let config = serde_json::json!({
