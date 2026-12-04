@@ -42,23 +42,28 @@ LightkeeperDialog {
             }
         }
 
-        Button {
-            text: "Copy"
-            Layout.alignment: Qt.AlignRight
-            onClicked: {
-                configText.selectAll()
-                configText.copy()
-            }
-        }
-
-        SmallText {
+        RowLayout {
             Layout.fillWidth: true
-            text: "Paste into your MCP client's mcpServers config. "
-                + "If the file already exists, merge into its mcpServers. "
-                + "command must point to the installed lightkeeper-mcp binary.\n"
-                + "Fill in LIGHTKEEPER_MCP_SSH_KEY_FILE and LIGHTKEEPER_MCP_SSH_HOST_KEY if they are empty."
-            wrapMode: Text.WordWrap
-            color: Theme.textColorDark
+            spacing: Theme.spacingNormal
+
+            SmallText {
+                Layout.fillWidth: true
+                text: "Paste into your MCP client's mcpServers config. "
+                    + "If the file already exists, merge into its mcpServers. "
+                    + "command must point to the installed lightkeeper-mcp binary.\n"
+                    + "Fill in LIGHTKEEPER_MCP_SSH_KEY_FILE and LIGHTKEEPER_MCP_SSH_HOST_KEY if they are empty."
+                wrapMode: Text.WordWrap
+                color: Theme.textColorDark
+            }
+
+            Button {
+                text: "Copy"
+                Layout.alignment: Qt.AlignTop
+                onClicked: {
+                    configText.selectAll()
+                    configText.copy()
+                }
+            }
         }
     }
 }
