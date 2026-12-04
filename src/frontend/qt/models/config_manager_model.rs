@@ -1026,7 +1026,7 @@ impl ConfigManagerModel {
                 env.insert("LIGHTKEEPER_MCP_SSH_PORT".into(), port.to_string().into());
             }
             env.insert("LIGHTKEEPER_MCP_SSH_USER".into(), "lightkeeper-mcp".into());
-            env.insert("LIGHTKEEPER_MCP_SSH_KEY_FILE".into(), "~/.ssh/lightkeeper-mcp_ed25519".into());
+            env.insert("LIGHTKEEPER_MCP_SSH_KEY_FILE".into(), "".into());
             env.insert("LIGHTKEEPER_MCP_SOCKET".into(), socket_path.into());
 
             let port = profile.port.unwrap_or(22);

@@ -46,9 +46,8 @@ LightkeeperDialog {
             Layout.fillWidth: true
             text: "Paste into your MCP client's mcpServers config. "
                 + "If the file already exists, merge into its mcpServers. "
-                + "command must point to the installed lightkeeper-mcp binary and "
-                + "LIGHTKEEPER_MCP_SSH_KEY_FILE to the MCP account's key file.\n"
-                + "Fill in LIGHTKEEPER_MCP_SSH_HOST_KEY if it is empty."
+                + "command must point to the installed lightkeeper-mcp binary.\n"
+                + "Fill in LIGHTKEEPER_MCP_SSH_KEY_FILE and LIGHTKEEPER_MCP_SSH_HOST_KEY if they are empty."
             wrapMode: Text.WordWrap
             color: Theme.textColorDark
         }
