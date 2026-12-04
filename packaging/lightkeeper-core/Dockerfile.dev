@@ -14,7 +14,7 @@
 #
 ARG BRANCH=develop
 
-FROM rust:1.88-bookworm AS builder
+FROM rust:1.89-bookworm AS builder
 ARG BRANCH
 RUN apt-get update && apt-get install -y --no-install-recommends \
       build-essential pkg-config libdbus-1-dev libssl-dev git ca-certificates curl \

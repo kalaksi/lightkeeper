@@ -5,7 +5,7 @@ distribution channel.
 
 ## Prerequisites
 
-Minimum **rustc 1.88** (see `rust-version` in the repo root `Cargo.toml` and `debian/control`).
+Minimum **rustc 1.89** (see `rust-version` in the repo root `Cargo.toml` and `debian/control`).
 
 Install build dependencies (Debian 14 Forky):
 

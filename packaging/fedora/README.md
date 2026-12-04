@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-Minimum **rustc 1.88** (see `rust-version` in the repo root `Cargo.toml` and `lightkeeper.spec`).
+Minimum **rustc 1.89** (see `rust-version` in the repo root `Cargo.toml` and `lightkeeper.spec`).
 Check with `rustc --version`; Fedora 43 and 44 `rust` packages should meet this. If not, use
 [rustup](https://rustup.rs/) and put `~/.cargo/bin` first on `PATH` for `rpmbuild`.
 

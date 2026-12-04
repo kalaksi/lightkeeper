@@ -13,7 +13,7 @@ Source0:        %{url}/archive/refs/tags/v%{version}.tar.gz#/%{name}-%{version}.
 ExclusiveArch:  x86_64
 
 # Rust toolchain
-BuildRequires:  rust >= 1.88
+BuildRequires:  rust >= 1.89
 BuildRequires:  cargo
 BuildRequires:  gcc
 BuildRequires:  gcc-c++

@@ -4,7 +4,7 @@ Priority: optional
 Maintainer: kalaksi <kalaksi@users.noreply.github.com>
 Build-Depends:
  debhelper-compat (= 13),
- rustc (>= 1.88),
+ rustc (>= 1.89),
  cargo,
  gcc,
  g++,

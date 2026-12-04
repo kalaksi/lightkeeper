@@ -106,7 +106,7 @@ To build RPM packages locally, see [packaging/fedora/README.md](packaging/fedora
 # Building from source
 ## Dependencies
 - Qt 6.10
-- Rust **1.88** or newer (`rustc` / `cargo`; see `rust-version` in `Cargo.toml`).
+- Rust **1.89** or newer (`rustc` / `cargo`; see `rust-version` in `Cargo.toml`).
 
 Exact development package names differ by distribution. See
 [packaging/debian/README.md](packaging/debian/README.md) and
