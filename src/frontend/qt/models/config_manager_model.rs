@@ -88,6 +88,7 @@ pub struct ConfigManagerModel {
     getSavedCoreAddresses: qt_method!(fn(&self) -> QStringList),
     addSavedCoreAddress: qt_method!(fn(&self, address: QString)),
     getCoreConnection: qt_method!(fn(&self) -> QVariantMap),
+    getMcpClientConfig: qt_method!(fn(&self) -> QString),
     setCoreConnection: qt_method!(fn(&self, profile: QVariantMap)),
     storeCoreSecret: qt_method!(fn(&self, setting_key: QString, secret_value: QString) -> QVariantMap),
     removeCoreSecret: qt_method!(fn(&self, setting_key: QString)),
@@ -993,6 +994,61 @@ impl ConfigManagerModel {
         if let Err(error) = self.core_connection.write(&self.config_dir) {
             self.error(QString::from(error.to_string()));
         }
+    }
+
+    /// Returns a pretty-printed `mcpServers` JSON snippet for MCP clients such as Cursor or Claude Desktop.
+    fn getMcpClientConfig(&self) -> QString {
+        let profile = &self.core_connection;
+        let mut env = serde_json::Map::new();
+
+        if profile.host.is_empty() {
+            let socket_path = crate::file_handler::get_data_dir()
+                .map(|data_dir| data_dir.join("mcp.sock").to_string_lossy().to_string())
+                .unwrap_or_else(|_| "/path/to/lightkeeper/data/mcp.sock".to_string());
+            env.insert("LIGHTKEEPER_MCP_SOCKET".into(), socket_path.into());
+        }
+        else {
+            let socket_path = profile.remote_socket_path.as_deref()
+                .and_then(|path| path.strip_suffix("core.sock"))
+                .map(|data_dir| format!("{}mcp.sock", data_dir))
+                .unwrap_or_else(|| "/path/to/lightkeeper-core/data/mcp.sock".to_string());
+
+            env.insert("LIGHTKEEPER_MCP_SSH_HOST".into(), profile.host.clone().into());
+            if let Some(port) = profile.port.filter(|port| *port != 22) {
+                env.insert("LIGHTKEEPER_MCP_SSH_PORT".into(), port.to_string().into());
+            }
+            env.insert("LIGHTKEEPER_MCP_SSH_USER".into(), "lightkeeper-mcp".into());
+            env.insert("LIGHTKEEPER_MCP_SSH_KEY".into(), "~/.ssh/lightkeeper-mcp_ed25519".into());
+            env.insert("LIGHTKEEPER_MCP_SOCKET".into(), socket_path.into());
+
+            let host_pattern = match profile.port.filter(|port| *port != 22) {
+                Some(port) => format!("[{}]:{}", profile.host, port),
+                None => profile.host.clone(),
+            };
+            let known_hosts = std::fs::read_to_string(std::path::Path::new(&self.config_dir).join("known_hosts"))
+                .unwrap_or_default();
+            let host_key = known_hosts.lines().find_map(|line| {
+                let mut parts = line.split_whitespace();
+                let hosts = parts.next()?;
+                if !hosts.split(',').any(|host| host == host_pattern) {
+                    return None;
+                }
+                Some(format!("{} {}", parts.next()?, parts.next()?))
+            });
+            if let Some(host_key) = host_key {
+                env.insert("LIGHTKEEPER_MCP_SSH_HOST_KEY".into(), host_key.into());
+            }
+        }
+
+        let config = serde_json::json!({
+            "mcpServers": {
+                "lightkeeper": {
+                    "command": "lightkeeper-mcp",
+                    "env": env,
+                }
+            }
+        });
+        QString::from(serde_json::to_string_pretty(&config).unwrap_or_default())
     }
 
     fn getCoreConnection(&self) -> QVariantMap {

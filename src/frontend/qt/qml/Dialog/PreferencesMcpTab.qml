@@ -251,6 +251,11 @@ Item {
                     cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor
                 }
             }
+
+            Button {
+                text: "Copy client config..."
+                onClicked: clientConfigDialog.open()
+            }
         }
 
         ColumnLayout {
@@ -521,6 +526,10 @@ Item {
         onAcceptedOverride: function(overrideRow) {
             root._applyHostOverride(overrideRow)
         }
+    }
+
+    PreferencesMcpClientConfigDialog {
+        id: clientConfigDialog
     }
 
     GroupConfigurationDialog {

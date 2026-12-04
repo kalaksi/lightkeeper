@@ -300,6 +300,7 @@ Module {
         Method { name: "getSavedCoreAddresses"; type: "QStringList" }
         Method { name: "addSavedCoreAddress"; Parameter { name: "address"; type: "string" } }
         Method { name: "getCoreConnection"; type: "QVariantMap" }
+        Method { name: "getMcpClientConfig"; type: "string" }
         Method { name: "setCoreConnection"; Parameter { name: "profile"; type: "QVariantMap" } }
         Method {
             name: "storeCoreSecret"
