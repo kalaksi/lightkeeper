@@ -42,6 +42,15 @@ LightkeeperDialog {
             }
         }
 
+        Button {
+            text: "Copy"
+            Layout.alignment: Qt.AlignRight
+            onClicked: {
+                configText.selectAll()
+                configText.copy()
+            }
+        }
+
         SmallText {
             Layout.fillWidth: true
             text: "Paste into your MCP client's mcpServers config. "
@@ -50,15 +59,6 @@ LightkeeperDialog {
                 + "Fill in LIGHTKEEPER_MCP_SSH_KEY_FILE and LIGHTKEEPER_MCP_SSH_HOST_KEY if they are empty."
             wrapMode: Text.WordWrap
             color: Theme.textColorDark
-        }
-
-        Button {
-            text: "Copy"
-            Layout.alignment: Qt.AlignRight
-            onClicked: {
-                configText.selectAll()
-                configText.copy()
-            }
         }
     }
 }
