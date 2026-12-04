@@ -1026,7 +1026,7 @@ impl ConfigManagerModel {
                 env.insert("LIGHTKEEPER_MCP_SSH_PORT".into(), port.to_string().into());
             }
             env.insert("LIGHTKEEPER_MCP_SSH_USER".into(), "lightkeeper-mcp".into());
-            env.insert("LIGHTKEEPER_MCP_SSH_KEY".into(), "~/.ssh/lightkeeper-mcp_ed25519".into());
+            env.insert("LIGHTKEEPER_MCP_SSH_KEY_FILE".into(), "~/.ssh/lightkeeper-mcp_ed25519".into());
             env.insert("LIGHTKEEPER_MCP_SOCKET".into(), socket_path.into());
 
             let port = profile.port.unwrap_or(22);
@@ -1041,9 +1041,10 @@ impl ConfigManagerModel {
                 }
                 Some(format!("{} {}", parts.next()?, parts.next()?))
             });
-            if let Some(host_key) = host_key {
-                env.insert("LIGHTKEEPER_MCP_SSH_HOST_KEY".into(), host_key.into());
-            }
+            env.insert(
+                "LIGHTKEEPER_MCP_SSH_HOST_KEY".into(),
+                host_key.unwrap_or_else(|| "ssh-ed25519 AAAA...".to_string()).into(),
+            );
         }
 
         let config = serde_json::json!({
