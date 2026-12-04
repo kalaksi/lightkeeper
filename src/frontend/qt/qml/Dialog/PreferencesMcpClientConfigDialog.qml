@@ -47,7 +47,8 @@ LightkeeperDialog {
             text: "Cursor: paste into ~/.cursor/mcp.json or project .cursor/mcp.json. "
                 + "Claude Desktop: paste into claude_desktop_config.json (Developer > Edit Config).\n"
                 + "If the file already exists, merge into its mcpServers. "
-                + "command must point to the installed lightkeeper-mcp binary and SSH_KEY to the MCP account's key.\n"
+                + "command must point to the installed lightkeeper-mcp binary and "
+                + "LIGHTKEEPER_MCP_SSH_KEY to the MCP account's key.\n"
                 + "If LIGHTKEEPER_MCP_SSH_HOST_KEY is missing, connect to the core once so its host key is known."
             wrapMode: Text.WordWrap
             color: Theme.textColorDark

@@ -1008,9 +1008,17 @@ impl ConfigManagerModel {
             env.insert("LIGHTKEEPER_MCP_SOCKET".into(), socket_path.into());
         }
         else {
-            let socket_path = profile.remote_socket_path.as_deref()
-                .and_then(|path| path.strip_suffix("core.sock"))
-                .map(|data_dir| format!("{}mcp.sock", data_dir))
+            let socket_path = profile
+                .remote_socket_path
+                .as_deref()
+                .and_then(|path| {
+                    let path = std::path::Path::new(path);
+                    match path.file_name().and_then(|name| name.to_str()) {
+                        Some("mcp.sock") => Some(path.to_string_lossy().into_owned()),
+                        Some("core.sock") => Some(path.with_file_name("mcp.sock").to_string_lossy().into_owned()),
+                        _ => None,
+                    }
+                })
                 .unwrap_or_else(|| "/path/to/lightkeeper-core/data/mcp.sock".to_string());
 
             env.insert("LIGHTKEEPER_MCP_SSH_HOST".into(), profile.host.clone().into());
@@ -1021,16 +1029,14 @@ impl ConfigManagerModel {
             env.insert("LIGHTKEEPER_MCP_SSH_KEY".into(), "~/.ssh/lightkeeper-mcp_ed25519".into());
             env.insert("LIGHTKEEPER_MCP_SOCKET".into(), socket_path.into());
 
-            let host_pattern = match profile.port.filter(|port| *port != 22) {
-                Some(port) => format!("[{}]:{}", profile.host, port),
-                None => profile.host.clone(),
-            };
+            let port = profile.port.unwrap_or(22);
+            let host_patterns = [profile.host.clone(), format!("[{}]:{}", profile.host, port)];
             let known_hosts = std::fs::read_to_string(std::path::Path::new(&self.config_dir).join("known_hosts"))
                 .unwrap_or_default();
             let host_key = known_hosts.lines().find_map(|line| {
                 let mut parts = line.split_whitespace();
                 let hosts = parts.next()?;
-                if !hosts.split(',').any(|host| host == host_pattern) {
+                if !hosts.split(',').any(|host| host_patterns.iter().any(|pattern| host == pattern)) {
                     return None;
                 }
                 Some(format!("{} {}", parts.next()?, parts.next()?))
