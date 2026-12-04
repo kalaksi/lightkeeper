@@ -129,6 +129,24 @@ pub fn check_known_hosts(
     }
 }
 
+/// Returns the first known_hosts key (as "type base64") that `check_known_hosts` would accept for the host.
+pub fn known_host_key(hostname: &str, port: u16, custom_known_hosts_path: Option<&str>) -> Option<String> {
+    let known_hosts_path = known_hosts_path(custom_known_hosts_path).ok()?;
+    let session = ssh2::Session::new().ok()?;
+    let mut known_hosts = session.known_hosts().ok()?;
+    known_hosts.read_file(&known_hosts_path, ssh2::KnownHostFileKind::OpenSSH).ok()?;
+
+    std::fs::read_to_string(&known_hosts_path).ok()?.lines().find_map(|line| {
+        let mut parts = line.split_whitespace().skip(1);
+        let (key_type, key_base64) = (parts.next()?, parts.next()?);
+        let key = base64::engine::general_purpose::STANDARD.decode(key_base64).ok()?;
+        match known_hosts.check_port(hostname, port, &key) {
+            ssh2::CheckResult::Match => Some(format!("{} {}", key_type, key_base64)),
+            _ => None,
+        }
+    })
+}
+
 /// Writes the current session host key to known_hosts after the user accepts `expected_key_id`.
 pub fn accept_host_key(
     session: &ssh2::Session,

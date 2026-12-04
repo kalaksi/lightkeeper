@@ -1029,18 +1029,7 @@ impl ConfigManagerModel {
             env.insert("LIGHTKEEPER_MCP_SSH_KEY_FILE".into(), "".into());
             env.insert("LIGHTKEEPER_MCP_SOCKET".into(), socket_path.into());
 
-            let port = profile.port.unwrap_or(22);
-            let host_patterns = [profile.host.clone(), format!("[{}]:{}", profile.host, port)];
-            let known_hosts = std::fs::read_to_string(std::path::Path::new(&self.config_dir).join("known_hosts"))
-                .unwrap_or_default();
-            let host_key = known_hosts.lines().find_map(|line| {
-                let mut parts = line.split_whitespace();
-                let hosts = parts.next()?;
-                if !hosts.split(',').any(|host| host_patterns.iter().any(|pattern| host == pattern)) {
-                    return None;
-                }
-                Some(format!("{} {}", parts.next()?, parts.next()?))
-            });
+            let host_key = crate::backend::ssh_auth::known_host_key(&profile.host, profile.port.unwrap_or(22), None);
             env.insert("LIGHTKEEPER_MCP_SSH_HOST_KEY".into(), host_key.unwrap_or_default().into());
         }
 
