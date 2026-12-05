@@ -25,7 +25,8 @@ use crate::module::monitoring::DataPoint;
 // metrics server developed by the Lightkeeper project. It is closed-source to help make open-core model possible.
 //
 // Using LMServer and metrics is optional. The server is not installed by default.
-// It's downloaded automatically if charts are enabled. Download is sourced from GitLab (where it's built and signed) and verified.
+// It's downloaded automatically if charts are enabled.
+// Download is sourced from GitHub releases (built and signed in GitLab) and verified.
 // The communication protocol is open, see lmserver/lmsrequest.rs. The protocol can not be used to send malicious input to Lightkeeper.
 // The metrics server does not require network access (it uses unix sockets) and if using flatpak, this is enforced.
 //
@@ -227,8 +228,6 @@ impl MetricsManager {
     }
 
     fn download_lmserver(lmserver_path: &Path, signature_path: &Path) -> io::Result<()> {
-        use base64::{engine::general_purpose, Engine as _};
-
         // Check and store version info for triggering updates.
         let version_file_path = lmserver_path.with_extension("version");
         let download_lmserver = match std::fs::metadata(&version_file_path) {
@@ -250,28 +249,12 @@ impl MetricsManager {
             }
         };
 
-        // let t = "".chars().zip("".bytes()).map(|(b, k)| (b as u8) ^ k).collect::<Vec<u8>>();
-        // let t_b64 = general_purpose::STANDARD.encode(t);
-
         // The binary is not included by default so download it first.
         if download_lmserver {
             log::debug!("Downloading Light Metrics Server");
 
-            // NOTE: Unfortunately, the download token's lifetime is limited to 1 year, so it will get updated periodically.
-            // Simple read-only token is used to try to limit metrics server downloads to Lightkeeper and
-            // to keep the repo less public.
-            // Date suffix in filename, so old tokens can be kept available without overwriting.
-            let token_b64 =
-                download_string("https://github.com/kalaksi/lightkeeper/raw/refs/heads/develop/src/metrics/token-2608.txt")?;
-            let token = general_purpose::STANDARD
-                .decode(token_b64.trim())
-                .map_err(|error| io::Error::new(io::ErrorKind::Other, error))?
-                .iter()
-                .zip("LoremipsumdolorsitametconsecteturadipiscingelitCurabiturauctornislut".bytes())
-                .map(|(b, k)| (b ^ k) as char)
-                .collect::<String>();
-
-            // Built and signed with GitLab CI. Artifact names match process arch (x86_64 keeps legacy names).
+            // Built and signed with GitLab CI, published as GitHub release assets.
+            // Artifact names match process arch (x86_64 keeps legacy names).
             let (remote_binary, remote_signature) = match std::env::consts::ARCH {
                 "x86_64" => ("lmserver", "lmserver.sig"),
                 "aarch64" => ("lmserver-aarch64", "lmserver-aarch64.sig"),
@@ -283,22 +266,9 @@ impl MetricsManager {
                 }
             };
 
-            download_file(
-                &format!(
-                    "https://gitlab.com/api/v4/projects/68049585/repository/files/{}/raw?ref={}",
-                    remote_signature, LMSERVER_VERSION
-                ),
-                &token,
-                signature_path,
-            )?;
-            download_file(
-                &format!(
-                    "https://gitlab.com/api/v4/projects/68049585/repository/files/{}/raw?ref={}",
-                    remote_binary, LMSERVER_VERSION
-                ),
-                &token,
-                lmserver_path,
-            )?;
+            let release_url = format!("https://github.com/kalaksi/lmserver-dist/releases/download/{}", LMSERVER_VERSION);
+            download_file(&format!("{}/{}", release_url, remote_signature), signature_path)?;
+            download_file(&format!("{}/{}", release_url, remote_binary), lmserver_path)?;
 
             // Update version info.
             std::fs::write(&version_file_path, LMSERVER_VERSION)?;
@@ -634,7 +604,7 @@ impl MetricsManager {
 }
 
 /// Function to download a file using ureq.
-fn download_file(url: &str, access_token: &str, output_path: &Path) -> io::Result<()> {
+fn download_file(url: &str, output_path: &Path) -> io::Result<()> {
     let agent = ureq::Agent::config_builder()
         // Keep connect timeout short so it doesn't block startup too long in case there's no access to internet.
         // Body download gets more time so the binary can be downloaded on slower connections.
@@ -644,7 +614,6 @@ fn download_file(url: &str, access_token: &str, output_path: &Path) -> io::Resul
         .new_agent();
     let mut response = agent
         .get(url)
-        .header("PRIVATE-TOKEN", access_token)
         .call()
         .map_err(|error| io::Error::new(io::ErrorKind::Other, error))?;
 
@@ -655,26 +624,6 @@ fn download_file(url: &str, access_token: &str, output_path: &Path) -> io::Resul
 
         log::debug!("Downloaded file: {}", output_path.display());
         Ok(())
-    }
-    else {
-        Err(io::Error::new(io::ErrorKind::Other, "Failed to download file."))
-    }
-}
-
-fn download_string(url: &str) -> io::Result<String> {
-    let agent = ureq::Agent::config_builder()
-        // Keep timeout short so it doesn't block startup too long in case there's no access to internet.
-        .timeout_global(Some(Duration::from_secs(3)))
-        .build()
-        .new_agent();
-    let mut response = agent.get(url).call().map_err(|error| io::Error::new(io::ErrorKind::Other, error))?;
-
-    if response.status().as_u16() == 200 {
-        let mut reader = response.body_mut().as_reader();
-        let mut content = String::new();
-        reader.read_to_string(&mut content)?;
-
-        Ok(content)
     }
     else {
         Err(io::Error::new(io::ErrorKind::Other, "Failed to download file."))
