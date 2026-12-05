@@ -242,7 +242,7 @@ Item {
 
             SmallText {
                 Layout.fillWidth: true
-                text: "lightkeeper-mcp should ideally use a separate SSH account that only has access to mcp.sock "
+                text: "lightkeeper-mcp should use a separate SSH account that only has access to mcp.sock "
                     + "(and not core.sock). Lightkeeper Core can then fully control what operations are allowed. "
                     + 'See <a href="https://github.com/kalaksi/lightkeeper/blob/master/doc/lightkeeper-mcp.md">'
                     + "setup guide</a>."

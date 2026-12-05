@@ -19,7 +19,7 @@ client's `PATH`.
 ### Local core
 
 Leave `LIGHTKEEPER_MCP_SSH_HOST` unset. Run the MCP client under an account that can access `mcp.sock`;
-it does not need access to `core.sock`. Set `LIGHTKEEPER_MCP_SOCKET` only if you need to override the
+it should not have access to `core.sock` since that's only for trusted users. Set `LIGHTKEEPER_MCP_SOCKET` only if you need to override the
 default path listed below.
 
 ### Remote core
