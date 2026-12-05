@@ -439,8 +439,10 @@ fn run_registry_event_loop(
                 }
             }
             RuntimeEvent::ClientReadError { client_id, message } => {
-                registry.remove(client_id);
-                return Err(LkError::other(format!("Client {client_id} read failed: {message}")));
+                // Reset after Disconnect is expected when the client closes with unread updates.
+                if registry.remove(client_id).is_some() {
+                    return Err(LkError::other(format!("Client {client_id} read failed: {message}")));
+                }
             }
             RuntimeEvent::ClientMessage { client_id, message } => {
                 let Some(mut registered) = registry.remove_session_keeping_ownership(client_id)
