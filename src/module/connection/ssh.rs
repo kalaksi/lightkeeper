@@ -253,8 +253,12 @@ impl ConnectionModule for Ssh2 {
 
         // Read binary data instead of string
         let mut output = Vec::new();
-        channel.read_to_end(&mut output)
+        (&mut channel).take(MAX_RESPONSE_SIZE as u64 + 1).read_to_end(&mut output)
                .map_err(|error| format!("Invalid output received: {}", error))?;
+
+        if output.len() > MAX_RESPONSE_SIZE {
+            return Err(LkError::other(format!("Output is larger than {} bytes", MAX_RESPONSE_SIZE)));
+        }
 
         if !channel.eof() {
             return Err(LkError::new(ErrorKind::Other, "Channel is not at EOF even though full response was requested"));
@@ -326,7 +330,11 @@ impl ConnectionModule for Ssh2 {
 
         let mut file = sftp.open(Path::new(&source))?;
         let mut contents = Vec::new();
-        let _bytes_written = file.read_to_end(&mut contents)?;
+        let _bytes_written = (&mut file).take(MAX_RESPONSE_SIZE as u64 + 1).read_to_end(&mut contents)?;
+
+        if contents.len() > MAX_RESPONSE_SIZE {
+            return Err(LkError::other(format!("File is larger than {} bytes", MAX_RESPONSE_SIZE)));
+        }
         let stat = file.stat()?;
 
         match (stat.uid, stat.gid, stat.perm) {

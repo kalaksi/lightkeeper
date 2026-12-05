@@ -486,7 +486,9 @@ impl ConnectionManager {
                             .collect::<Vec<String>>()
                             .join("\n");
 
-                        whole_message.push_str(&normalized_text);
+                        if whole_message.len() < MAX_RESPONSE_SIZE {
+                            whole_message.push_str(&normalized_text);
+                        }
                         response_message.message = format!("{}\n", whole_message);
                         response_message.message_increment.push_str(&format!("{}\n", normalized_text));
                     }

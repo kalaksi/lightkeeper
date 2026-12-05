@@ -32,7 +32,7 @@ use crate::module::command::internal::filebrowser::download::{
 };
 use crate::module::command::internal::{FileBrowserDownload, FileBrowserUpload};
 use crate::module::command::CommandResult;
-use crate::module::connection::{ConnectionModule, LocalCommand, ResponseMessage};
+use crate::module::connection::{ConnectionModule, LocalCommand, ResponseMessage, MAX_RESPONSE_SIZE};
 use crate::module::{MetadataSupport, Module};
 use crate::remote_core::protocol::*;
 use crate::secrets_manager::{Secret, SecretStore, SecretStoreStatus, SECRETSFILE_PREFIX};
@@ -1654,7 +1654,9 @@ impl RemoteCommandBackend {
 
                 match response_result {
                     Ok(response) => {
-                        whole_message.push_str(&response.message_increment);
+                        if whole_message.len() < MAX_RESPONSE_SIZE {
+                            whole_message.push_str(&response.message_increment);
+                        }
                         let response = ResponseMessage {
                             message: whole_message.clone(),
                             ..response

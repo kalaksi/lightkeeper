@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
+/// Limits memory used by output from monitored hosts.
+pub const MAX_RESPONSE_SIZE: usize = 64 * 1024 * 1024;
+
 pub mod connection_module;
 pub use connection_module::ConnectionModule;
 pub use connection_module::Connector;
