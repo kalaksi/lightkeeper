@@ -396,7 +396,7 @@ Item {
                                 width: parent.width
                                 horizontalAlignment: Text.AlignHCenter
                                 wrapMode: Text.WordWrap
-                                text: "Alert history requires the local metrics server."
+                                text: "Alert history needs Light Metrics Server."
                             }
 
                             NormalText {

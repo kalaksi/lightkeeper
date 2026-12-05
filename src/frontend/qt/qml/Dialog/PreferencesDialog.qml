@@ -574,9 +574,18 @@ LightkeeperDialog {
 
                         SmallText {
                             width: parent.width
-                            text: "Enables charts, alert history, and local metrics server for historical data."
+                            text: 'Downloads <a href="https://github.com/kalaksi/lmserver-dist">Light Metrics Server</a>'
+                                + ' for charts and alert history.'
+                            textFormat: Text.RichText
                             color: Theme.textColorDark
                             wrapMode: Text.WordWrap
+                            onLinkActivated: (link) => Qt.openUrlExternally(link)
+
+                            MouseArea {
+                                anchors.fill: parent
+                                acceptedButtons: Qt.NoButton
+                                cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor
+                            }
                         }
                     }
 

@@ -471,7 +471,7 @@ impl ConfigManagerModel {
         self.apply_preference_restrictions();
         self.main_config.preferences.close_to_tray = preferences.value("closeToTray".into(), true.into()).to_bool();
         self.main_config.preferences.show_monitor_notifications = preferences.value("showMonitorNotifications".into(), true.into()).to_bool();
-        let show_charts = preferences.value("showCharts".into(), true.into()).to_bool();
+        let show_charts = preferences.value("showCharts".into(), false.into()).to_bool();
         if self.main_config.preferences.show_charts != show_charts {
             self.main_config.preferences.show_charts = show_charts;
             self.showChartsChanged();

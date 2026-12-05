@@ -50,7 +50,7 @@ pub type RuntimeSecrets = HashMap<String, Secret>;
 static SECRET_FINGERPRINT_HASHER: OnceLock<RandomState> = OnceLock::new();
 pub const INTERNAL: &str = "internal";
 pub const INTERNAL_SIMPLE: &str = "internal-simple";
-pub const MIGRATION_VERSION: u16 = 9;
+pub const MIGRATION_VERSION: u16 = 8;
 
 #[derive(Serialize, Debug, Deserialize, Default, Clone)]
 #[serde(deny_unknown_fields)]
@@ -292,7 +292,7 @@ pub struct Preferences {
     pub close_to_tray: bool,
     #[serde(default = "DisplayOptions::default_to_true")]
     pub show_monitor_notifications: bool,
-    #[serde(default = "DisplayOptions::default_to_true")]
+    #[serde(default)]
     pub show_charts: bool,
     #[serde(default = "DisplayOptions::default_to_true")]
     pub show_chart_threshold_lines: bool,
@@ -1300,10 +1300,6 @@ impl Configuration {
                             }
                         }
                     }
-                }
-                8 => {
-                    // Charts were experimental and opt-in, but not anymore. Enable once for existing installs.
-                    main_config.preferences.show_charts = true;
                 }
                 _ => {}
             }

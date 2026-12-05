@@ -19,7 +19,8 @@ preferences:
   # How new secrets are stored on this machine: "keyring" or "plaintext".
   # Existing secrets keep their storage until re-entered. Remote core uses an encrypted secrets file instead.
   secrets_backend: "keyring"
-  show_charts: true
+  # Optional. Downloads the proprietary Light Metrics Server binary when enabled.
+  show_charts: false
 
 # Status-bar news feed (RSS/Atom). Configure from the status bar news menu.
 news:
