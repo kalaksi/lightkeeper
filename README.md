@@ -43,6 +43,7 @@ It gives a clear view of host resources and simplifies upgrades, monitoring, deb
 - Log viewer with regex search and hotkeys similar to less/vim.
 - Text file editor for editing remote files (with built-in editor or using CLI over SSH).
 - Follow console output for longer running commands such as container builds and package updates.
+- MCP support for AI-assisted monitoring and maintenance with access limits.
 
 ## Why
 Repeating the same SSH commands gets tiresome, even with shell history.
