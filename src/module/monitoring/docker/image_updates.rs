@@ -61,7 +61,7 @@ impl MonitoringModule for ImageUpdates {
         }
 
         let result = parent_result.multivalue.iter().map(|data_point| {
-            let image_repo_tag = data_point.command_params.get(1).unwrap();
+            let image_repo_tag = data_point.command_params.get(1).cloned().unwrap_or_default();
 
             if data_point.tags.contains(&String::from("Local")) ||
                image_repo_tag.is_empty() {
@@ -99,10 +99,10 @@ impl MonitoringModule for ImageUpdates {
 
         new_result.multivalue = new_result.multivalue.into_iter().enumerate().map(|(index, old_point)| {
             let mut new_point = old_point.clone();
-            let image_repo_tag = old_point.command_params.get(1).unwrap();
+            let image_repo_tag = old_point.command_params.get(1).cloned().unwrap_or_default();
 
             // Responses are in the same order as the connector messages in get_connector_messages.
-            let response = responses.get(index).unwrap();
+            let response = &responses[index];
 
             if response.is_error() {
                 new_point = DataPoint::empty_and_critical();
@@ -123,14 +123,19 @@ impl MonitoringModule for ImageUpdates {
                     .filter(|image_details| Architecture::from(&image_details.architecture) == host.platform.architecture)
                     .collect::<Vec<_>>();
 
-                if images_for_arch.len() >= 1 {
-                    // last_pushed is a string but because of the format sorting also works as string.
-                    images_for_arch.sort_by(|a, b| a.last_pushed.cmp(&b.last_pushed));
-                    let image_details = images_for_arch.last().unwrap();
-                    let last_pushed = NaiveDateTime::parse_from_str(image_details.last_pushed.as_str(), "%Y-%m-%dT%H:%M:%S.%fZ").unwrap().and_utc();
-                    let local_image_age = old_point.value.split_once(" ").unwrap().0.parse::<i64>().unwrap();
-                    // When local image was pulled.
-                    let last_pulled = Utc::now() - chrono::Duration::days(local_image_age);
+                // last_pushed is a string but because of the format sorting also works as string.
+                images_for_arch.sort_by(|a, b| a.last_pushed.cmp(&b.last_pushed));
+                let last_pushed = images_for_arch.last().and_then(|image_details| {
+                    NaiveDateTime::parse_from_str(image_details.last_pushed.as_str(), "%Y-%m-%dT%H:%M:%S.%fZ").ok()
+                });
+                // When local image was pulled.
+                let last_pulled = old_point.value.split_once(" ")
+                    .and_then(|(age, _)| age.parse::<i64>().ok())
+                    .and_then(chrono::Duration::try_days)
+                    .and_then(|age| Utc::now().checked_sub_signed(age));
+
+                if let (Some(last_pushed), Some(last_pulled)) = (last_pushed, last_pulled) {
+                    let last_pushed = last_pushed.and_utc();
 
                     if last_pushed > last_pulled {
                         // Retain old criticality if it was higher.

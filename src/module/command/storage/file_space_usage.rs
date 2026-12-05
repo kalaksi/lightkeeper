@@ -91,8 +91,9 @@ impl CommandModule for FileSpaceUsage {
 
         for line in lines {
             let mut parts = line.split_whitespace();
-            let size = parts.next().unwrap().parse::<u64>().unwrap();
-            let path = parts.next().unwrap();
+            let (Some(size), Some(path)) = (parts.next().and_then(|size| size.parse::<u64>().ok()), parts.next()) else {
+                return Err(format!("Invalid line: {}", line));
+            };
 
             // Trailing space is so that newline gets added properly since this is markdown.
             result_rows.push(format!("{} MB\t{}  ", size, path));

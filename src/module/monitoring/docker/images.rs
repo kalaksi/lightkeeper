@@ -108,7 +108,7 @@ impl MonitoringModule for Images {
 
             // TODO: make sure timezone is accounted for correctly?
             if let Ok(parsed_value) = point.value.parse::<i64>() {
-                let creation_time = Utc.timestamp_opt(parsed_value, 0).unwrap();
+                let creation_time = Utc.timestamp_opt(parsed_value, 0).single().unwrap_or_default();
                 let duration_days = Utc::now().signed_duration_since(creation_time).num_days();
 
                 if duration_days >= self.age_critical_threshold {

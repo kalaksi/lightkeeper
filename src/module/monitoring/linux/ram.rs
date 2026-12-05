@@ -75,8 +75,12 @@ impl MonitoringModule for Ram {
             return Err(response.message);
         }
 
-        let line = response.message.lines().filter(|line| line.contains("Mem:")).collect::<Vec<&str>>();
-        let parts = line[0].split_whitespace().collect::<Vec<&str>>();
+        let line = response.message.lines().find(|line| line.contains("Mem:"))
+            .ok_or_else(|| String::from("Unsupported platform"))?;
+        let parts = line.split_whitespace().collect::<Vec<&str>>();
+        if parts.len() < 7 {
+            return Err(String::from("Unsupported platform"));
+        }
 
         let total = parts[1].parse::<u32>().map_err(|_| String::from("Unsupported platform"))?;
         // used
@@ -85,7 +89,7 @@ impl MonitoringModule for Ram {
         // cache
         let available = parts[6].parse::<u32>().map_err(|_| String::from("Unsupported platform"))?;
 
-        let usage_percent = (total - available) as f32 / total as f32 * 100.0;
+        let usage_percent = total.saturating_sub(available) as f32 / total as f32 * 100.0;
 
         let criticality = if usage_percent >= self.threshold_critical {
             Criticality::Critical

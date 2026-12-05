@@ -119,9 +119,9 @@ impl UpdateAll {
 
         for line in response.message.lines() {
             if let Some(captures) = self.regex_install_counts.captures(line) {
-                let upgraded = captures.get(1).unwrap().as_str().parse::<u32>().unwrap();
-                let new = captures.get(2).unwrap().as_str().parse::<u32>().unwrap();
-                total_to_install = upgraded + new;
+                let upgraded = captures.get(1).unwrap().as_str().parse::<u32>().unwrap_or(0);
+                let new = captures.get(2).unwrap().as_str().parse::<u32>().unwrap_or(0);
+                total_to_install = upgraded.saturating_add(new);
                 break;
             }
         }

@@ -132,7 +132,7 @@ fn parse_units(host: &Host, message: &str) -> Result<Vec<UnitData>, String> {
     {
         // First 2 words are like: a(ssssssouso) 253
         let actual_content = message.splitn(3, " ").last().unwrap_or("");
-        let fields: Vec<&str> = actual_content[1..actual_content.len() - 1]
+        let fields: Vec<&str> = actual_content.get(1..actual_content.len().saturating_sub(1)).unwrap_or("")
             .split("\" ")
             .map(|field| field.trim_matches('"'))
             .collect();

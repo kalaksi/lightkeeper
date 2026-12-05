@@ -93,8 +93,8 @@ impl CommandModule for Build {
             let mut progress: u8 = 1;
             for line in response.message.lines().rev() {
                 if let Some(captures) = self.regex_step.captures(line) {
-                    let current = captures.get(1).unwrap().as_str().parse::<u8>().unwrap();
-                    let total = captures.get(2).unwrap().as_str().parse::<u8>().unwrap();
+                    let current = captures.get(1).unwrap().as_str().parse::<u8>().unwrap_or(0);
+                    let total = captures.get(2).unwrap().as_str().parse::<u8>().unwrap_or(0);
                     progress = (current as f32 / total as f32 * 100.0) as u8;
                     break;
                 }
