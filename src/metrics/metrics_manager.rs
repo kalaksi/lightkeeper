@@ -636,8 +636,10 @@ impl MetricsManager {
 /// Function to download a file using ureq.
 fn download_file(url: &str, access_token: &str, output_path: &Path) -> io::Result<()> {
     let agent = ureq::Agent::config_builder()
-        // Keep timeout short so it doesn't block startup too long in case there's no access to internet.
-        .timeout_global(Some(Duration::from_secs(3)))
+        // Keep connect timeout short so it doesn't block startup too long in case there's no access to internet.
+        // Body download gets more time so the binary can be downloaded on slower connections.
+        .timeout_connect(Some(Duration::from_secs(3)))
+        .timeout_global(Some(Duration::from_secs(120)))
         .build()
         .new_agent();
     let mut response = agent
