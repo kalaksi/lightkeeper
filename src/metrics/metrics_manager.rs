@@ -35,7 +35,7 @@ use crate::module::monitoring::DataPoint;
 const SERVICE_EXIT_WAIT_TIME: u64 = 2000;
 /// Extra wait after SIGTERM (flatpak-spawn needs time to forward it).
 const SERVICE_TERM_WAIT_TIME: u64 = 2000;
-const LMSERVER_VERSION: &str = "v0.4.6";
+const LMSERVER_VERSION: &str = "v0.4.7";
 
 pub struct MetricsManager {
     process_handle: Option<process::Child>,
