@@ -210,7 +210,9 @@ impl CommandHandler {
             log::warn!("[{}] Executing command \"{}\" despite missing platform info", host_id, command_id);
         }
 
-        let command = &commands[host_id][command_id];
+        let command = commands.get(host_id).and_then(|host_commands| host_commands.get(command_id)).ok_or_else(|| {
+            LkError::other(format!("Command '{}' not found for host '{}'", command_id, host_id))
+        })?;
         let parameters = self.resolve_custom_command_parameters(host_id, command_id, parameters)?;
 
         let messages = match get_command_connector_messages(&host, command, &parameters) {
@@ -280,7 +282,8 @@ impl CommandHandler {
     pub fn get_connector_message(&self, host_id: &String, command_id: &String) -> Option<String> {
         let commands = self.commands.lock().ok()?;
         let host = self.host_manager.borrow().try_get_host(host_id)?;
-        get_command_connector_messages(&host, &commands[host_id][command_id], &[]).ok()?.into_iter().next()
+        let command = commands.get(host_id)?.get(command_id)?;
+        get_command_connector_messages(&host, command, &[]).ok()?.into_iter().next()
     }
 
     pub fn download_editable_file(
@@ -294,7 +297,9 @@ impl CommandHandler {
             LkError::from(error)
         })?;
 
-        let command = &commands[host_id][command_id];
+        let command = commands.get(host_id).and_then(|host_commands| host_commands.get(command_id)).ok_or_else(|| {
+            LkError::other(format!("Command '{}' not found for host '{}'", command_id, host_id))
+        })?;
         let host = self.host_manager.borrow().try_get_host(host_id).ok_or_else(|| {
             LkError::other(format!("Host '{}' not found", host_id))
         })?;
@@ -340,7 +345,9 @@ impl CommandHandler {
             LkError::from(error)
         })?;
 
-        let command = &commands[host_id][command_id];
+        let command = commands.get(host_id).and_then(|host_commands| host_commands.get(command_id)).ok_or_else(|| {
+            LkError::other(format!("Command '{}' not found for host '{}'", command_id, host_id))
+        })?;
         let host = self.host_manager.borrow().try_get_host(host_id).ok_or_else(|| {
             LkError::other(format!("Host '{}' not found", host_id))
         })?;
@@ -591,7 +598,10 @@ impl CommandHandler {
             return;
         };
 
-        let command = &commands[host_id][command_id];
+        let Some(command) = commands.get(host_id).and_then(|host_commands| host_commands.get(command_id)) else {
+            log::error!("Command '{}' not found for host '{}'", command_id, host_id);
+            return;
+        };
         let Some(host) = self.host_manager.borrow().try_get_host(host_id) else {
             log::error!("Host '{}' not found", host_id);
             return;
