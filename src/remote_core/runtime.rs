@@ -256,6 +256,42 @@ impl CoreRuntime {
             .is_some_and(|effective| effective.mode != McpAccessMode::Off && effective.monitors.contains(monitor_id))
     }
 
+    /// MCP command parameters must begin with `command_params` of a data point currently reported by the
+    /// command's parent monitor, like GUI buttons do. Trailing parameters (user input, time ranges) are
+    /// left to module validation. Commands without a parent monitor take no target parameters.
+    pub fn mcp_command_parameters_allowed(&self, host_id: &str, command_id: &str, parameters: &[String]) -> bool {
+        if parameters.is_empty() {
+            return true;
+        }
+        let Some(command) = self.core.command_handler.get_command_for_host(&host_id.to_string(), &command_id.to_string())
+        else {
+            return false;
+        };
+        let parent_id = command.display_options.parent_id;
+        if parent_id.is_empty() {
+            return true;
+        }
+
+        let display_data = self.core.host_manager.borrow().get_display_data();
+        let Some(latest) = display_data
+            .hosts
+            .get(host_id)
+            .and_then(|host_display| host_display.host_state.monitor_data.get(&parent_id))
+            .and_then(|monitor_data| monitor_data.values.back())
+        else {
+            return false;
+        };
+
+        let mut pending = vec![latest];
+        while let Some(data_point) = pending.pop() {
+            if !data_point.command_params.is_empty() && parameters.starts_with(&data_point.command_params) {
+                return true;
+            }
+            pending.extend(data_point.multivalue.iter());
+        }
+        false
+    }
+
     pub fn mcp_allowed_command_ids(&self, host_id: &str) -> std::collections::BTreeSet<String> {
         self.mcp_effective_for_host(host_id)
             .map(|effective| effective.commands.clone())

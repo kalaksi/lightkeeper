@@ -142,6 +142,9 @@ impl HttpJwt {
         }
 
         let mut url = realm.unwrap().to_string();
+        if !url.starts_with("https://") {
+            return Err(LkError::other("JWT authentication realm must use HTTPS."));
+        }
     
         if !params.is_empty() {
             url.push_str("?");

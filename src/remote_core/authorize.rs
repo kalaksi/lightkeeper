@@ -60,8 +60,14 @@ fn authorize_mcp(
         | ClientMessage::RefreshMonitorsOfCategory { host_id, .. }
         | ClientMessage::GetMcpHostStatus { host_id, .. } => require_mcp_host(runtime, host_id),
         ClientMessage::CommandForHost { host_id, command_id, .. }
-        | ClientMessage::RefreshMonitorsForCommand { host_id, command_id, .. }
-        | ClientMessage::ExecuteCommand { host_id, command_id, .. } => require_mcp_command(runtime, host_id, command_id),
+        | ClientMessage::RefreshMonitorsForCommand { host_id, command_id, .. } => require_mcp_command(runtime, host_id, command_id),
+        ClientMessage::ExecuteCommand { host_id, command_id, parameters, .. } => {
+            require_mcp_command(runtime, host_id, command_id)?;
+            if !runtime.mcp_command_parameters_allowed(host_id, command_id, parameters) {
+                return Err(invalid_request(format!("invalid parameters for command '{command_id}'")));
+            }
+            Ok(())
+        }
         ClientMessage::InterruptInvocation { invocation_id, .. } => match invocation_ownership.get(invocation_id) {
             Some(owner) if *owner == client_id => Ok(()),
             _ => Err(invalid_request("MCP sessions may only interrupt their own invocations")),
