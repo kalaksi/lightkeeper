@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-use lightkeeper::utils::journalctl_json_to_rich_text;
+use lightkeeper::utils::{ansi_to_rich_text, journalctl_json_to_rich_text};
 
 #[test]
 fn formats_json_entry_fields() {
@@ -48,4 +48,16 @@ fn escapes_html_in_message() {
 fn passes_through_non_json_lines() {
     let output = journalctl_json_to_rich_text("not json <tag>");
     assert_eq!(output, "not json &lt;tag&gt;");
+}
+
+#[test]
+fn ansi_text_escapes_html() {
+    let output = ansi_to_rich_text("<a href=\"https://example.com\">x</a> & <img src=x>");
+    assert_eq!(output, "&lt;a href=&quot;https://example.com&quot;&gt;x&lt;/a&gt; &amp; &lt;img src=x&gt;");
+}
+
+#[test]
+fn ansi_colors_become_spans_and_other_sequences_are_stripped() {
+    let output = ansi_to_rich_text("\x1b[2K\x1b[1;31mfail\x1b[0m <b>");
+    assert_eq!(output, r#"<span style="font-weight:bold;color:red">fail</span> &lt;b&gt;"#);
 }
