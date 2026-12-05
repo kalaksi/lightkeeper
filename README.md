@@ -197,7 +197,10 @@ Release binaries for `lightkeeper-core` are attached to
 # MCP
 `lightkeeper-mcp` lets AI assistants monitor or manage hosts through `lightkeeper-core` over a restricted `mcp.sock`.  
 Host access can be limited to read-only operations or to specific modules per-host. See the MCP settings tab in Lightkeeper's preferences dialog.  
-Documentation for setup tips: [doc/lightkeeper-mcp.md](doc/lightkeeper-mcp.md).
+
+MCP requires a running standalone `lightkeeper-core`, either on the same machine as the MCP client
+or on another host. The backend embedded in the desktop app does not expose `mcp.sock`.
+See the [Lightkeeper MCP README](lightkeeper-mcp/README.md) for installation and setup.
 
 # Debug logging
 Log levels are controlled with environment variable `RUST_LOG`, so use `RUST_LOG=debug`.

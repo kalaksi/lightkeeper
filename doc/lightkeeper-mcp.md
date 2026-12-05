@@ -1,11 +1,33 @@
 # Lightkeeper MCP
 
-`lightkeeper-mcp` is an MCP server for AI assistants. It talks to `lightkeeper-core` over a restricted
-Unix socket (`mcp.sock`), not full-access `core.sock`.
+For downloads and installation instructions, see the [`lightkeeper-mcp` repository](https://github.com/kalaksi/lightkeeper-mcp).
 
-Enable MCP in Preferences, then restart `lightkeeper-core`.
+MCP requires a standalone `lightkeeper-core`, even when the MCP client runs on the same machine.
+The desktop app's embedded backend does not expose the restricted `mcp.sock` socket, and MCP does
+not use the full-access `core.sock`. In **Preferences > MCP**, enable MCP and configure host access,
+then restart `lightkeeper-core`.
 
-## Dedicated account on the core host
+## Client configuration
+
+`lightkeeper-mcp` has no config file of its own. MCP clients start it as a stdio process and pass
+settings through environment variables in their `mcpServers` entry.
+
+In **Preferences > MCP**, select **Copy client config...** and paste the snippet into your MCP client's
+configuration. Set `command` to the installed binary's path, or use `lightkeeper-mcp` if it's on the
+client's `PATH`.
+
+### Local core
+
+Leave `LIGHTKEEPER_MCP_SSH_HOST` unset. Run the MCP client under an account that can access `mcp.sock`;
+it does not need access to `core.sock`. Set `LIGHTKEEPER_MCP_SOCKET` only if you need to override the
+default path listed below.
+
+### Remote core
+
+Fill in the SSH settings and the absolute path to `mcp.sock` on the core host. If you've already
+connected to the core host with Lightkeeper GUI, some fields will be filled in for you.
+
+#### Dedicated account on the core host
 
 Ideally, create a group and user that can reach `mcp.sock` only:
 
@@ -14,7 +36,8 @@ groupadd lightkeeper-mcp
 useradd -r -m -s /usr/sbin/nologin -g lightkeeper-mcp lightkeeper-mcp
 ```
 
-The group name must match `mcp_access.socket_group` in core config (default `lightkeeper-mcp`).
+The `lightkeeper-core` account owns `mcp.sock`, and the group configured by
+`mcp_access.socket_group` (default `lightkeeper-mcp`) has read-write access to it.
 With Docker, set the same GID in `group_add` and `LIGHTKEEPER_MCP_SOCKET_GROUP` (see
 [docker-compose.yml](../packaging/lightkeeper-core/docker-compose.yml)).
 
@@ -29,14 +52,7 @@ restrict,port-forwarding,permitlisten="127.0.0.1:9",command="/usr/sbin/nologin" 
 `permitlisten` points remote TCP forwarding at an unused port (effectively disabled). Local TCP
 forwarding stays enabled, since OpenSSH denies the socket forwarding `lightkeeper-mcp` needs without it.
 
-## Client configuration
-
-`lightkeeper-mcp` has no config file of its own. MCP clients start it as a stdio process and pass
-settings through environment variables in their `mcpServers` entry.
-
-In Preferences -> MCP, use **Copy client config...** for a ready snippet, then point `command` at the
-installed binary and fill in empty fields. If you have connected to the core host with Lightkeeper GUI,
-some of the fields have been automatically filled.
+#### SSH authentication and example
 
 `lightkeeper-mcp` will first try the key file (unlocked with the passphrase file/env if set), then
 ssh-agent for the matching identity (`<key>.pub`), then the password file.
@@ -60,8 +76,6 @@ Example MCP configuration:
   }
 }
 ```
-
-If `LIGHTKEEPER_MCP_SSH_HOST` is unset, `lightkeeper-mcp` connects to a Unix socket on the local host.
 
 ### Environment variables
 
