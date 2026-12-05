@@ -435,26 +435,13 @@ impl CommandHandler {
             .get(host_id)
             .and_then(|host_commands| host_commands.get(command_id))
             .ok_or_else(|| LkError::other(format!("Command '{}' not found for host '{}'", command_id, host_id)))?;
+        if command_module.get_connector_spec().as_ref().map(|spec| spec.id.as_str()) == Some("local-command") {
+            return Err(LkError::other("Interactive terminals are not supported for local commands"));
+        }
         let host = self.host_manager.borrow().try_get_host(host_id)
             .ok_or_else(|| LkError::other(format!("Host '{}' not found", host_id)))?;
         let parameters = self.resolve_custom_command_parameters(host_id, command_id, parameters)?;
         let connector_messages = get_command_connector_messages(&host, command_module, &parameters)?;
-
-        if command_module.get_connector_spec().as_ref().map(|spec| spec.id.as_str()) == Some("local-command") {
-            let script = connector_messages
-                .first()
-                .ok_or_else(|| LkError::other("Local command produced no connector message"))?
-                .clone();
-            return Ok(RemoteShellPlan {
-                local_on_core: true,
-                address: String::new(),
-                ssh: RsyncSsh::new(&HashMap::new()),
-                agent_public_key_path: None,
-                identity_agent: None,
-                allocate_tty: false,
-                remote_command: vec![script],
-            });
-        }
 
         let (address, ssh, agent_public_key_path, identity_agent) = self.remote_shell_ssh_plan(&host)?;
         Ok(RemoteShellPlan {
@@ -1079,19 +1066,11 @@ impl CommandHandler {
     }
 }
 
-/// Assembles an interactive shell/editor command from plan data. Always uses desktop-owned binaries
-/// (`ssh` or `bash`); the plan only supplies connection data and remote argv / script.
+/// Assembles an interactive shell/editor command from plan data. Always uses desktop-owned `ssh`;
+/// the plan only supplies connection data and remote argv.
 pub fn shell_command_from_plan(plan: &RemoteShellPlan) -> Result<ShellCommand, LkError> {
     if plan.local_on_core {
-        let script = plan
-            .remote_command
-            .first()
-            .filter(|value| !value.is_empty())
-            .ok_or_else(|| LkError::other("Local-on-core shell plan has no script"))?;
-        if plan.remote_command.len() != 1 {
-            return Err(LkError::other("Local-on-core shell plan must have exactly one script"));
-        }
-        return Ok(ShellCommand::new_from(vec!["bash", "-c", script.as_str()]));
+        return Err(LkError::other("Local-on-core shell plans are not supported"));
     }
 
     // ssh takes the host as its own argv; bare or bracketed IPv6 are both fine.

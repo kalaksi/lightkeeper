@@ -134,7 +134,6 @@ fn desktop_shell_rejects_malicious_plan() {
 
     let mut plan = shell_plan();
     plan.local_on_core = true;
-    plan.remote_command = vec![String::from("true"), String::from("extra")];
     assert!(build_desktop_shell_command(&profile, &plan).is_err());
 }
 

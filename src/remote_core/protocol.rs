@@ -415,7 +415,8 @@ pub enum ServerMessage {
 /// Only plain data is sent so the desktop builds (and validates) all commands itself.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct RemoteShellPlan {
-    /// Run `bash -c` on the core host (local-command modules) instead of SSH to a managed host.
+    /// Kept for wire compatibility. Formerly ran `bash -c` on the core host; desktop now rejects plans setting it.
+    // TODO: remove when PROTOCOL_MINOR_MIN moves past 19.
     pub local_on_core: bool,
     pub address: String,
     pub ssh: RsyncSsh,
@@ -424,7 +425,7 @@ pub struct RemoteShellPlan {
     /// `SSH_AUTH_SOCK` value for `-o IdentityAgent=` (core-local when nested through SSH).
     pub identity_agent: Option<String>,
     pub allocate_tty: bool,
-    /// For SSH: argv after the host destination. For `local_on_core`: single script for `bash -c`.
+    /// Argv after the host destination.
     pub remote_command: Vec<String>,
 }
 

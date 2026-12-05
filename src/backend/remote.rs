@@ -1475,7 +1475,7 @@ fn build_desktop_shell_command_with_maps(
             *identity_agent = rewrite_path_value(identity_agent, host_path_maps);
         }
     }
-    else if !plan.local_on_core {
+    else {
         // Local socket: OpenSSH runs on the desktop, so ignore core-local known_hosts paths.
         plan.ssh.custom_known_hosts_path =
             Some(ssh_auth::known_hosts_path(None).map_err(|error| LkError::other(error.to_ui_message()))?);
