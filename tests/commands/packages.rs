@@ -93,7 +93,7 @@ fn test_update_all_error() {
 #[test]
 fn test_update_success() {
     let new_stub_ssh = |_settings: &HashMap<String, String>| {
-        StubSsh2::new(r#"'sudo' 'apt' '--only-upgrade' '-y' 'install' 'docker-ce'"#,
+        StubSsh2::new(r#"'sudo' 'apt' '--only-upgrade' '-y' 'install' '--' 'docker-ce'"#,
 r#"Reading package lists... Done
 Building dependency tree... Done
 Reading state information... Done
@@ -133,7 +133,7 @@ Processing triggers for man-db (2.10.2-1) ..."#, 0)
 #[test]
 fn test_update_error() {
     let new_stub_ssh = |_settings: &HashMap<String, String>| {
-        StubSsh2::new(r#"'sudo' 'apt' '--only-upgrade' '-y' 'install' 'nonexistent-package'"#,
+        StubSsh2::new(r#"'sudo' 'apt' '--only-upgrade' '-y' 'install' '--' 'nonexistent-package'"#,
             "E: Unable to locate package nonexistent-package", 1)
     };
 
