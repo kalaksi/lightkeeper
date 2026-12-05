@@ -12,6 +12,7 @@ use crate::module::connection::ResponseMessage;
 use crate::module::*;
 use crate::module::command::*;
 use crate::utils::ShellCommand;
+use crate::utils::string_validation;
 use lightkeeper_module::command_module;
 
 #[command_module(
@@ -20,6 +21,7 @@ use lightkeeper_module::command_module;
     description="Create a directory on the remote host.",
     uses_sudo=true,
     access="write",
+    exclude_from_mcp=true,
 )]
 pub struct FileBrowserMkdir {
 }
@@ -52,11 +54,11 @@ impl CommandModule for FileBrowserMkdir {
         let parent_dir = parameters.first().ok_or(LkError::other("No parent directory specified"))?;
         let folder_name = parameters.get(1).ok_or(LkError::other("No folder name specified"))?;
 
-        if parent_dir.is_empty() {
-            return Err(LkError::other("Parent directory is empty"));
+        if !string_validation::is_safe_path_argument(parent_dir) {
+            return Err(LkError::invalid_parameter("Invalid parent directory", parent_dir));
         }
-        if folder_name.is_empty() {
-            return Err(LkError::other("Folder name is empty"));
+        if !string_validation::is_safe_path_segment(folder_name) {
+            return Err(LkError::invalid_parameter("Invalid folder name", folder_name));
         }
 
         let new_path = Path::new(parent_dir).join(folder_name);

@@ -55,7 +55,9 @@ impl CommandModule for Pull {
             return Err(LkError::other("Image has no tag and can not be pulled."));
         }
 
-        if !string_validation::is_alphanumeric_with(&image_repo_tag, ":/._-") {
+        if !string_validation::is_ascii_alphanumeric_with(&image_repo_tag, ":/._-")
+            || string_validation::begins_with_dash(&image_repo_tag)
+        {
             return Err(LkError::invalid_parameter("Invalid image name", &image_repo_tag));
         }
 
@@ -63,7 +65,7 @@ impl CommandModule for Pull {
         command.use_sudo = !host.is_root;
 
         if host.platform.os == platform_info::OperatingSystem::Linux {
-            command.arguments(vec!["docker", "pull", &image_repo_tag]);
+            command.arguments(vec!["docker", "pull", "--", &image_repo_tag]);
             Ok(command.to_string())
         }
         else {

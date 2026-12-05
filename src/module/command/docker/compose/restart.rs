@@ -11,6 +11,7 @@ use crate::host::*;
 use crate::module::*;
 use crate::module::command::*;
 use crate::utils::ShellCommand;
+use crate::utils::string_validation;
 use lightkeeper_module::command_module;
 
 #[command_module(
@@ -51,6 +52,9 @@ impl CommandModule for Restart {
 
     fn get_connector_message(&self, host: Host, parameters: Vec<String>) -> Result<String, LkError> {
         let compose_file = parameters.first().ok_or_else(LkError::missing_parameter)?;
+        if !string_validation::is_safe_path_argument(compose_file) {
+            return Err(LkError::invalid_parameter("Invalid compose file path", compose_file));
+        }
 
         let mut command = ShellCommand::new();
         command.use_sudo = !host.is_root;
@@ -58,6 +62,11 @@ impl CommandModule for Restart {
         if host.platform.os == platform_info::OperatingSystem::Linux {
             command.arguments(vec!["docker", "compose", "-f", compose_file, "restart"]);
             if let Some(service_name) = parameters.get(2) {
+                if !string_validation::is_ascii_alphanumeric_with(service_name, "._-")
+                    || string_validation::begins_with_dash(service_name)
+                {
+                    return Err(LkError::invalid_parameter("Invalid service name", service_name));
+                }
                 command.argument(service_name);
             }
         }

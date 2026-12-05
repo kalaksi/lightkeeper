@@ -12,6 +12,7 @@ use crate::module::connection::ResponseMessage;
 use crate::module::*;
 use crate::module::command::{UIAction, *};
 use crate::utils::ShellCommand;
+use crate::utils::string_validation;
 use lightkeeper_module::command_module;
 
 #[command_module(
@@ -20,6 +21,7 @@ use lightkeeper_module::command_module;
     description="Upload local files with rsync.",
     uses_sudo=true,
     access="write",
+    exclude_from_mcp=true,
 )]
 pub struct FileBrowserUpload {
     ssh: download::RsyncSsh,
@@ -58,8 +60,11 @@ impl CommandModule for FileBrowserUpload {
         let local_path = parameters.first().ok_or(LkError::other("No local path specified"))?;
         let remote_path = parameters.get(1).ok_or(LkError::other("No remote path specified"))?;
 
-        if local_path.is_empty() {
-            return Err(LkError::other("Local path is empty"));
+        if local_path.is_empty()
+            || string_validation::begins_with_dash(local_path)
+            || local_path.contains(|c: char| c.is_control())
+        {
+            return Err(LkError::invalid_parameter("Invalid local path", local_path));
         }
         if remote_path.is_empty() {
             return Err(LkError::other("Remote path is empty"));
@@ -76,7 +81,9 @@ impl CommandModule for FileBrowserUpload {
         if host.should_use_sudo() {
             command.argument("--rsync-path=sudo rsync");
         }
-        command.arguments(vec![local_path.clone(), remote_spec]);
+        command.argument("--");
+        command.argument(local_path);
+        command.argument(remote_spec);
 
         Ok(command.to_string())
     }

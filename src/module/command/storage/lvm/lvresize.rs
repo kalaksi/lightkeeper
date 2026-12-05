@@ -59,6 +59,9 @@ impl CommandModule for LVResize {
         let _lv_name = parameters.get(2).ok_or_else(LkError::missing_parameter)?;
         let _lv_size = parameters.get(3).ok_or_else(LkError::missing_parameter)?;
         let new_size = crate::utils::remove_whitespace(parameters.get(4).ok_or_else(LkError::missing_parameter)?);
+        if !string_validation::is_safe_path_argument(lv_path) {
+            return Err(LkError::invalid_parameter("Invalid LV path", lv_path));
+        }
 
         let mut command = ShellCommand::new();
         command.use_sudo = !host.is_root;
@@ -74,7 +77,7 @@ impl CommandModule for LVResize {
                 host.platform.is_same_or_greater(platform_info::Flavor::AmazonLinux, "2") ||
                 host.platform.is_same_or_greater(platform_info::Flavor::NixOS, "20") {
 
-            command.arguments(vec!["lvresize", "--size", &new_size, lv_path]);
+            command.arguments(vec!["lvresize", "--size", &new_size, "--", lv_path]);
             Ok(command.to_string())
         }
         else {

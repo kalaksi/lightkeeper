@@ -11,6 +11,7 @@ use crate::module::connection::ResponseMessage;
 use crate::module::*;
 use crate::module::command::*;
 use crate::utils::ShellCommand;
+use crate::utils::string_validation;
 use lightkeeper_module::command_module;
 
 #[command_module(
@@ -19,6 +20,7 @@ use lightkeeper_module::command_module;
     description="Remove files on the remote host.",
     uses_sudo=true,
     access="delete",
+    exclude_from_mcp=true,
 )]
 pub struct FileBrowserRm {
 }
@@ -52,8 +54,8 @@ impl CommandModule for FileBrowserRm {
             return Err(LkError::other("No paths specified"));
         }
         for path in &parameters {
-            if path.len() < 2 {
-                return Err(LkError::other("Invalid path in list"));
+            if path.len() < 2 || !string_validation::is_safe_path_argument(path) {
+                return Err(LkError::invalid_parameter("Invalid path", path));
             }
         }
 

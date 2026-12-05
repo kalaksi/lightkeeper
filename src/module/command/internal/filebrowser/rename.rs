@@ -12,6 +12,7 @@ use crate::module::connection::ResponseMessage;
 use crate::module::*;
 use crate::module::command::*;
 use crate::utils::ShellCommand;
+use crate::utils::string_validation;
 use lightkeeper_module::command_module;
 
 #[command_module(
@@ -20,6 +21,7 @@ use lightkeeper_module::command_module;
     description="Rename a file or directory on the remote host.",
     uses_sudo=true,
     access="write",
+    exclude_from_mcp=true,
 )]
 pub struct FileBrowserRename {
 }
@@ -53,11 +55,11 @@ impl CommandModule for FileBrowserRename {
         let old_path = parameters.first().ok_or(LkError::other("No path specified"))?;
         let new_name = parameters.get(1).ok_or(LkError::other("No new name specified"))?;
 
-        if old_path.is_empty() {
-            return Err(LkError::other("Path is empty"));
+        if !string_validation::is_safe_path_argument(old_path) {
+            return Err(LkError::invalid_parameter("Invalid path", old_path));
         }
-        if new_name.is_empty() {
-            return Err(LkError::other("New name is empty"));
+        if !string_validation::is_safe_path_segment(new_name) {
+            return Err(LkError::invalid_parameter("Invalid new name", new_name));
         }
 
         let new_path = Path::new(old_path)
@@ -68,7 +70,7 @@ impl CommandModule for FileBrowserRename {
 
         let mut command = ShellCommand::new();
         command.use_sudo = host.should_use_sudo();
-        command.arguments(vec!["mv", "-n", old_path, &new_path_str]);
+        command.arguments(vec!["mv", "-n", "--", old_path, &new_path_str]);
 
         Ok(command.to_string())
     }

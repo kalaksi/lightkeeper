@@ -60,11 +60,13 @@ impl CommandModule for Inspect {
         let mut command = ShellCommand::new();
         command.use_sudo = self.as_root && !host.is_root;
 
-        if !string_validation::is_alphanumeric_with(target_id, &"-_") {
+        if !string_validation::is_ascii_alphanumeric_with(target_id, "-_")
+            || string_validation::begins_with_dash(target_id)
+        {
             Err(LkError::invalid_parameter("Invalid container ID", target_id))
         }
         else if host.platform.os == platform_info::OperatingSystem::Linux {
-            command.arguments(vec!["podman", "inspect", target_id]);
+            command.arguments(vec!["podman", "inspect", "--", target_id]);
             Ok(command.to_string())
         }
         else {

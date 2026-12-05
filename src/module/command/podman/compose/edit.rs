@@ -9,6 +9,7 @@ use crate::frontend;
 use crate::host::*;
 use crate::module::*;
 use crate::module::command::*;
+use crate::utils::string_validation;
 use lightkeeper_module::command_module;
 
 #[command_module(
@@ -49,6 +50,9 @@ impl CommandModule for Edit {
 
     fn get_connector_message(&self, _host: Host, parameters: Vec<String>) -> Result<String, LkError> {
         let compose_file = parameters.first().ok_or_else(LkError::missing_parameter)?.clone();
+        if !string_validation::is_safe_path_argument(&compose_file) {
+            return Err(LkError::invalid_parameter("Invalid compose file path", &compose_file));
+        }
         Ok(compose_file)
     }
 }

@@ -12,6 +12,7 @@ use crate::module::connection::ResponseMessage;
 use crate::module::*;
 use crate::module::command::{UIAction, *};
 use crate::utils::sh_single_quoted;
+use crate::utils::string_validation;
 use lightkeeper_module::command_module;
 
 #[command_module(
@@ -20,6 +21,7 @@ use lightkeeper_module::command_module;
     description="Move files or directories on the remote host.",
     uses_sudo=true,
     access="write",
+    exclude_from_mcp=true,
 )]
 pub struct FileBrowserMove {
 }
@@ -57,12 +59,12 @@ impl CommandModule for FileBrowserMove {
         }
         let destination = parameters.first().ok_or(LkError::other("No destination specified"))?;
         let sources = &parameters[1..];
-        if destination.is_empty() {
-            return Err(LkError::other("Destination is empty"));
+        if !string_validation::is_safe_path_argument(destination) {
+            return Err(LkError::invalid_parameter("Invalid destination", destination));
         }
         for source in sources {
-            if source.is_empty() {
-                return Err(LkError::other("Empty source path"));
+            if !string_validation::is_safe_path_argument(source) {
+                return Err(LkError::invalid_parameter("Invalid source path", source));
             }
         }
 

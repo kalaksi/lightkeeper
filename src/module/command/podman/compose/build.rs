@@ -12,6 +12,7 @@ use crate::host::*;
 use crate::module::*;
 use crate::module::command::*;
 use crate::utils::ShellCommand;
+use crate::utils::string_validation;
 use lightkeeper_module::command_module;
 
 
@@ -63,7 +64,15 @@ impl CommandModule for Build {
 
     fn get_connector_message(&self, host: Host, parameters: Vec<String>) -> Result<String, LkError> {
         let compose_file = parameters.first().ok_or_else(LkError::missing_parameter)?;
+        if !string_validation::is_safe_path_argument(compose_file) {
+            return Err(LkError::invalid_parameter("Invalid compose file path", compose_file));
+        }
         let service_name = parameters.get(2).ok_or_else(LkError::missing_parameter)?;
+        if !string_validation::is_ascii_alphanumeric_with(service_name, "._-")
+            || string_validation::begins_with_dash(service_name)
+        {
+            return Err(LkError::invalid_parameter("Invalid service name", service_name));
+        }
 
         let mut command = ShellCommand::new();
         command.use_sudo = self.as_root && !host.is_root;

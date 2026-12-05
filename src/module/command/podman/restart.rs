@@ -62,7 +62,7 @@ impl CommandModule for Restart {
             Err(LkError::invalid_parameter("Invalid container ID", target_id))
         }
         else if host.platform.os == platform_info::OperatingSystem::Linux {
-            command.arguments(vec!["podman", "restart", target_id]);
+            command.arguments(vec!["podman", "restart", "--", target_id]);
             Ok(command.to_string())
         }
         else {

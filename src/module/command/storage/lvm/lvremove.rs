@@ -11,6 +11,7 @@ use crate::module::connection::ResponseMessage;
 use crate::module::*;
 use crate::module::command::*;
 use crate::utils::ShellCommand;
+use crate::utils::string_validation;
 use lightkeeper_module::command_module;
 
 
@@ -53,6 +54,9 @@ impl CommandModule for LVRemove {
         let _vg_name = parameters.get(1).ok_or_else(LkError::missing_parameter)?;
         let _lv_name = parameters.get(2).ok_or_else(LkError::missing_parameter)?;
         let _lv_size = parameters.get(3).ok_or_else(LkError::missing_parameter)?;
+        if !string_validation::is_safe_path_argument(lv_path) {
+            return Err(LkError::invalid_parameter("Invalid LV path", lv_path));
+        }
 
         let mut command = ShellCommand::new();
         command.use_sudo = !host.is_root;
@@ -65,7 +69,7 @@ impl CommandModule for LVRemove {
            host.platform.is_same_or_greater(platform_info::Flavor::AmazonLinux, "2") ||
            host.platform.is_same_or_greater(platform_info::Flavor::NixOS, "20") {
 
-            command.arguments(vec!["lvremove", "-y", lv_path]);
+            command.arguments(vec!["lvremove", "-y", "--", lv_path]);
             Ok(command.to_string())
         }
         else {

@@ -10,6 +10,7 @@ use crate::host::*;
 use crate::module::*;
 use crate::module::command::*;
 use crate::utils::ShellCommand;
+use crate::utils::string_validation;
 use lightkeeper_module::command_module;
 
 #[command_module(
@@ -56,8 +57,16 @@ impl CommandModule for Logs {
 
     fn get_connector_message(&self, host: Host, parameters: Vec<String>) -> Result<String, LkError> {
         let compose_file = parameters.get(0).ok_or_else(LkError::missing_parameter)?;
+        if !string_validation::is_safe_path_argument(compose_file) {
+            return Err(LkError::invalid_parameter("Invalid compose file path", compose_file));
+        }
         // let project = parameters.get(1).unwrap();
         let service_name = parameters.get(2).ok_or_else(LkError::missing_parameter)?;
+        if !string_validation::is_ascii_alphanumeric_with(service_name, "._-")
+            || string_validation::begins_with_dash(service_name)
+        {
+            return Err(LkError::invalid_parameter("Invalid service name", service_name));
+        }
         // let start_time = parameters.get(3).cloned().unwrap_or(String::from(""));
         // let end_time = parameters.get(4).cloned().unwrap_or(String::from(""));
         // let page_number = parameters.get(5).unwrap_or(&String::from("")).parse::<i32>().unwrap_or(1);

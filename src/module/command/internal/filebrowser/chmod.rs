@@ -11,6 +11,7 @@ use crate::module::connection::ResponseMessage;
 use crate::module::*;
 use crate::module::command::*;
 use crate::utils::ShellCommand;
+use crate::utils::string_validation;
 use lightkeeper_module::command_module;
 
 #[command_module(
@@ -19,6 +20,7 @@ use lightkeeper_module::command_module;
     description="Change file permissions on the remote host.",
     uses_sudo=true,
     access="write",
+    exclude_from_mcp=true,
 )]
 pub struct FileBrowserChmod {
 }
@@ -56,11 +58,26 @@ impl CommandModule for FileBrowserChmod {
         let group = parameters.get(3).map(|value| value.as_str()).unwrap_or("");
         let ownership_requested = parameters.len() >= 4;
 
-        if path.is_empty() {
-            return Err(LkError::other("Path is empty"));
+        if !string_validation::is_safe_path_argument(path) {
+            return Err(LkError::invalid_parameter("Invalid path", path));
         }
-        if mode.is_empty() {
-            return Err(LkError::other("Mode is empty"));
+        if mode.is_empty()
+            || string_validation::begins_with_dash(mode)
+            || !string_validation::is_ascii_alphanumeric_with(mode, "+-=,")
+        {
+            return Err(LkError::invalid_parameter("Invalid mode", mode));
+        }
+        if !owner.is_empty()
+            && (string_validation::begins_with_dash(owner)
+                || !string_validation::is_ascii_alphanumeric_with(owner, "._-"))
+        {
+            return Err(LkError::invalid_parameter("Invalid owner", owner));
+        }
+        if !group.is_empty()
+            && (string_validation::begins_with_dash(group)
+                || !string_validation::is_ascii_alphanumeric_with(group, "._-"))
+        {
+            return Err(LkError::invalid_parameter("Invalid group", group));
         }
 
         // GNU chmod keeps directory setuid/setgid unless a 4-digit mode that
@@ -78,7 +95,7 @@ impl CommandModule for FileBrowserChmod {
 
         let mut command = ShellCommand::new();
         command.use_sudo = host.should_use_sudo();
-        command.arguments(vec!["chmod", &chmod_mode, path]);
+        command.arguments(vec!["chmod", "--", &chmod_mode, path]);
 
         // chown can overwrite special bits that were set with chmod, so need to guarantee order here.
         if ownership_requested {
@@ -97,7 +114,7 @@ impl CommandModule for FileBrowserChmod {
 
             let mut chown_command = ShellCommand::new();
             chown_command.use_sudo = host.should_use_sudo();
-            chown_command.arguments(vec!["chown", &owner_group, path]);
+            chown_command.arguments(vec!["chown", "--", &owner_group, path]);
 
             return Ok(format!("{} && {}", chown_command.to_string(), command.to_string()));
         }

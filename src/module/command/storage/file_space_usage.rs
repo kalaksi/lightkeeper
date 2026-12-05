@@ -11,6 +11,7 @@ use crate::module::connection::ResponseMessage;
 use crate::module::*;
 use crate::module::command::*;
 use crate::utils::ShellCommand;
+use crate::utils::string_validation;
 use lightkeeper_module::command_module;
 
 
@@ -59,12 +60,15 @@ impl CommandModule for FileSpaceUsage {
 
     fn get_connector_message(&self, host: Host, parameters: Vec<String>) -> Result<String, LkError> {
         let mountpoint = parameters.first().ok_or_else(LkError::missing_parameter)?;
+        if !string_validation::is_safe_path_argument(mountpoint) {
+            return Err(LkError::invalid_parameter("Invalid mountpoint", mountpoint));
+        }
 
         let mut command = ShellCommand::new();
         command.use_sudo = !host.is_root;
 
         if host.platform.os == platform_info::OperatingSystem::Linux {
-            command.arguments(vec!["du", "-x", "--block-size=1MB", mountpoint])
+            command.arguments(vec!["du", "-x", "--block-size=1MB", "--", mountpoint])
                    .pipe_to(vec!["sort", "-rn"])
                    .pipe_to(vec!["head", "-n", self.line_count.to_string().as_str()]);
             Ok(command.to_string())

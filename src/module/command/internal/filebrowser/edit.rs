@@ -46,8 +46,8 @@ impl CommandModule for FileBrowserEdit {
 
     fn get_connector_message(&self, _host: Host, parameters: Vec<String>) -> Result<String, LkError> {
         let path = parameters.first().ok_or(LkError::other("No path specified"))?.clone();
-        if path.is_empty() {
-            return Err(LkError::other("Path is empty"));
+        if !crate::utils::string_validation::is_safe_path_argument(&path) {
+            return Err(LkError::invalid_parameter("Invalid path", &path));
         }
         Ok(path)
     }

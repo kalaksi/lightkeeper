@@ -24,6 +24,7 @@ use lightkeeper_module::command_module;
     description="Download remote files with rsync.",
     uses_sudo=true,
     access="write",
+    exclude_from_mcp=true,
 )]
 pub struct FileBrowserDownload {
     ssh: RsyncSsh,
@@ -74,8 +75,11 @@ impl CommandModule for FileBrowserDownload {
         if remote_path.is_empty() {
             return Err(LkError::other("Remote path is empty"));
         }
-        if local_path.is_empty() {
-            return Err(LkError::other("Local path is empty"));
+        if local_path.is_empty()
+            || begins_with_dash(local_path)
+            || local_path.contains(|c: char| c.is_control())
+        {
+            return Err(LkError::invalid_parameter("Invalid local path", local_path));
         }
 
         let remote_spec = self.ssh.remote_spec(&host.get_address(), remote_path, false)?;
@@ -88,7 +92,9 @@ impl CommandModule for FileBrowserDownload {
         if host.should_use_sudo() {
             command.argument("--rsync-path=sudo rsync");
         }
-        command.arguments(vec![remote_spec, local_path.clone()]);
+        command.argument("--");
+        command.argument(remote_spec);
+        command.argument(local_path);
 
         Ok(command.to_string())
     }

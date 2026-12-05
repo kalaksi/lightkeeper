@@ -11,6 +11,7 @@ use crate::module::connection::ResponseMessage;
 use crate::module::*;
 use crate::module::command::*;
 use crate::utils::ShellCommand;
+use crate::utils::string_validation;
 use lightkeeper_module::command_module;
 
 #[command_module(
@@ -19,6 +20,7 @@ use lightkeeper_module::command_module;
     description="Change file ownership on the remote host.",
     uses_sudo=true,
     access="write",
+    exclude_from_mcp=true,
 )]
 pub struct FileBrowserChown {
 }
@@ -53,8 +55,20 @@ impl CommandModule for FileBrowserChown {
         let owner = parameters.get(1).map(|s| s.as_str()).unwrap_or("");
         let group = parameters.get(2).map(|s| s.as_str()).unwrap_or("");
 
-        if path.is_empty() {
-            return Err(LkError::other("Path is empty"));
+        if !string_validation::is_safe_path_argument(path) {
+            return Err(LkError::invalid_parameter("Invalid path", path));
+        }
+        if !owner.is_empty()
+            && (string_validation::begins_with_dash(owner)
+                || !string_validation::is_ascii_alphanumeric_with(owner, "._-"))
+        {
+            return Err(LkError::invalid_parameter("Invalid owner", owner));
+        }
+        if !group.is_empty()
+            && (string_validation::begins_with_dash(group)
+                || !string_validation::is_ascii_alphanumeric_with(group, "._-"))
+        {
+            return Err(LkError::invalid_parameter("Invalid group", group));
         }
 
         let owner_group = if !owner.is_empty() && !group.is_empty() {
@@ -72,7 +86,7 @@ impl CommandModule for FileBrowserChown {
 
         let mut command = ShellCommand::new();
         command.use_sudo = host.should_use_sudo();
-        command.arguments(vec!["chown", &owner_group, path]);
+        command.arguments(vec!["chown", "--", &owner_group, path]);
 
         Ok(command.to_string())
     }

@@ -12,6 +12,7 @@ use crate::module::connection::ResponseMessage;
 use crate::module::*;
 use crate::module::command::{UIAction, *};
 use crate::utils::ShellCommand;
+use crate::utils::string_validation;
 use lightkeeper_module::command_module;
 
 #[command_module(
@@ -20,6 +21,7 @@ use lightkeeper_module::command_module;
     description="Copy files or directories on the remote host with rsync.",
     uses_sudo=true,
     access="write",
+    exclude_from_mcp=true,
 )]
 pub struct FileBrowserCopy {
 }
@@ -57,12 +59,12 @@ impl CommandModule for FileBrowserCopy {
             }
             let destination = parameters.first().ok_or(LkError::other("No destination specified"))?;
             let sources = &parameters[1..];
-            if destination.is_empty() {
-                return Err(LkError::other("Destination is empty"));
+            if !string_validation::is_safe_path_argument(destination) {
+                return Err(LkError::invalid_parameter("Invalid destination", destination));
             }
             for source in sources {
-                if source.is_empty() {
-                    return Err(LkError::other("Empty source path"));
+                if !string_validation::is_safe_path_argument(source) {
+                    return Err(LkError::invalid_parameter("Invalid source path", source));
                 }
             }
             let dest = if destination.ends_with('/') {
@@ -85,6 +87,7 @@ impl CommandModule for FileBrowserCopy {
                 // Try to keep output format more stable.
                 "env", "LANG=C", "LC_ALL=C",
                 "rsync", "-av", "--info=progress2", "--stats", "--ignore-existing", download::RSYNC_OUT_FORMAT,
+                "--",
             ];
             args.extend(trimmed_sources.iter().map(String::as_str));
             args.push(dest.as_str());

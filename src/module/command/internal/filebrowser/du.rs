@@ -11,6 +11,7 @@ use crate::module::connection::ResponseMessage;
 use crate::module::*;
 use crate::module::command::*;
 use crate::utils::ShellCommand;
+use crate::utils::string_validation;
 use lightkeeper_module::command_module;
 use serde_json::json;
 
@@ -21,6 +22,7 @@ use serde_json::json;
     uses_sudo=true,
     access="read",
     sensitive=true,
+    exclude_from_mcp=true,
 )]
 pub struct FileBrowserDu {
 }
@@ -54,17 +56,17 @@ impl CommandModule for FileBrowserDu {
             return Err(LkError::other("No paths specified"));
         }
 
+        for path in &parameters {
+            if !string_validation::is_safe_path_argument(path) {
+                return Err(LkError::invalid_parameter("Invalid path", path));
+            }
+        }
         let paths: Vec<String> = parameters.iter()
             .map(|path| {
                 let trimmed = path.trim_end_matches('/');
                 if trimmed.is_empty() { path.clone() } else { trimmed.to_string() }
             })
             .collect();
-        for path in &paths {
-            if path.is_empty() {
-                return Err(LkError::other("Empty path"));
-            }
-        }
 
         let mut command = ShellCommand::new();
         command.use_sudo = host.should_use_sudo();

@@ -11,6 +11,7 @@ use crate::module::connection::ResponseMessage;
 use crate::module::*;
 use crate::module::command::*;
 use crate::utils::sh_single_quoted;
+use crate::utils::string_validation;
 use lightkeeper_module::command_module;
 use serde_json::{json, Value};
 
@@ -55,8 +56,8 @@ impl CommandModule for FileBrowserLs {
             return Err(LkError::unsupported_platform());
         }
         let path = parameters.first().ok_or(LkError::other("No path specified"))?.as_str();
-        if path.is_empty() {
-            return Err(LkError::other("Path is empty"));
+        if !string_validation::is_safe_path_argument(path) {
+            return Err(LkError::invalid_parameter("Invalid path", path));
         }
         Ok(linux_ls_connector_message(path, host.should_use_sudo()))
     }

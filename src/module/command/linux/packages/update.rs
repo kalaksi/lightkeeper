@@ -13,6 +13,7 @@ use crate::module::connection::ResponseMessage;
 use crate::module::*;
 use crate::module::command::*;
 use crate::utils::ShellCommand;
+use crate::utils::string_validation;
 use lightkeeper_module::command_module;
 
 #[command_module(
@@ -54,23 +55,26 @@ impl CommandModule for Update {
 
     fn get_connector_message(&self, host: Host, parameters: Vec<String>) -> Result<String, LkError> {
         let package = parameters.first().ok_or_else(LkError::missing_parameter)?;
+        if !string_validation::is_package_name(package) {
+            return Err(LkError::invalid_parameter("Invalid package name", package));
+        }
 
         let mut command = ShellCommand::new();
         command.use_sudo = !host.is_root;
 
         if host.platform.is_same_or_greater(platform_info::Flavor::Debian, "9") ||
            host.platform.is_same_or_greater(platform_info::Flavor::Ubuntu, "20") {
-            command.arguments(vec!["apt", "--only-upgrade", "-y", "install", package]); 
+            command.arguments(vec!["apt", "--only-upgrade", "-y", "install", "--", package]);
         }
         else if host.platform.is_same_or_greater(platform_info::Flavor::CentOS, "8") ||
                 host.platform.is_same_or_greater(platform_info::Flavor::RedHat, "8") ||
                 host.platform.is_same_or_greater(platform_info::Flavor::AlmaLinux, "8") ||
                 host.platform.is_same_or_greater(platform_info::Flavor::Rocky, "8") ||
                 host.platform.is_same_or_greater(platform_info::Flavor::AmazonLinux, "2023") {
-            command.arguments(vec!["dnf", "upgrade", "-y", package]);
+            command.arguments(vec!["dnf", "upgrade", "-y", "--", package]);
         }
         else if host.platform.os_flavor == platform_info::Flavor::Alpine {
-            command.arguments(vec!["apk", "upgrade", package]);
+            command.arguments(vec!["apk", "upgrade", "--", package]);
         }
         else {
             return Err(LkError::unsupported_platform());

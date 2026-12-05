@@ -60,11 +60,13 @@ impl CommandModule for Remove {
         let mut command = ShellCommand::new();
         command.use_sudo = self.as_root && !host.is_root;
 
-        if !string_validation::is_alphanumeric_with(target_id, ":-.") {
+        if !string_validation::is_ascii_alphanumeric_with(target_id, ":-.")
+            || string_validation::begins_with_dash(target_id)
+        {
             Err(LkError::invalid_parameter("Invalid image ID", target_id))
         }
         else if host.platform.os == platform_info::OperatingSystem::Linux {
-            command.arguments(vec!["podman", "rmi", "-f", target_id]);
+            command.arguments(vec!["podman", "rmi", "-f", "--", target_id]);
             Ok(command.to_string())
         }
         else {
