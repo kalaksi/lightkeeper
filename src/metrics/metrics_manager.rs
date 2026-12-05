@@ -95,13 +95,14 @@ impl MetricsManager {
                 let sign_cert = include_bytes!("../../certs/sign.crt");
                 if let Err(error) = verify_signature(&lmserver_path, &signature_path, sign_cert) {
                     // Delete files to force re-download and to lower the risk of accidentally running possibly unverified binary.
-                    std::fs::remove_file(&lmserver_path)?;
-                    std::fs::remove_file(&signature_path)?;
-                    std::fs::remove_file(&version_file_path)?;
+                    let _ = std::fs::remove_file(&lmserver_path);
+                    let _ = std::fs::remove_file(&signature_path);
+                    let _ = std::fs::remove_file(&version_file_path);
 
                     if retry_count > 0 {
                         return Err(LkError::from(error));
                     }
+                    continue;
                 }
             }
 
