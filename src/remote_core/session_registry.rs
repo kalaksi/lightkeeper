@@ -3,10 +3,11 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::time::Instant;
 
 use crate::remote_core::session::RemoteSession;
 use crate::remote_core::session_role::SessionRole;
@@ -75,6 +76,8 @@ pub struct RegisteredSession {
     /// Client dialect echoed at Connect (major.minor compatibility).
     pub negotiated_version: u16,
     pub role: SessionRole,
+    /// Times of recent execute and refresh requests, used for MCP rate limiting.
+    pub recent_actions: VecDeque<Instant>,
 }
 
 pub struct SessionRegistry {

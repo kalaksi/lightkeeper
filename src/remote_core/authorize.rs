@@ -10,6 +10,7 @@ use crate::remote_core::runtime::CoreRuntime;
 use crate::remote_core::session_role::SessionRole;
 
 const GUI_READ_ONLY_DETAIL: &str = "This desktop is read-only; another client holds write access";
+const MAX_MCP_QUERY_RANGE_SECS: i64 = 31 * 86400;
 
 pub struct AuthorizeDenial {
     pub code: RemoteErrorCode,
@@ -73,8 +74,12 @@ fn authorize_mcp(
             _ => Err(invalid_request("MCP sessions may only interrupt their own invocations")),
         },
         ClientMessage::RefreshPlatformInfoAll { .. } | ClientMessage::GetMcpCapabilities { .. } => Ok(()),
-        ClientMessage::GetMetrics { host_id, monitor_id, .. } => require_mcp_monitor(runtime, host_id, monitor_id),
-        ClientMessage::GetAlerts { host_id, monitor_id, .. } => {
+        ClientMessage::GetMetrics { host_id, monitor_id, start_time, end_time, .. } => {
+            require_mcp_query_range(*start_time, *end_time)?;
+            require_mcp_monitor(runtime, host_id, monitor_id)
+        }
+        ClientMessage::GetAlerts { host_id, monitor_id, start_time, end_time, .. } => {
+            require_mcp_query_range(*start_time, *end_time)?;
             if host_id.is_empty() {
                 // Cross-host query (get_all_alerts). Chart path filters to effective MCP monitors.
                 if !runtime.mcp_policy.enabled {
@@ -144,6 +149,16 @@ fn require_mcp_monitor(runtime: &CoreRuntime, host_id: &str, monitor_id: &str) -
     if !runtime.mcp_monitor_allowed(host_id, monitor_id) {
         return Err(invalid_request(format!(
             "monitor '{monitor_id}' is not allowed for host '{host_id}' over MCP"
+        )));
+    }
+    Ok(())
+}
+
+fn require_mcp_query_range(start_time: i64, end_time: i64) -> Result<(), AuthorizeDenial> {
+    if end_time < start_time || end_time.saturating_sub(start_time) > MAX_MCP_QUERY_RANGE_SECS {
+        return Err(invalid_request(format!(
+            "query range must be between 0 and {} days",
+            MAX_MCP_QUERY_RANGE_SECS / 86400
         )));
     }
     Ok(())

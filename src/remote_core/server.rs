@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::io;
 use std::net::Shutdown;
@@ -12,12 +12,12 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::configuration::{Configuration, Groups, Hosts};
 use crate::error::{ErrorKind, LkError};
 use crate::frontend::UIUpdate;
-use crate::remote_core::authorize::authorize;
+use crate::remote_core::authorize::{authorize, AuthorizeDenial};
 use crate::remote_core::protocol::{
     is_compatible_client,
     protocol_major,
@@ -56,6 +56,8 @@ pub struct IncomingClient {
 }
 
 const HANDSHAKE_READ_TIMEOUT: Duration = Duration::from_secs(5);
+const MCP_RATE_LIMIT_ACTIONS: usize = 30;
+const MCP_RATE_LIMIT_WINDOW: Duration = Duration::from_secs(60);
 
 /// Events for the runtime-owned session loop.
 enum RuntimeEvent {
@@ -316,6 +318,7 @@ fn admit_connected_client(
         writable,
         negotiated_version,
         role,
+        recent_actions: VecDeque::new(),
     });
     thread::spawn(move || client_read_loop(stream, client_id, event_tx));
     Ok(client_id)
@@ -444,16 +447,7 @@ fn run_registry_event_loop(
                 else {
                     continue;
                 };
-                let keep = handle_one_client_message(
-                    runtime,
-                    &mut registered.session,
-                    registry,
-                    client_id,
-                    registered.writable,
-                    registered.negotiated_version,
-                    registered.role,
-                    message,
-                )?;
+                let keep = handle_one_client_message(runtime, &mut registered, registry, client_id, message)?;
                 if keep {
                     registry.reinsert(client_id, registered);
                 }
@@ -469,17 +463,45 @@ fn run_registry_event_loop(
     }
 }
 
+/// Sliding window limit for MCP execute and refresh requests. Records the request if allowed.
+fn mcp_rate_limited(recent_actions: &mut VecDeque<Instant>, message: &ClientMessage) -> bool {
+    match message {
+        ClientMessage::ExecuteCommand { .. }
+        | ClientMessage::RefreshHostMonitors { .. }
+        | ClientMessage::RefreshPlatformInfo { .. }
+        | ClientMessage::RefreshPlatformInfoAll { .. }
+        | ClientMessage::RefreshMonitorsForCommand { .. }
+        | ClientMessage::RefreshMonitorsOfCategory { .. } => {}
+        _ => return false,
+    }
+    let now = Instant::now();
+    while recent_actions.front().is_some_and(|time| now.duration_since(*time) > MCP_RATE_LIMIT_WINDOW) {
+        recent_actions.pop_front();
+    }
+    if recent_actions.len() >= MCP_RATE_LIMIT_ACTIONS {
+        return true;
+    }
+    recent_actions.push_back(now);
+    false
+}
+
 fn handle_one_client_message(
     runtime: &mut CoreRuntime,
-    session: &mut RemoteSession,
+    registered: &mut RegisteredSession,
     registry: &mut SessionRegistry,
     client_id: u64,
-    writable: bool,
-    negotiated_version: u16,
-    role: SessionRole,
     message: ClientMessage,
 ) -> Result<bool, LkError> {
-    if let Err(denial) = authorize(runtime, role, client_id, writable, &registry.invocation_ownership, &message) {
+    let (writable, negotiated_version, role) = (registered.writable, registered.negotiated_version, registered.role);
+    let session = &mut registered.session;
+    let mut authorized = authorize(runtime, role, client_id, writable, &registry.invocation_ownership, &message);
+    if authorized.is_ok() && role == SessionRole::Mcp && mcp_rate_limited(&mut registered.recent_actions, &message) {
+        authorized = Err(AuthorizeDenial {
+            code: RemoteErrorCode::InvalidRequest,
+            detail: "too many execute or refresh requests, try again later".to_string(),
+        });
+    }
+    if let Err(denial) = authorized {
         let code = if denial.code == RemoteErrorCode::ReadOnly && protocol_minor(negotiated_version) < SESSION_ACCESS_MINOR {
             RemoteErrorCode::InvalidRequest
         }
@@ -1399,16 +1421,7 @@ impl CoreServer {
                     else {
                         continue;
                     };
-                    match handle_one_client_message(
-                        &mut self.runtime,
-                        &mut registered.session,
-                        registry,
-                        client_id,
-                        registered.writable,
-                        registered.negotiated_version,
-                        registered.role,
-                        message,
-                    ) {
+                    match handle_one_client_message(&mut self.runtime, &mut registered, registry, client_id, message) {
                         Ok(true) => {
                             registry.reinsert(client_id, registered);
                         }

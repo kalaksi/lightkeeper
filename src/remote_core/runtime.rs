@@ -174,8 +174,7 @@ impl CoreRuntime {
             .map(|settings| settings.groups.clone())
             .unwrap_or_default();
 
-        let display_data = self.core.host_manager.borrow().get_display_data();
-        let Some(host_display) = display_data.hosts.get(host_id)
+        let Some(host_state) = self.core.host_manager.borrow().get_host_state(host_id)
         else {
             let mut monitors: Vec<_> = effective
                 .monitors
@@ -201,7 +200,6 @@ impl CoreRuntime {
             });
         };
 
-        let host_state = &host_display.host_state;
         let mut monitors = Vec::new();
         let mut critical_count = 0_u32;
         let mut warning_count = 0_u32;
@@ -272,11 +270,10 @@ impl CoreRuntime {
             return true;
         }
 
-        let display_data = self.core.host_manager.borrow().get_display_data();
-        let Some(latest) = display_data
-            .hosts
-            .get(host_id)
-            .and_then(|host_display| host_display.host_state.monitor_data.get(&parent_id))
+        let host_state = self.core.host_manager.borrow().get_host_state(host_id);
+        let Some(latest) = host_state
+            .as_ref()
+            .and_then(|host_state| host_state.monitor_data.get(&parent_id))
             .and_then(|monitor_data| monitor_data.values.back())
         else {
             return false;
