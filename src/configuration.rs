@@ -1301,6 +1301,9 @@ impl Configuration {
                         }
                     }
                 }
+                // 8 used to have a config change that was then reconsidered.
+                // Don't reuse the version number.
+                8 => {}
                 _ => {}
             }
 
