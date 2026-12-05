@@ -20,6 +20,7 @@ use crate::module::command::internal::filebrowser::ls::{linux_ls_connector_messa
     version="0.0.1",
     description="Open file browser at a mount point.",
     access="write",
+    exclude_from_mcp=true,
 )]
 pub struct FileBrowser {
 }

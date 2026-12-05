@@ -35,6 +35,7 @@ LightkeeperDialog {
     property int _totalCount: 0
     property int _buttonSize: 26
     property int _nameColWidth: 220
+    property int _tagColWidth: 110
     property int _accessColWidth: 100
 
     title: "MCP host overrides for " + root.hostId
@@ -274,22 +275,28 @@ LightkeeperDialog {
                         }
 
                         Item {
-                            Layout.preferredWidth: 52
+                            Layout.preferredWidth: root._tagColWidth
+                            Layout.maximumWidth: root._tagColWidth
                             Layout.alignment: Qt.AlignVCenter
+                            implicitHeight: tagRow.height
 
-                            PillText {
+                            Row {
+                                id: tagRow
                                 anchors.verticalCenter: parent.verticalCenter
-                                visible: !!moduleData.sudo
-                                text: "sudo"
-                                pillColor: Theme.colorForCriticality("Info")
-                                tooltip: "may require sudo for root privileges"
-                            }
+                                spacing: Theme.spacingTight
 
-                            PillText {
-                                anchors.verticalCenter: parent.verticalCenter
-                                visible: !!moduleData.sensitive
-                                text: "Sensitive?"
-                                tooltip: "May contain sensitive information such as secrets"
+                                PillText {
+                                    visible: !!moduleData.sudo
+                                    text: "sudo"
+                                    pillColor: Theme.colorForCriticality("Info")
+                                    tooltip: "may require sudo for root privileges"
+                                }
+
+                                PillText {
+                                    visible: !!moduleData.sensitive
+                                    text: "Sensitive?"
+                                    tooltip: "May contain sensitive information such as secrets"
+                                }
                             }
                         }
 
@@ -386,6 +393,9 @@ LightkeeperDialog {
     }
 
     function refreshEditor() {
+        let flickable = scrollView.contentItem
+        let oldContentY = flickable ? flickable.contentY : 0
+
         let editor = JSON.parse(
             LK.config.getMcpHostEditorModules(root.hostId, JSON.stringify(root._draftPrefsState())))
         root._monitors = (editor.monitors || []).map((row) => Object.assign({ isMonitor: true }, row))
@@ -394,6 +404,15 @@ LightkeeperDialog {
         root._addCommands = editor.addCommands || []
         root._enabledCount = editor.enabledCount || 0
         root._totalCount = editor.totalCount || 0
+
+        // Model reassignment recreates Repeater delegates and drops scroll; restore after layout.
+        Qt.callLater(() => {
+            if (!flickable) {
+                return
+            }
+            let maxY = Math.max(0, flickable.contentHeight - flickable.height)
+            flickable.contentY = Math.min(oldContentY, maxY)
+        })
     }
 
     function _draftHostRow() {

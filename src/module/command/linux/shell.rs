@@ -22,6 +22,7 @@ use lightkeeper_module::command_module;
         as_root => "Switch to root user after login. Default: false.",
     },
     access="write",
+    exclude_from_mcp=true,
 )]
 pub struct Shell {
     pub as_root: bool,

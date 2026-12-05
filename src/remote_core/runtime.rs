@@ -489,6 +489,8 @@ struct ModuleMeta {
     access: ModuleAccess,
     description: String,
     user_parameters: Vec<UserInputField>,
+    /// False when `exclude_from_mcp` or interactive GUI action (TextEditor / Terminal / FileBrowser).
+    mcp_compatible: bool,
 }
 
 fn module_capability_maps(factory: &ModuleFactory) -> (HashMap<String, ModuleMeta>, HashMap<String, ModuleMeta>) {
@@ -496,13 +498,12 @@ fn module_capability_maps(factory: &ModuleFactory) -> (HashMap<String, ModuleMet
     let mut commands = HashMap::new();
     for metadata in factory.get_module_metadatas() {
         let access = metadata.access.unwrap_or(ModuleAccess::Write);
-        let user_parameters = if metadata.module_spec.module_type == ModuleType::Command {
+        let (user_parameters, action_ok) = if metadata.module_spec.module_type == ModuleType::Command {
             let spec = ModuleSpecification::command(&metadata.module_spec.id, "latest");
-            factory
-                .new_command(&spec, &BTreeMap::new())
-                .map(|command| {
-                    command
-                        .get_display_options()
+            match factory.new_command(&spec, &BTreeMap::new()) {
+                Some(command) => {
+                    let options = command.get_display_options();
+                    let parameters = options
                         .user_parameters
                         .into_iter()
                         .map(|mut field| {
@@ -511,17 +512,20 @@ fn module_capability_maps(factory: &ModuleFactory) -> (HashMap<String, ModuleMet
                             }
                             field
                         })
-                        .collect()
-                })
-                .unwrap_or_default()
+                        .collect();
+                    (parameters, options.action.is_allowed_for_mcp())
+                }
+                None => (Vec::new(), false),
+            }
         }
         else {
-            Vec::new()
+            (Vec::new(), true)
         };
         let entry = ModuleMeta {
             access,
             description: metadata.description.clone(),
             user_parameters,
+            mcp_compatible: !metadata.exclude_from_mcp && action_ok,
         };
         match metadata.module_spec.module_type {
             ModuleType::Monitor => {
@@ -543,13 +547,27 @@ fn host_module_catalog(
 ) -> HostModuleCatalog {
     let mut monitors = HashMap::new();
     for id in settings.effective.monitors.keys() {
-        let access = monitor_meta.get(id).map(|meta| meta.access).unwrap_or(ModuleAccess::Write);
-        monitors.insert(id.clone(), access);
+        match monitor_meta.get(id) {
+            Some(meta) if !meta.mcp_compatible => continue,
+            Some(meta) => {
+                monitors.insert(id.clone(), meta.access);
+            }
+            None => {
+                monitors.insert(id.clone(), ModuleAccess::Write);
+            }
+        }
     }
     let mut commands = HashMap::new();
     for id in settings.effective.commands.keys() {
-        let access = command_meta.get(id).map(|meta| meta.access).unwrap_or(ModuleAccess::Write);
-        commands.insert(id.clone(), access);
+        match command_meta.get(id) {
+            Some(meta) if !meta.mcp_compatible => continue,
+            Some(meta) => {
+                commands.insert(id.clone(), meta.access);
+            }
+            None => {
+                commands.insert(id.clone(), ModuleAccess::Write);
+            }
+        }
     }
     HostModuleCatalog { monitors, commands }
 }

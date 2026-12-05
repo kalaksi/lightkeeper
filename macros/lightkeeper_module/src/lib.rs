@@ -20,6 +20,7 @@ use syn;
 //     }
 // )]
 // Monitors and commands also require: access="read" | access="write" | access="delete"
+// Optional: exclude_from_mcp=true always keeps the module out of MCP allowlists.
 struct ModuleArgs {
     name: String,
     version: String,
@@ -30,6 +31,7 @@ struct ModuleArgs {
     secrets: HashMap<String, String>,
     uses_sudo: Option<bool>,
     sensitive: Option<bool>,
+    exclude_from_mcp: Option<bool>,
     access: Option<String>,
 }
 
@@ -44,6 +46,7 @@ impl syn::parse::Parse for ModuleArgs {
         let mut secrets = HashMap::new();
         let mut uses_sudo = None;
         let mut sensitive = None;
+        let mut exclude_from_mcp = None;
         let mut access = None;
 
         while !input.is_empty() {
@@ -70,6 +73,9 @@ impl syn::parse::Parse for ModuleArgs {
                 }
                 "sensitive" => {
                     sensitive = Some(input.parse::<syn::LitBool>()?.value);
+                }
+                "exclude_from_mcp" => {
+                    exclude_from_mcp = Some(input.parse::<syn::LitBool>()?.value);
                 }
                 "access" => {
                     let value = input.parse::<syn::LitStr>()?;
@@ -127,6 +133,7 @@ impl syn::parse::Parse for ModuleArgs {
             secrets: secrets,
             uses_sudo: uses_sudo,
             sensitive: sensitive,
+            exclude_from_mcp: exclude_from_mcp,
             access: access,
         })
     }
@@ -157,6 +164,7 @@ pub fn monitoring_module(args: TokenStream, input: TokenStream) -> TokenStream {
     let module_description = args_parsed.description;
     let uses_sudo = args_parsed.uses_sudo.unwrap_or(false);
     let sensitive = args_parsed.sensitive.unwrap_or(false);
+    let exclude_from_mcp = args_parsed.exclude_from_mcp.unwrap_or(false);
     let access = module_access_tokens!(args_parsed.access);
     let settings = args_parsed.settings.iter().map(|(key, value)| {
         quote! {
@@ -188,6 +196,7 @@ pub fn monitoring_module(args: TokenStream, input: TokenStream) -> TokenStream {
                         uses_sudo: #uses_sudo,
                         sensitive: #sensitive,
                         access: #access,
+                        exclude_from_mcp: #exclude_from_mcp,
                     }
                 }
 
@@ -223,6 +232,7 @@ pub fn monitoring_extension_module(args: TokenStream, input: TokenStream) -> Tok
     let parent_module_version = args_parsed.parent_module_version;
     let uses_sudo = args_parsed.uses_sudo.unwrap_or(false);
     let sensitive = args_parsed.sensitive.unwrap_or(false);
+    let exclude_from_mcp = args_parsed.exclude_from_mcp.unwrap_or(false);
     let access = module_access_tokens!(args_parsed.access);
     let settings = args_parsed.settings.iter().map(|(key, value)| {
         quote! {
@@ -254,6 +264,7 @@ pub fn monitoring_extension_module(args: TokenStream, input: TokenStream) -> Tok
                         uses_sudo: #uses_sudo,
                         sensitive: #sensitive,
                         access: #access,
+                        exclude_from_mcp: #exclude_from_mcp,
                     }
                 }
 
@@ -286,6 +297,7 @@ pub fn command_module(args: TokenStream, input: TokenStream) -> TokenStream {
     let module_description = args_parsed.description;
     let uses_sudo = args_parsed.uses_sudo.unwrap_or(false);
     let sensitive = args_parsed.sensitive.unwrap_or(false);
+    let exclude_from_mcp = args_parsed.exclude_from_mcp.unwrap_or(false);
     let access = module_access_tokens!(args_parsed.access);
     let settings = args_parsed.settings.iter().map(|(key, value)| {
         quote! {
@@ -315,6 +327,7 @@ pub fn command_module(args: TokenStream, input: TokenStream) -> TokenStream {
                     uses_sudo: #uses_sudo,
                     sensitive: #sensitive,
                     access: #access,
+                    exclude_from_mcp: #exclude_from_mcp,
                 }
             }
 
@@ -345,6 +358,7 @@ pub fn connection_module(args: TokenStream, input: TokenStream) -> TokenStream {
     let module_description = args_parsed.description;
     let uses_sudo = args_parsed.uses_sudo.unwrap_or(false);
     let sensitive = args_parsed.sensitive.unwrap_or(false);
+    let exclude_from_mcp = args_parsed.exclude_from_mcp.unwrap_or(false);
     let settings = args_parsed.settings.iter().map(|(key, value)| {
         quote! {
             (#key.to_string(), #value.to_string())
@@ -380,6 +394,7 @@ pub fn connection_module(args: TokenStream, input: TokenStream) -> TokenStream {
                     uses_sudo: #uses_sudo,
                     sensitive: #sensitive,
                     access: None,
+                    exclude_from_mcp: #exclude_from_mcp,
                 }
             }
 
@@ -409,6 +424,7 @@ pub fn stateless_connection_module(args: TokenStream, input: TokenStream) -> Tok
     let module_description = args_parsed.description;
     let uses_sudo = args_parsed.uses_sudo.unwrap_or(false);
     let sensitive = args_parsed.sensitive.unwrap_or(false);
+    let exclude_from_mcp = args_parsed.exclude_from_mcp.unwrap_or(false);
     let settings = args_parsed.settings.iter().map(|(key, value)| {
         quote! {
             (#key.to_string(), #value.to_string())
@@ -446,6 +462,7 @@ pub fn stateless_connection_module(args: TokenStream, input: TokenStream) -> Tok
                         uses_sudo: #uses_sudo,
                         sensitive: #sensitive,
                         access: None,
+                        exclude_from_mcp: #exclude_from_mcp,
                     }
                 }
 

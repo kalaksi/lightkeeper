@@ -108,6 +108,33 @@ fn mcp_command_allowed_blocks_custom_and_unknown() {
 }
 
 #[test]
+fn mcp_excludes_interactive_gui_commands() {
+    let config_dir = crate::unique_target_dir("mcp-no-interactive-gui");
+    let config_dir_str = config_dir.to_string_lossy().to_string();
+    Configuration::write_initial_config(&config_dir).unwrap();
+    let (mut main_config, hosts, _groups) = Configuration::read(&config_dir_str).unwrap();
+    main_config.mcp_access = McpAccessGlobal {
+        enabled: true,
+        default_mode: McpAccessMode::ReadWrite,
+        default_modules: McpModulesMode::FollowHost,
+        ..McpAccessGlobal::default()
+    };
+    let runtime = crate::test_core_runtime(&main_config, &hosts, config_dir_str);
+    let host_id = hosts.hosts.keys().next().unwrap();
+
+    assert!(runtime.mcp_command_allowed(host_id, "docker-compose-restart"));
+    assert!(!runtime.mcp_command_allowed(host_id, "docker-compose-edit"));
+    assert!(!runtime.mcp_command_allowed(host_id, "docker-compose-shell"));
+    assert!(!runtime.mcp_command_allowed(host_id, "linux-shell"));
+    assert!(!runtime.mcp_command_allowed(host_id, "storage-filebrowser"));
+
+    let capabilities = runtime.mcp_capabilities();
+    let host_cap = capabilities.hosts.iter().find(|host| host.host_id == *host_id).unwrap();
+    assert!(!host_cap.commands.iter().any(|command| command.id == "docker-compose-edit"));
+    assert!(host_cap.commands.iter().any(|command| command.id == "docker-compose-restart"));
+}
+
+#[test]
 fn mcp_host_allowed_treats_off_like_missing() {
     let config_dir = crate::unique_target_dir("mcp-host-allowed-off");
     let config_dir_str = config_dir.to_string_lossy().to_string();

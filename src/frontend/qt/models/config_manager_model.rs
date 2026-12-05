@@ -883,19 +883,37 @@ impl ConfigManagerModel {
     }
 
     fn mcp_catalog_from_effective(&self, effective: &ConfigGroup) -> HostModuleCatalog {
-        let access_for = |module_id: &str| {
+        let metadata_for = |module_id: &str| {
             self.module_metadatas
                 .iter()
                 .find(|metadata| metadata.module_spec.id == module_id)
+        };
+        let access_for = |module_id: &str| {
+            metadata_for(module_id)
                 .and_then(|metadata| metadata.access)
                 .unwrap_or(ModuleAccess::Write)
         };
         let mut monitors = HashMap::new();
         for id in effective.monitors.keys() {
+            if metadata_for(id).is_some_and(|metadata| metadata.exclude_from_mcp) {
+                continue;
+            }
             monitors.insert(id.clone(), access_for(id));
         }
         let mut commands = HashMap::new();
         for id in effective.commands.keys() {
+            if metadata_for(id).is_some_and(|metadata| metadata.exclude_from_mcp) {
+                continue;
+            }
+            let spec = ModuleSpecification::command(id, "latest");
+            let mcp_compatible = self
+                .module_factory
+                .new_command(&spec, &BTreeMap::new())
+                .map(|command| command.get_display_options().action.is_allowed_for_mcp())
+                .unwrap_or(false);
+            if !mcp_compatible {
+                continue;
+            }
             commands.insert(id.clone(), access_for(id));
         }
         HostModuleCatalog { monitors, commands }

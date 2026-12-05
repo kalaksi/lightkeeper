@@ -179,3 +179,10 @@ pub enum UIAction {
     FileBrowser,
 }
 
+impl UIAction {
+    /// MCP cannot drive interactive GUI flows (terminal, remote file editor, file browser).
+    pub fn is_allowed_for_mcp(self) -> bool {
+        !matches!(self, Self::Terminal | Self::TextEditor | Self::FileBrowser)
+    }
+}
+

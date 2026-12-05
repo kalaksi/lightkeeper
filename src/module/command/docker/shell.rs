@@ -20,6 +20,7 @@ use lightkeeper_module::command_module;
     description="Opens a shell inside a Docker container.",
     uses_sudo=true,
     access="write",
+    exclude_from_mcp=true,
 )]
 pub struct Shell;
 
