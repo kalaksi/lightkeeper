@@ -4,6 +4,7 @@
  */
 
 use chrono::{Local, TimeZone};
+use regex::{Captures, Regex};
 use serde_json::Value;
 
 // Match ThemeModel / journalctl priority colors for log highlighting.
@@ -24,6 +25,40 @@ pub fn journalctl_json_to_rich_text(input: &str) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// Converts ANSI color codes into Qt rich text. Other text is HTML-escaped and other ANSI sequences are stripped.
+pub fn ansi_to_rich_text(input: &str) -> String {
+    let other_ansi = Regex::new(r"\x1b\[[\x20-\x3f]*[\x40-\x6c\x6e-\x7e]").unwrap();
+    let color_ansi = Regex::new(r"\x1b\[([\d;]+)m").unwrap();
+
+    let escaped = escape_html(input);
+    let without_other_ansi = other_ansi.replace_all(&escaped, "");
+    color_ansi.replace_all(&without_other_ansi, |captures: &Captures| {
+        let codes = captures[1].split(';').filter_map(|code| code.parse::<u8>().ok()).collect::<Vec<_>>();
+        if codes.contains(&0) {
+            return String::from("</span>");
+        }
+
+        let styles = codes.iter().filter_map(|code| match code {
+            1 => Some("font-weight:bold"),
+            3 => Some("font-style:italic"),
+            4 => Some("text-decoration:underline"),
+            9 => Some("text-decoration:line-through"),
+            30 => Some("color:black"),
+            31 => Some("color:red"),
+            32 => Some("color:green"),
+            33 => Some("color:yellow"),
+            34 => Some("color:blue"),
+            35 => Some("color:magenta"),
+            36 => Some("color:cyan"),
+            37 => Some("color:white"),
+            90 => Some("color:grey"),
+            _ => None,
+        }).collect::<Vec<_>>();
+
+        if styles.is_empty() { String::new() } else { format!(r#"<span style="{}">"#, styles.join(";")) }
+    }).into_owned()
 }
 
 fn format_journal_entry(entry: &Value) -> String {

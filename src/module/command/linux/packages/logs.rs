@@ -10,7 +10,7 @@ use crate::host::*;
 use crate::module::connection::ResponseMessage;
 use crate::module::*;
 use crate::module::command::*;
-use crate::utils::ShellCommand;
+use crate::utils::{ansi_to_rich_text, ShellCommand};
 use lightkeeper_module::command_module;
 
 #[command_module(
@@ -76,6 +76,6 @@ impl CommandModule for Logs {
         if response.is_error() {
             return Err(response.message.clone());
         }
-        Ok(CommandResult::new_hidden(response.message.clone()))
+        Ok(CommandResult::new_hidden(ansi_to_rich_text(&response.message)))
     }
 }

@@ -14,7 +14,6 @@ import "../Text"
 import "../Button"
 import "../Misc"
 import "../js/Utils.js" as Utils
-import "../js/TextTransform.js" as TextTransform
 import "../StyleOverride"
 
 
@@ -45,8 +44,7 @@ Item {
 
                 root.errorText = commandResult.error || ""
 
-                let coloredText = commandResult.message === "" ? "" : TextTransform.ansiToRichText(commandResult.message)
-                logList.rows = coloredText === "" ? [] : coloredText.split("\n")
+                logList.rows = commandResult.message === "" ? [] : commandResult.message.split("\n")
 
                 if (searchField.text.length > 0) {
                     let [rowsMatched, totalMatches] = logList.search("down", searchField.text)

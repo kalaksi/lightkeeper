@@ -9,7 +9,7 @@ use crate::frontend;
 use crate::host::*;
 use crate::module::*;
 use crate::module::command::*;
-use crate::utils::ShellCommand;
+use crate::utils::{ansi_to_rich_text, ShellCommand};
 use crate::utils::string_validation;
 use lightkeeper_module::command_module;
 
@@ -94,6 +94,6 @@ impl CommandModule for Logs {
         if response.is_error() {
             return Err(response.message.clone());
         }
-        Ok(CommandResult::new_hidden(prefix_removed))
+        Ok(CommandResult::new_hidden(ansi_to_rich_text(&prefix_removed)))
     }
 }
