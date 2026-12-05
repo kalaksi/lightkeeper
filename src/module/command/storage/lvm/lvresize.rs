@@ -54,11 +54,11 @@ impl CommandModule for LVResize {
     }
 
     fn get_connector_message(&self, host: Host, parameters: Vec<String>) -> Result<String, LkError> {
-        let lv_path = parameters.get(0).unwrap();
-        let _vg_name = parameters.get(1).unwrap();
-        let _lv_name = parameters.get(2).unwrap();
-        let _lv_size = parameters.get(3).unwrap();
-        let new_size = crate::utils::remove_whitespace(parameters.get(4).unwrap());
+        let lv_path = parameters.get(0).ok_or_else(LkError::missing_parameter)?;
+        let _vg_name = parameters.get(1).ok_or_else(LkError::missing_parameter)?;
+        let _lv_name = parameters.get(2).ok_or_else(LkError::missing_parameter)?;
+        let _lv_size = parameters.get(3).ok_or_else(LkError::missing_parameter)?;
+        let new_size = crate::utils::remove_whitespace(parameters.get(4).ok_or_else(LkError::missing_parameter)?);
 
         let mut command = ShellCommand::new();
         command.use_sudo = !host.is_root;

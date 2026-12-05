@@ -57,7 +57,7 @@ impl CommandModule for Restart {
         let mut command = ShellCommand::new();
         command.use_sudo = self.as_root && !host.is_root;
 
-        let target_id = parameters.first().unwrap();
+        let target_id = parameters.first().ok_or_else(LkError::missing_parameter)?;
         if !string_validation::is_alphanumeric(target_id) {
             Err(LkError::invalid_parameter("Invalid container ID", target_id))
         }

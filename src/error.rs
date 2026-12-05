@@ -53,6 +53,15 @@ impl LkError {
         }
     }
 
+    pub fn missing_parameter() -> LkError {
+        LkError {
+            source_id: String::new(),
+            kind: ErrorKind::InvalidParameter,
+            message: "Missing parameter".to_string(),
+            parameter: None,
+        }
+    }
+
     pub fn unexpected() -> LkError {
         LkError {
             source_id: String::new(),

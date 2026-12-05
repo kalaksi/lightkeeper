@@ -49,7 +49,7 @@ impl CommandModule for Uninstall {
     }
 
     fn get_connector_message(&self, host: Host, parameters: Vec<String>) -> Result<String, LkError> {
-        let package = parameters.first().unwrap();
+        let package = parameters.first().ok_or_else(LkError::missing_parameter)?;
 
         let mut command = ShellCommand::new();
         command.use_sudo = !host.is_root;

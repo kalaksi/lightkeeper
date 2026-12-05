@@ -47,7 +47,7 @@ impl CommandModule for Mask {
     }
 
     fn get_connector_message(&self, host: Host, parameters: Vec<String>) -> Result<String, LkError> {
-        let service = parameters.first().unwrap();
+        let service = parameters.first().ok_or_else(LkError::missing_parameter)?;
         let mut command = ShellCommand::new();
 
         if !string_validation::is_alphanumeric_with(service, "-_.@\\") ||

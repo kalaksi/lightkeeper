@@ -51,7 +51,7 @@ impl CommandModule for Logs {
     }
 
     fn get_connector_message(&self, host: Host, parameters: Vec<String>) -> Result<String, LkError> {
-        let service = parameters.get(0).unwrap();
+        let service = parameters.get(0).ok_or_else(LkError::missing_parameter)?;
         let start_time = parameters.get(1).cloned().unwrap_or(String::from(""));
         let end_time = parameters.get(2).cloned().unwrap_or(String::from(""));
         let page_number = parameters.get(3).unwrap_or(&String::from("")).parse::<i32>().unwrap_or(1);

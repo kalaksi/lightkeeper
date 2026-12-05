@@ -54,7 +54,7 @@ impl CommandModule for Stop {
     }
 
     fn get_connector_message(&self, host: Host, parameters: Vec<String>) -> Result<String, LkError> {
-        let compose_file = parameters.first().unwrap();
+        let compose_file = parameters.first().ok_or_else(LkError::missing_parameter)?;
 
         let mut command = ShellCommand::new();
         command.use_sudo = self.as_root && !host.is_root;

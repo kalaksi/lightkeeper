@@ -48,7 +48,7 @@ impl CommandModule for Edit {
     }
 
     fn get_connector_message(&self, _host: Host, parameters: Vec<String>) -> Result<String, LkError> {
-        let compose_file = parameters.first().unwrap().clone();
+        let compose_file = parameters.first().ok_or_else(LkError::missing_parameter)?.clone();
         Ok(compose_file)
     }
 }

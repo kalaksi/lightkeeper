@@ -61,8 +61,8 @@ impl CommandModule for RemoteTags {
     }
 
     fn get_connector_messages(&self, _host: Host, parameters: Vec<String>) -> Result<Vec<String>, LkError> {
-        let _image_id = &parameters[0];
-        let image_repo_tag = &parameters[1];
+        let _image_id = parameters.first().ok_or_else(LkError::missing_parameter)?;
+        let image_repo_tag = parameters.get(1).ok_or_else(LkError::missing_parameter)?;
 
         if image_repo_tag.is_empty() {
             // Containers without a tag can not be used.

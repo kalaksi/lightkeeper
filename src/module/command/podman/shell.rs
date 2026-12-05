@@ -56,7 +56,7 @@ impl CommandModule for Shell {
     }
 
     fn get_connector_message(&self, host: Host, parameters: Vec<String>) -> Result<String, LkError> {
-        let target_id = parameters.first().unwrap();
+        let target_id = parameters.first().ok_or_else(LkError::missing_parameter)?;
 
         if !string_validation::is_alphanumeric(target_id) {
             return Err(LkError::invalid_parameter("Invalid container ID", target_id));

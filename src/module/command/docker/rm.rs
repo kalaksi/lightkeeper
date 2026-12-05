@@ -51,7 +51,7 @@ impl CommandModule for Rm {
     }
 
     fn get_connector_message(&self, host: Host, parameters: Vec<String>) -> Result<String, LkError> {
-        let target_id = parameters.first().unwrap();
+        let target_id = parameters.first().ok_or_else(LkError::missing_parameter)?;
 
         let mut command = ShellCommand::new();
         command.use_sudo = !host.is_root;
