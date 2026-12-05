@@ -263,13 +263,3 @@ pub fn resolve_effective_host(
         commands,
     }
 }
-
-/// Global default safe charset for MCP custom-command argv parameters.
-pub fn is_safe_mcp_custom_param(value: &str) -> bool {
-    if value.is_empty() {
-        return false;
-    }
-    value.chars().all(|ch| {
-        ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '.' | '@' | ':' | '+' | '/')
-    })
-}

@@ -6,8 +6,8 @@
 use std::collections::HashMap;
 
 use lightkeeper::mcp_access::{
-    is_safe_mcp_custom_param, resolve_effective_host, HostModuleCatalog, McpAccessGlobal,
-    McpAccessHostOverride, McpAccessMode, McpModulesMode,
+    resolve_effective_host, HostModuleCatalog, McpAccessGlobal, McpAccessHostOverride, McpAccessMode,
+    McpModulesMode,
 };
 use lightkeeper::module::ModuleAccess;
 
@@ -117,14 +117,4 @@ fn host_mode_overrides_global() {
     let effective = resolve_effective_host(&global, &host, &sample_catalog());
     assert_eq!(effective.mode, McpAccessMode::Off);
     assert!(effective.commands.is_empty());
-}
-
-#[test]
-fn mcp_custom_param_charset() {
-    assert!(is_safe_mcp_custom_param("nginx.service"));
-    assert!(is_safe_mcp_custom_param("/var/log/app"));
-    assert!(!is_safe_mcp_custom_param(""));
-    assert!(!is_safe_mcp_custom_param("a b"));
-    assert!(!is_safe_mcp_custom_param("a;b"));
-    assert!(!is_safe_mcp_custom_param("$HOME"));
 }
