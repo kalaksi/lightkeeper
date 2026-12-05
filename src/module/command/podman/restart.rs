@@ -58,7 +58,9 @@ impl CommandModule for Restart {
         command.use_sudo = self.as_root && !host.is_root;
 
         let target_id = parameters.first().ok_or_else(LkError::missing_parameter)?;
-        if !string_validation::is_alphanumeric(target_id) {
+        if !string_validation::is_ascii_alphanumeric_with(target_id, "-_")
+            || string_validation::begins_with_dash(target_id)
+        {
             Err(LkError::invalid_parameter("Invalid container ID", target_id))
         }
         else if host.platform.os == platform_info::OperatingSystem::Linux {
