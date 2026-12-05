@@ -44,6 +44,18 @@
   </screenshots>
   <launchable type="desktop-id">io.github.kalaksi.Lightkeeper.desktop</launchable>
   <releases>
+    <release version="0.55.0" date="2026-12-05">
+      <description>
+        <ul>
+          <li>Add MCP support with access policies, preferences, and host config</li>
+          <li>Improve multi-client remote core with sessions and protocol versioning</li>
+          <li>Optimize RAM usage and GUI performance</li>
+          <li>Improve BusyBox monitor compatibility</li>
+          <li>Improve filebrowser move portability</li>
+          <li>Bump MSRV to 1.89</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.54.0" date="2026-11-28">
       <description>
         <ul>
