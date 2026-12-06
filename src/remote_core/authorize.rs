@@ -74,11 +74,23 @@ fn authorize_mcp(
             _ => Err(invalid_request("MCP sessions may only interrupt their own invocations")),
         },
         ClientMessage::RefreshPlatformInfoAll { .. } | ClientMessage::GetMcpCapabilities { .. } => Ok(()),
-        ClientMessage::GetMetrics { host_id, monitor_id, start_time, end_time, .. } => {
+        ClientMessage::GetMetrics {
+            host_id,
+            monitor_id,
+            start_time,
+            end_time,
+            ..
+        } => {
             require_mcp_query_range(*start_time, *end_time)?;
             require_mcp_monitor(runtime, host_id, monitor_id)
         }
-        ClientMessage::GetAlerts { host_id, monitor_id, start_time, end_time, .. } => {
+        ClientMessage::GetAlerts {
+            host_id,
+            monitor_id,
+            start_time,
+            end_time,
+            ..
+        } => {
             require_mcp_query_range(*start_time, *end_time)?;
             if host_id.is_empty() {
                 // Cross-host query (get_all_alerts). Chart path filters to effective MCP monitors.

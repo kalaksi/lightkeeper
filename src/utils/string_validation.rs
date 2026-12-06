@@ -91,10 +91,7 @@ pub fn is_rsync_remote_path(value: &str) -> bool {
 /// Absolute local path for CLI operands (`-f`, mountpoints). Rejects option-looking values.
 /// Spaces are allowed (quoted by ShellCommand); control characters are not.
 pub fn is_safe_path_argument(value: &str) -> bool {
-    !value.is_empty()
-        && value.starts_with('/')
-        && !value.contains("..")
-        && !value.contains(|c: char| c.is_control())
+    !value.is_empty() && value.starts_with('/') && !value.contains("..") && !value.contains(|c: char| c.is_control())
 }
 
 /// Single path segment for rename/mkdir names (no separators or option-looking values).
@@ -110,11 +107,7 @@ pub fn is_safe_path_segment(value: &str) -> bool {
 
 /// Package manager package name (apt / dnf / apk). Must start with alphanumeric.
 pub fn is_package_name(value: &str) -> bool {
-    value
-        .chars()
-        .next()
-        .is_some_and(|c| c.is_ascii_alphanumeric())
-        && is_ascii_alphanumeric_with(value, "+.-_")
+    value.chars().next().is_some_and(|c| c.is_ascii_alphanumeric()) && is_ascii_alphanumeric_with(value, "+.-_")
 }
 
 pub fn is_numeric(string: &str) -> bool {

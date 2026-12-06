@@ -612,10 +612,7 @@ fn download_file(url: &str, output_path: &Path) -> io::Result<()> {
         .timeout_global(Some(Duration::from_secs(120)))
         .build()
         .new_agent();
-    let mut response = agent
-        .get(url)
-        .call()
-        .map_err(|error| io::Error::new(io::ErrorKind::Other, error))?;
+    let mut response = agent.get(url).call().map_err(|error| io::Error::new(io::ErrorKind::Other, error))?;
 
     if response.status().as_u16() == 200 {
         let mut file = std::fs::File::create(output_path)?;

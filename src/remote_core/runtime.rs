@@ -261,7 +261,10 @@ impl CoreRuntime {
         if parameters.is_empty() {
             return true;
         }
-        let Some(command) = self.core.command_handler.get_command_for_host(&host_id.to_string(), &command_id.to_string())
+        let Some(command) = self
+            .core
+            .command_handler
+            .get_command_for_host(&host_id.to_string(), &command_id.to_string())
         else {
             return false;
         };

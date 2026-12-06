@@ -34,31 +34,44 @@ pub fn ansi_to_rich_text(input: &str) -> String {
 
     let escaped = escape_html(input);
     let without_other_ansi = other_ansi.replace_all(&escaped, "");
-    color_ansi.replace_all(&without_other_ansi, |captures: &Captures| {
-        let codes = captures[1].split(';').filter_map(|code| code.parse::<u8>().ok()).collect::<Vec<_>>();
-        if codes.contains(&0) {
-            return String::from("</span>");
-        }
+    color_ansi
+        .replace_all(&without_other_ansi, |captures: &Captures| {
+            let codes = captures[1]
+                .split(';')
+                .filter_map(|code| code.parse::<u8>().ok())
+                .collect::<Vec<_>>();
+            if codes.contains(&0) {
+                return String::from("</span>");
+            }
 
-        let styles = codes.iter().filter_map(|code| match code {
-            1 => Some("font-weight:bold"),
-            3 => Some("font-style:italic"),
-            4 => Some("text-decoration:underline"),
-            9 => Some("text-decoration:line-through"),
-            30 => Some("color:black"),
-            31 => Some("color:red"),
-            32 => Some("color:green"),
-            33 => Some("color:yellow"),
-            34 => Some("color:blue"),
-            35 => Some("color:magenta"),
-            36 => Some("color:cyan"),
-            37 => Some("color:white"),
-            90 => Some("color:grey"),
-            _ => None,
-        }).collect::<Vec<_>>();
+            let styles = codes
+                .iter()
+                .filter_map(|code| match code {
+                    1 => Some("font-weight:bold"),
+                    3 => Some("font-style:italic"),
+                    4 => Some("text-decoration:underline"),
+                    9 => Some("text-decoration:line-through"),
+                    30 => Some("color:black"),
+                    31 => Some("color:red"),
+                    32 => Some("color:green"),
+                    33 => Some("color:yellow"),
+                    34 => Some("color:blue"),
+                    35 => Some("color:magenta"),
+                    36 => Some("color:cyan"),
+                    37 => Some("color:white"),
+                    90 => Some("color:grey"),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
 
-        if styles.is_empty() { String::new() } else { format!(r#"<span style="{}">"#, styles.join(";")) }
-    }).into_owned()
+            if styles.is_empty() {
+                String::new()
+            }
+            else {
+                format!(r#"<span style="{}">"#, styles.join(";"))
+            }
+        })
+        .into_owned()
 }
 
 fn format_journal_entry(entry: &Value) -> String {

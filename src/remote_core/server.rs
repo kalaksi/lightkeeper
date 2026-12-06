@@ -477,7 +477,10 @@ fn mcp_rate_limited(recent_actions: &mut VecDeque<Instant>, message: &ClientMess
         _ => return false,
     }
     let now = Instant::now();
-    while recent_actions.front().is_some_and(|time| now.duration_since(*time) > MCP_RATE_LIMIT_WINDOW) {
+    while recent_actions
+        .front()
+        .is_some_and(|time| now.duration_since(*time) > MCP_RATE_LIMIT_WINDOW)
+    {
         recent_actions.pop_front();
     }
     if recent_actions.len() >= MCP_RATE_LIMIT_ACTIONS {
