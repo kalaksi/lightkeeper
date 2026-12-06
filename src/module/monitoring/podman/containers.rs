@@ -22,7 +22,7 @@ use crate::utils::ShellCommand;
     description="Provides information about Podman containers.",
     uses_sudo=true,
     settings={
-      ignore_compose_managed => "Ignore containers that are managed by podman-compose. Default: true.",
+      ignore_compose_managed => "Ignore containers that are managed by podman-compose. Default: false.",
       as_root => "Run podman with sudo as root. Default: true. If false, run as the SSH user (rootless)."
     },
     access="read",
@@ -36,7 +36,7 @@ pub struct Containers {
 impl Module for Containers {
     fn new(settings: &HashMap<String, String>) -> Self {
         Containers {
-            ignore_compose_managed: settings.get("ignore_compose_managed").and_then(|value| Some(value == "true")).unwrap_or(true),
+            ignore_compose_managed: settings.get("ignore_compose_managed").and_then(|value| Some(value == "true")).unwrap_or(false),
             as_root: settings.get("as_root").and_then(|value| Some(value == "true")).unwrap_or(true),
         }
     }
