@@ -38,7 +38,7 @@ pub struct DisplayOptions {
     pub use_multivalue: bool,
     /// Don't include in the host table status summary.
     pub use_without_summary: bool,
-    /// extension modules. If set, will hide defined monitor id from summary.
+    /// Extension modules: hide this monitor id from summary and category details.
     pub override_summary_monitor_id: String,
 
     /// Use DataPoint values in charts.

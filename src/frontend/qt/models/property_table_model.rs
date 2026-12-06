@@ -97,7 +97,15 @@ impl PropertyTableModel {
     }
 
     fn update_row_datas(&mut self) {
-        let mut row_datas = self.i_monitoring_datas.iter().flat_map(|m_data| Self::convert_to_row_data(m_data, &self.i_command_datas)).collect();
+        let overridden_monitors = self.i_monitoring_datas.iter()
+            .filter(|data| !data.display_options.override_summary_monitor_id.is_empty())
+            .map(|data| data.display_options.override_summary_monitor_id.as_str())
+            .collect::<Vec<&str>>();
+
+        let mut row_datas = self.i_monitoring_datas.iter()
+            .filter(|m_data| !overridden_monitors.contains(&m_data.monitor_id.as_str()))
+            .flat_map(|m_data| Self::convert_to_row_data(m_data, &self.i_command_datas))
+            .collect();
         self.sort_row_data(&mut row_datas);
         Self::insert_multivalue_separator_rows(&mut row_datas);
         self.row_datas = row_datas;

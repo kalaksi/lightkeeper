@@ -283,8 +283,15 @@ impl HostDataManagerModel {
         let mut result = QStringList::default();
 
         if let Some(display_data) = self.display_data.hosts.get(&host_id) {
+            let overridden_monitors = display_data.host_state.monitor_data.values()
+                .filter(|data| !data.display_options.override_summary_monitor_id.is_empty())
+                .map(|data| &data.display_options.override_summary_monitor_id)
+                .collect::<Vec<&String>>();
+
             for (monitor_id, monitor_data) in display_data.host_state.monitor_data.iter() {
-                if monitor_data.display_options.category == category {
+                if monitor_data.display_options.category == category
+                    && !overridden_monitors.contains(&monitor_id)
+                {
                     result.push(QString::from(monitor_id.clone()));
                 }
             }
