@@ -112,8 +112,10 @@ LightkeeperDialog {
                 root.statusHint = "Use Check to see upgrade options"
             }
             else if (root.connectionState === "failed") {
-                root.statusText = "Connect failed"
-                root.statusHint = "Fix settings and Connect again"
+                root.statusText = root.usingRemote ? "Reconnect failed" : "Connect failed"
+                root.statusHint = root.usingRemote
+                    ? "Fix settings and Reconnect"
+                    : "Fix settings and Connect again"
             }
             // Do not leave a sticky failed client for the main-window overlay.
             if (!LK.isUsingRemoteCore() && root.connectionState === "failed") {
@@ -458,7 +460,7 @@ LightkeeperDialog {
             }
 
             Button {
-                text: "Connect"
+                text: root.usingRemote ? "Reconnect" : "Connect"
                 Layout.preferredHeight: 34
                 enabled: !root.busy && hostField.text.trim().length > 0
                 display: AbstractButton.TextBesideIcon
@@ -692,12 +694,14 @@ LightkeeperDialog {
         }
         else if (state === "failed") {
             root.statusText = root.usingRemote ? "Remote connection failed" : "Connection failed"
-            root.statusHint = "Fix settings and Connect again"
+            root.statusHint = root.usingRemote
+                ? "Fix settings and Reconnect"
+                : "Fix settings and Connect again"
             root.errorText = error
         }
         else if (root.usingRemote) {
             root.statusText = "Remote core disconnected"
-            root.statusHint = "Connect again, or Disconnect to restart locally"
+            root.statusHint = "Reconnect, or Disconnect to restart locally"
             root.errorText = error
         }
         else {
@@ -942,8 +946,10 @@ LightkeeperDialog {
                 root.statusHint = "Use Check to see upgrade options"
             }
             else {
-                root.statusText = "Connect failed"
-                root.statusHint = "Fix settings and Connect again"
+                root.statusText = root.usingRemote ? "Reconnect failed" : "Connect failed"
+                root.statusHint = root.usingRemote
+                    ? "Fix settings and Reconnect"
+                    : "Fix settings and Connect again"
             }
             root.errorText = error
             if (!LK.isUsingRemoteCore()) {

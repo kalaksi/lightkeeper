@@ -9,7 +9,7 @@ use crate::remote_core::protocol::{ClientMessage, RemoteErrorCode};
 use crate::remote_core::runtime::CoreRuntime;
 use crate::remote_core::session_role::SessionRole;
 
-const GUI_READ_ONLY_DETAIL: &str = "This desktop is read-only; another client holds write access";
+const GUI_READ_ONLY_DETAIL: &str = "This core connection is read-only. Another client holds write access.";
 const MAX_MCP_QUERY_RANGE_SECS: i64 = 31 * 86400;
 
 pub struct AuthorizeDenial {
