@@ -8,8 +8,7 @@
   <text x="120" y="68" style="font-family:sans-serif;font-size:11px;fill:#d0d4d8">MCP server</text>
 
   <rect x="16" y="92" width="128" height="40" rx="2" fill="none" stroke="#d0d4d8" stroke-width="2"/>
-  <text x="26" y="110" style="font-family:sans-serif;font-size:13px;fill:#f5f5f5">Lightkeeper GUI</text>
-  <text x="52" y="125" style="font-family:sans-serif;font-size:11px;fill:#d0d4d8">this app</text>
+  <text x="26" y="116" style="font-family:sans-serif;font-size:13px;fill:#f5f5f5">Lightkeeper GUI</text>
 
   <line x1="216" y1="54" x2="346" y2="54" stroke="#d0d4d8" stroke-width="1.5" stroke-linecap="round"/>
   <text x="230" y="46" style="font-family:sans-serif;font-size:11px;fill:#d0d4d8">SSH: lk-mcp@core</text>
