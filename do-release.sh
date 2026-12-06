@@ -13,7 +13,8 @@ if [ ! -z "$(git status -s)" ]; then
 fi
 
 echo -e "\n* Updating Cargo.toml..."
-sed -i 's|^version = ".*|version = "'$version_only'"|' Cargo.toml
+# Only the [package] version (first match); do not touch dependency version pins.
+sed -i '0,/^version = "/s|^version = ".*"|version = "'"$version_only"'"|' Cargo.toml
 
 echo -e "\n* Updating Fedora spec and Debian changelog..."
 rpm_cl_date=$(LC_TIME=C date +"%a %b %e %Y")
@@ -30,9 +31,9 @@ lightkeeper (${version_only}-1) forky; urgency=medium\\
  -- kalaksi <kalaksi@users.noreply.github.com>  ${deb_when}" packaging/debian/debian/changelog
 
 echo "Doing a test build..."
-# Test build and update cargo.lock
+# Test build and update cargo.lock (release profile so tests do not rebuild in debug)
 # export QMAKE="/usr/lib/qt6/bin/qmake"
-cargo build --release
+cargo test --release
 
 echo -e "\n* Updating NOTICES..."
 cargo tree --format '{p} {l}' --prefix none \
