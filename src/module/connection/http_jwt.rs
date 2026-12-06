@@ -44,37 +44,66 @@ impl ConnectionModule for HttpJwt {
             return Ok(ResponseMessage::empty());
         }
 
-        let mut parts = message.split("\n");
-        let url = parts.next().unwrap();
-        let data = parts.next().unwrap_or_default();
+        let (method, url, headers, data) = Self::parse_message(message);
         let domain = url.split("/").nth(2).unwrap_or_default();
 
         for _ in 0..2 {
             let token = self.jwt_tokens.lock().map_err(|_| LkError::other("Failed to lock JWT tokens."))?
                                        .get(domain).cloned();
 
-            // Currently only supports GET and POST requests.
-            let mut response = if data.is_empty() {
-                let mut request = self.agent.get(url);
-                if let Some(token) = token {
-                    request = request.header("Authorization", &format!("Bearer {}", token));
-                }
-                request.call()
-            } else {
-                let mut request = self.agent.post(url);
-                if let Some(token) = token {
-                    request = request.header("Authorization", &format!("Bearer {}", token));
-                }
-                request.send(data)
-            }?;
+            let response = match method {
+                "HEAD" => {
+                    let mut request = self.agent.head(url);
+                    for (key, value) in headers.iter() {
+                        request = request.header(*key, *value);
+                    }
+                    if let Some(token) = token {
+                        request = request.header("Authorization", &format!("Bearer {}", token));
+                    }
+                    request.call()?
+                },
+                "POST" => {
+                    let mut request = self.agent.post(url);
+                    for (key, value) in headers.iter() {
+                        request = request.header(*key, *value);
+                    }
+                    if let Some(token) = token {
+                        request = request.header("Authorization", &format!("Bearer {}", token));
+                    }
+                    request.send(data)?
+                },
+                _ => {
+                    let mut request = self.agent.get(url);
+                    for (key, value) in headers.iter() {
+                        request = request.header(*key, *value);
+                    }
+                    if let Some(token) = token {
+                        request = request.header("Authorization", &format!("Bearer {}", token));
+                    }
+                    request.call()?
+                },
+            };
 
+            let mut response = response;
             let status = response.status().as_u16();
             if (200..300).contains(&status) {
+                if method == "HEAD" {
+                    let digest = response.headers()
+                        .get("Docker-Content-Digest")
+                        .and_then(|value| value.to_str().ok())
+                        .unwrap_or_default()
+                        .to_string();
+                    let _ = response.body_mut().read_to_string();
+                    return Ok(ResponseMessage::new_success(digest));
+                }
+
                 let response_string = response.body_mut().read_to_string()?;
                 return Ok(ResponseMessage::new_success(response_string));
             }
             if status != 401 {
-                return Err(LkError::other_p("HTTP request failed with status", &status));
+                // Keep the response available to callers (e.g. rate limits / missing tags).
+                let response_string = response.body_mut().read_to_string().unwrap_or_default();
+                return Ok(ResponseMessage::new(response_string, status as i32));
             }
 
             let auth_url = Self::parse_challenge_header(&response)?;
@@ -104,6 +133,37 @@ impl ConnectionModule for HttpJwt {
 }
 
 impl HttpJwt {
+    fn parse_message(message: &str) -> (&str, &str, Vec<(&str, &str)>, &str) {
+        let Some((first_line, mut remaining)) = message.split_once('\n') else {
+            let (method, url) = parse_method_and_url(message);
+            return (method, url, Vec::new(), "");
+        };
+
+        let (method, url) = parse_method_and_url(first_line);
+        let mut headers = Vec::new();
+        while !remaining.is_empty() {
+            let (line, after) = match remaining.split_once('\n') {
+                Some((line, after)) => (line, after),
+                None => (remaining, ""),
+            };
+
+            if line.is_empty() {
+                return (method, url, headers, after);
+            }
+
+            if let Some((key, value)) = parse_request_header(line) {
+                headers.push((key, value));
+                remaining = after;
+                continue;
+            }
+
+            // Backward compatible: first non-header line is POST body.
+            return (method, url, headers, remaining);
+        }
+
+        (method, url, headers, "")
+    }
+
     fn parse_challenge_header(response: &ureq::http::Response<ureq::Body>) -> Result<String, LkError> {
         let mut realm = None;
         let mut params = Vec::new();
@@ -155,6 +215,34 @@ impl HttpJwt {
     }
 }
 
+
+fn parse_method_and_url(first_line: &str) -> (&str, &str) {
+    if let Some(url) = first_line.strip_prefix("HEAD ") {
+        ("HEAD", url)
+    }
+    else if let Some(url) = first_line.strip_prefix("POST ") {
+        ("POST", url)
+    }
+    else if let Some(url) = first_line.strip_prefix("GET ") {
+        ("GET", url)
+    }
+    else {
+        ("GET", first_line)
+    }
+}
+
+fn parse_request_header(line: &str) -> Option<(&str, &str)> {
+    let (key, value) = line.split_once(':')?;
+    let key = key.trim();
+    let value = value.trim();
+    if key.is_empty() || value.is_empty() {
+        return None;
+    }
+    if !key.chars().all(|character| character.is_ascii_alphanumeric() || character == '-') {
+        return None;
+    }
+    Some((key, value))
+}
 
 #[derive(Deserialize)]
 struct JwtResponse {

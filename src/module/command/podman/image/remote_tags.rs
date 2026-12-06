@@ -76,9 +76,15 @@ impl CommandModule for RemoteTags {
 
     fn process_responses(&self, host: Host, responses: Vec<ResponseMessage>) -> Result<CommandResult, LkError> {
         let mut result_rows = Vec::new();
-        let non_empty_responses = responses.iter().filter(|response| !response.message.is_empty()).collect::<Vec<_>>();
+        let usable_responses = responses.iter()
+            .filter(|response| !response.is_error() && !response.message.is_empty())
+            .collect::<Vec<_>>();
 
-        for response in non_empty_responses.iter() {
+        if usable_responses.is_empty() && responses.iter().any(|response| response.is_error()) {
+            return Err(LkError::other("Failed to fetch remote tags"));
+        }
+
+        for response in usable_responses.iter() {
             // Docker registry API v2.
             if let Ok(tags)  = serde_json::from_str(&response.message) {
                 let mut tags: Tags = tags;
