@@ -901,7 +901,7 @@ impl RemoteCoreClient {
                     None => None,
                 };
                 if frame_length.is_some_and(|length| length == 0 || length > MAX_FRAME_SIZE) {
-                    disconnect("Receive failed: Invalid frame length", true);
+                    disconnect("Receive failed: Invalid frame length", false);
                     return;
                 }
 
@@ -915,7 +915,7 @@ impl RemoteCoreClient {
                                 message
                             }
                             Err(error) => {
-                                disconnect(&format!("Receive failed: {}", error), true);
+                                disconnect(&format!("Receive failed: {}", error), false);
                                 return;
                             }
                         }
@@ -1135,7 +1135,7 @@ impl RemoteCoreClient {
                         }
                     }
                     ServerMessage::Error { request_id: None, code, message } => {
-                        disconnect(&format!("Core server error [{}]: {}", code, message), true);
+                        disconnect(&format!("Core server error [{}]: {}", code, message), false);
                         return;
                     }
                     ServerMessage::McpCapabilities { .. } => {
