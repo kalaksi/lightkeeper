@@ -159,25 +159,13 @@ fn test_invalid_responses() {
 }
 
 #[test]
-fn test_image_updates() {
-    // Clear any previous HTTP stub responses and set up the response for this test
+fn test_image_updates_up_to_date() {
     StubHttp::clear_responses();
-    // Pre-populate the shared state with the expected response
-    // The returned connector is discarded, but the shared state is set up
-    let _connector = StubHttp::new("https://registry.hub.docker.com/v2/repositories/library/test-service/tags/latest",
-r#"{
-  "name": "latest",
-  "images": [
-    {
-      "architecture": "amd64",
-      "os": "linux",
-      "size": 100000000,
-      "last_pushed": "2024-01-15T10:30:00.000Z"
-    }
-  ]
-}"#);
+    let _connector = StubHttp::new(
+        "https://registry-1.docker.io/v2/library/test-service/manifests/latest",
+        "sha256:localdigest",
+    );
 
-    // Create host settings with both parent and extension monitors
     let mut host_settings = configuration::HostSettings::default();
     host_settings.address = "127.0.0.1".to_string();
     host_settings.effective.host_settings = vec![lightkeeper::HostSetting::UseSudo];
@@ -189,22 +177,25 @@ r#"{
             ..Default::default()
         }
     );
-    
+
     host_settings.effective.monitors.insert(
         docker::ImageUpdates::get_metadata().module_spec.id.clone(),
         configuration::MonitorConfig {
             version: "0.0.1".to_string(),
+            settings: BTreeMap::from([(String::from("refresh_interval"), String::from("0"))]),
             ..Default::default()
         }
     );
-    
+
     host_settings.effective.connectors.insert(
         StubSsh2::get_metadata().module_spec.id.clone(),
         configuration::ConnectorConfig::default()
     );
-    
+
+    let mut http_jwt_metadata = StubHttp::get_metadata();
+    http_jwt_metadata.module_spec = ModuleSpecification::connector("http-jwt", "0.0.1");
     host_settings.effective.connectors.insert(
-        StubHttp::get_metadata().module_spec.id.clone(),
+        http_jwt_metadata.module_spec.id.clone(),
         configuration::ConnectorConfig::default()
     );
 
@@ -223,24 +214,16 @@ r#"[{
   "Id": "sha256:abc123",
   "Created": 1700000000,
   "RepoTags": ["test-service:latest"],
+  "RepoDigests": ["test-service@sha256:localdigest"],
   "Size": 100000000
 }]"#, 0);
                 Box::new(ssh) as connection::Connector
             }),
-            (StubHttp::get_metadata(), |_settings: &HashMap<String, String>| {
-                StubHttp::new("https://registry.hub.docker.com/v2/repositories/library/test-service/tags/latest",
-r#"{
-  "name": "latest",
-  "images": [
-    {
-      "architecture": "amd64",
-      "os": "linux",
-      "size": 100000000,
-      "status": "active",
-      "last_pushed": "2024-01-15T10:30:00.000Z"
-    }
-  ]
-}"#)
+            (http_jwt_metadata.clone(), |_settings: &HashMap<String, String>| {
+                StubHttp::new(
+                    "https://registry-1.docker.io/v2/library/test-service/manifests/latest",
+                    "sha256:localdigest",
+                )
             }),
         ],
         vec![
@@ -252,25 +235,111 @@ r#"{
 
     let mut harness = MonitorTestHarness::new(hosts_config, module_factory);
     harness.refresh_monitors();
-
-    // Wait for both parent and extension monitors to complete
     harness.wait_for_completion();
     std::thread::sleep(std::time::Duration::from_millis(1000));
 
-    // Verify the extension monitor updated the parent's data
-    // Extension monitors store data under their own ID, but we can check the parent's data was updated
     let display_data = harness.host_manager.borrow().get_display_data();
     let host_display = display_data.hosts.get(TEST_HOST_ID).unwrap();
-    
-    // Check that the extension monitor completed
-    if let Some(extension_data) = host_display.host_state.monitor_data.get(&docker::ImageUpdates::get_metadata().module_spec.id) {
-        let latest_datapoint = extension_data.values.back().unwrap();
-        assert_eq!(latest_datapoint.multivalue.len(), 1);
-        assert_eq!(latest_datapoint.multivalue[0].label, "test-service:latest");
-        // The extension monitor updates the parent's multivalue value
-        assert!(latest_datapoint.multivalue[0].value == "Up-to-date" || latest_datapoint.multivalue[0].value == "Outdated");
-    } else {
-        panic!("Extension monitor data should exist");
-    }
+
+    let extension_data = host_display.host_state.monitor_data
+        .get(&docker::ImageUpdates::get_metadata().module_spec.id)
+        .expect("Extension monitor data should exist");
+    let latest_datapoint = extension_data.values.back().unwrap();
+    assert_eq!(latest_datapoint.multivalue.len(), 1);
+    assert_eq!(latest_datapoint.multivalue[0].label, "test-service:latest");
+    assert_eq!(latest_datapoint.multivalue[0].value, "Up-to-date");
+    assert_eq!(latest_datapoint.multivalue[0].criticality, Criticality::Normal);
+}
+
+#[test]
+fn test_image_updates_outdated() {
+    StubHttp::clear_responses();
+    let _connector = StubHttp::new(
+        "https://registry-1.docker.io/v2/library/outdated-service/manifests/latest",
+        "sha256:remotedigest",
+    );
+
+    let mut host_settings = configuration::HostSettings::default();
+    host_settings.address = "127.0.0.1".to_string();
+    host_settings.effective.host_settings = vec![lightkeeper::HostSetting::UseSudo];
+
+    host_settings.effective.monitors.insert(
+        docker::Images::get_metadata().module_spec.id.clone(),
+        configuration::MonitorConfig {
+            version: "0.0.1".to_string(),
+            ..Default::default()
+        }
+    );
+
+    host_settings.effective.monitors.insert(
+        docker::ImageUpdates::get_metadata().module_spec.id.clone(),
+        configuration::MonitorConfig {
+            version: "0.0.1".to_string(),
+            settings: BTreeMap::from([(String::from("refresh_interval"), String::from("0"))]),
+            ..Default::default()
+        }
+    );
+
+    host_settings.effective.connectors.insert(
+        StubSsh2::get_metadata().module_spec.id.clone(),
+        configuration::ConnectorConfig::default()
+    );
+
+    let mut http_jwt_metadata = StubHttp::get_metadata();
+    http_jwt_metadata.module_spec = ModuleSpecification::connector("http-jwt", "0.0.1");
+    host_settings.effective.connectors.insert(
+        http_jwt_metadata.module_spec.id.clone(),
+        configuration::ConnectorConfig::default()
+    );
+
+    let hosts_config = configuration::Hosts {
+        hosts: BTreeMap::from([(TEST_HOST_ID.to_string(), host_settings)]),
+        predefined_platforms: BTreeMap::from([(TEST_HOST_ID.to_string(), PlatformInfo::linux(Flavor::Debian, "12.0"))]),
+        ..Default::default()
+    };
+
+    let module_factory = ModuleFactory::new_with(
+        vec![
+            (StubSsh2::get_metadata(), |_settings: &HashMap<String, String>| {
+                let mut ssh = StubSsh2::default();
+                ssh.add_response(r#"'sudo' 'curl' '-q' '-s' '--unix-socket' '/var/run/docker.sock' 'http://localhost/images/json'"#,
+r#"[{
+  "Id": "sha256:abc123",
+  "Created": 1730000000,
+  "RepoTags": ["outdated-service:latest"],
+  "RepoDigests": ["outdated-service@sha256:localdigest"],
+  "Size": 100000000
+}]"#, 0);
+                Box::new(ssh) as connection::Connector
+            }),
+            (http_jwt_metadata.clone(), |_settings: &HashMap<String, String>| {
+                StubHttp::new(
+                    "https://registry-1.docker.io/v2/library/outdated-service/manifests/latest",
+                    "sha256:remotedigest",
+                )
+            }),
+        ],
+        vec![
+            (docker::Images::get_metadata(), docker::Images::new_monitoring_module),
+            (docker::ImageUpdates::get_metadata(), docker::ImageUpdates::new_monitoring_module),
+        ],
+        vec![]
+    );
+
+    let mut harness = MonitorTestHarness::new(hosts_config, module_factory);
+    harness.refresh_monitors();
+    harness.wait_for_completion();
+    std::thread::sleep(std::time::Duration::from_millis(1000));
+
+    let display_data = harness.host_manager.borrow().get_display_data();
+    let host_display = display_data.hosts.get(TEST_HOST_ID).unwrap();
+
+    let extension_data = host_display.host_state.monitor_data
+        .get(&docker::ImageUpdates::get_metadata().module_spec.id)
+        .expect("Extension monitor data should exist");
+    let latest_datapoint = extension_data.values.back().unwrap();
+    assert_eq!(latest_datapoint.multivalue[0].label, "outdated-service:latest");
+    assert_eq!(latest_datapoint.multivalue[0].value, "Outdated");
+    assert!(latest_datapoint.multivalue[0].criticality >= Criticality::Warning);
 }
 

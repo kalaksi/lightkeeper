@@ -83,13 +83,17 @@ impl ConnectionModule for StubHttp {
             return Ok(ResponseMessage::empty());
         }
 
-        // HTTP connector sends URL on first line, data on second line (if POST)
-        // Use split("\n") to match the actual HTTP connector behavior
-        let url = message.split("\n").next().unwrap_or("_").trim();
-        
+        // HTTP connector sends URL on first line (optional HEAD/GET/POST prefix), data after.
+        let first_line = message.split('\n').next().unwrap_or("_").trim();
+        let url = first_line
+            .strip_prefix("HEAD ")
+            .or_else(|| first_line.strip_prefix("GET "))
+            .or_else(|| first_line.strip_prefix("POST "))
+            .unwrap_or(first_line);
+
         // Use shared responses since HTTP is stateless and creates new instances
         let shared = get_shared_responses().lock().unwrap();
-        
+
         // Try exact match first
         if let Some(response) = shared.get(url) {
             return Ok(response.clone());

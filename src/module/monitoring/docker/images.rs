@@ -132,13 +132,33 @@ impl MonitoringModule for Images {
                 point.tags.push(String::from("Local"));
             }
 
-            point.command_params = vec![image.id.clone(), repo_tag];
+            let digest = local_digest_for_tag(&repo_tag, image.repo_digests.as_ref());
+            point.command_params = vec![image.id.clone(), repo_tag, digest];
             root_point.multivalue.push(point);
         }
 
         root_point.update_criticality_from_children();
         Ok(root_point)
     }
+}
+
+fn local_digest_for_tag(repo_tag: &str, repo_digests: Option<&Vec<String>>) -> String {
+    let Some(repo_digests) = repo_digests else {
+        return String::new();
+    };
+
+    let repo_name = repo_tag.rsplit_once(':').map(|(name, _)| name).unwrap_or(repo_tag);
+    repo_digests.iter()
+        .find_map(|entry| {
+            let (name, digest) = entry.split_once('@')?;
+            if name == repo_name || name.ends_with(&format!("/{}", repo_name)) {
+                Some(digest.to_string())
+            }
+            else {
+                None
+            }
+        })
+        .unwrap_or_default()
 }
 
 #[derive(Deserialize)]
@@ -148,7 +168,7 @@ struct ImageDetails {
     created: i64,
     // labels: Option<HashMap<String, String>>,
     // parent_id: String,
-    // repo_digests: Option<Vec<String>>,
+    repo_digests: Option<Vec<String>>,
     repo_tags: Option<Vec<String>>,
     // shared_size: i64,
     size: i64,
