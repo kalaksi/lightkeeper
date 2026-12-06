@@ -15,6 +15,9 @@ pub mod string_validation;
 
 pub mod host_address;
 
+pub mod image_reference;
+pub use image_reference::ImageReference;
+
 pub mod shell_command;
 pub use shell_command::{sh_single_quoted, ShellCommand};
 

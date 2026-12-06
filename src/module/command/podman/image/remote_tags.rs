@@ -17,6 +17,7 @@ use crate::module::connection::ResponseMessage;
 use crate::module::*;
 use crate::module::command::*;
 use crate::module::platform_info::Architecture;
+use crate::utils::ImageReference;
 use lightkeeper_module::command_module;
 
 
@@ -68,22 +69,9 @@ impl CommandModule for RemoteTags {
             return Err(LkError::other("Container has no tag and can not be used."))
         }
 
-        let (image, _tag) = image_repo_tag.split_once(":").unwrap_or((image_repo_tag, ""));
-
-        if image.contains(".") {
-            // Looks like a domain name. Use Docker Registry API v2.
-            let (domain, repository) = image.split_once("/").ok_or(LkError::unexpected())?;
-            Ok(vec![format!("https://{}/v2/{}/tags/list?n={}&last={}", domain, repository, self.page_size, 0)])
-        }
-        else {
-            // Docker Hub.
-            // Has it's own API with richer data.
-            let (namespace, image) = image.split_once("/").unwrap_or(("library", image));
-            let tags = (1..=self.page_count).map(|page| {
-                format!("https://registry.hub.docker.com/v2/namespaces/{}/repositories/{}/tags?page_size={}&page={}", namespace, image, self.page_size, page)
-            }).collect();
-            Ok(tags)
-        }
+        let image_reference = ImageReference::parse(image_repo_tag)
+            .ok_or_else(|| LkError::other("Invalid image reference"))?;
+        Ok(image_reference.remote_tag_urls(self.page_size, self.page_count))
     }
 
     fn process_responses(&self, host: Host, responses: Vec<ResponseMessage>) -> Result<CommandResult, LkError> {

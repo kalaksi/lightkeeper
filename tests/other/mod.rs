@@ -1,4 +1,5 @@
 pub mod host_manager_state;
+pub mod image_reference;
 pub mod invocation_id;
 pub mod ipv6;
 pub mod journalctl_format;
