@@ -45,7 +45,14 @@ Item {
         let end = locale.toString(new Date(root._chartEndTimeSec * 1000), Locale.ShortFormat)
         return start + " - " + end
     }
-    readonly property bool _canGoPrevious: root._chartStartTimeSec > 0
+    // Free view is the last 7 days from now; do not page into older stored history.
+    readonly property int _freeViewMaxSeconds: 7 * 24 * 60 * 60
+    readonly property bool _canGoPrevious: {
+        let nowSec = Math.floor(Date.now() / 1000)
+        let earliest = nowSec - root._freeViewMaxSeconds
+        let nextStart = root._chartStartTimeSec - root._periodSeconds
+        return root._chartStartTimeSec > 0 && nextStart >= earliest
+    }
     readonly property bool _canGoNext: root._periodOffset > 0
 
     signal refreshRequested()
@@ -159,13 +166,11 @@ Item {
 
             ComboBox {
                 id: periodComboBox
-                model: ["24 hours", "3 days", "7 days", "14 days", "30 days"]
+                model: ["24 hours", "3 days", "7 days"]
                 property var _periodSecondsList: [
                     24 * 60 * 60,
                     3 * 24 * 60 * 60,
                     7 * 24 * 60 * 60,
-                    14 * 24 * 60 * 60,
-                    30 * 24 * 60 * 60,
                 ]
                 currentIndex: 2
                 onCurrentIndexChanged: {
@@ -401,6 +406,12 @@ Item {
         // direction: -1 older, +1 newer
         let newOffset = root._periodOffset - direction
         if (newOffset < 0) {
+            return
+        }
+        let nowSec = Math.floor(Date.now() / 1000)
+        let endSec = nowSec - newOffset * root._periodSeconds
+        let startSec = endSec - root._periodSeconds
+        if (startSec < nowSec - root._freeViewMaxSeconds) {
             return
         }
         root._periodOffset = newOffset
