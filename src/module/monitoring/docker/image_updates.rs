@@ -124,7 +124,7 @@ impl MonitoringModule for ImageUpdates {
             let local_digest = old_point.command_params.get(2).cloned().unwrap_or_default();
             let response = &responses[index];
 
-            new_point.description = old_point.value.clone();
+            new_point.description = format!("{} | {}", old_point.description, old_point.value);
 
             if old_point.tags.contains(&String::from("Local"))
                 || image_repo_tag.is_empty()
