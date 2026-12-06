@@ -23,7 +23,10 @@ services:
       LIGHTKEEPER_MCP_SOCKET_GROUP: "63413"
       # RUST_LOG: debug
     volumes:
-      # Lightkeeper configuration, SSH keys, known_hosts, and possible secrets.key (for secret store).
+      # Config, known_hosts, secrets.key, and managed-host SSH private keys (e.g. id_ecdsa).
+      # Put keys in ./config and set private_key_path to the container path, e.g. /config/id_ecdsa.
+      # Keys should be mode 600 and owned by the compose user configured above
+      # (create ./config and ./data as that UID).
       - ./config:/config
       # When using a container, set "Socket path" in Lightkeeper's core connection dialog to
       # the absolute host path, e.g. /example/lightkeeper-core/data/core.sock.

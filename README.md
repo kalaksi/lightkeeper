@@ -189,6 +189,8 @@ Then Connect. You can also enable automatic connect on startup.
 Alternatively, run the published container image. An example compose file is in
 [packaging/lightkeeper-core/docker-compose.yml](packaging/lightkeeper-core/docker-compose.yml).
 With a container, set Socket path in the dialog to the absolute host path of `core.sock`.
+Managed-host SSH private keys go in the container config dir (e.g. `/config/id_ecdsa`) with
+`private_key_path` set to that container path.
 
 Release binaries for `lightkeeper-core` are attached to
 [GitHub Releases](https://github.com/kalaksi/lightkeeper/releases).
