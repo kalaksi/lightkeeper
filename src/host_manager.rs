@@ -132,7 +132,11 @@ impl HostManager {
                 }
                 // Re-use existing platform info, since it should rarely change.
                 else if let Some(old_state) = previous_states.get(&host.name) {
-                    new_state.host.platform = old_state.host.platform.clone()
+                    new_state.host.platform = old_state.host.platform.clone();
+                }
+                // Keep status logic in sync with the timer, which keys off platform.is_set().
+                if new_state.host.platform.is_set() {
+                    new_state.is_initialized = true;
                 }
                 host_states.hosts.insert(host.name.clone(), new_state.clone());
             }
