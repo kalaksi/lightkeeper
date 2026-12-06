@@ -82,11 +82,11 @@ Example MCP configuration:
 | Variable | Required | Description |
 | --- | --- | --- |
 | `LIGHTKEEPER_MCP_SOCKET` | for remote core; local: optional | Absolute path to `mcp.sock`. Remote: path on the core host. Local default: `$LIGHTKEEPER_DATA_DIR/mcp.sock`, else `$XDG_DATA_HOME/lightkeeper/mcp.sock` (or `$HOME/.local/share/lightkeeper/mcp.sock`). |
-| `LIGHTKEEPER_MCP_SSH_HOST` | for remote core | Enables remote mode. SSH hostname or address of the core host. |
+| `LIGHTKEEPER_MCP_SSH_HOST` | for remote core | Enables remote mode. SSH hostname or address of the core host. May be automatically filled based on remote core connection settings. |
 | `LIGHTKEEPER_MCP_SSH_PORT` | no | SSH port. Default `22`. |
 | `LIGHTKEEPER_MCP_SSH_USER` | no | SSH user. Default `lightkeeper-mcp`. |
 | `LIGHTKEEPER_MCP_SSH_KEY_FILE` | for remote core | Path to the dedicated private key for that account. |
-| `LIGHTKEEPER_MCP_SSH_HOST_KEY` | recommended | Expected host key: OpenSSH `.pub` / known_hosts line, or raw base64. When set, the server key must match. `~/.ssh/known_hosts` is still checked when present. Prefer Copy client config after a successful GUI connection. |
+| `LIGHTKEEPER_MCP_SSH_HOST_KEY` | recommended | Expected host key: OpenSSH `.pub` / known_hosts line, or raw base64. `~/.ssh/known_hosts` is still checked when present. Can be automatically filled based on remote core connection settings and accepted host keys. |
 | `LIGHTKEEPER_MCP_SSH_KEY_PASSPHRASE_FILE` | no | File containing the private-key passphrase. Prefer ssh-agent when possible. |
 | `LIGHTKEEPER_MCP_SSH_KEY_PASSPHRASE` | no | Passphrase in the environment. Least secure; ignored if the passphrase file is set. |
 | `LIGHTKEEPER_MCP_SSH_PASSWORD_FILE` | no | File whose contents are used as the SSH password (fallback after key / agent). |
