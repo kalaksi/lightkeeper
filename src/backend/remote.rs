@@ -242,12 +242,18 @@ fn deliver_response(
 
 struct HandshakeError {
     message: String,
-    version_mismatch: bool,
+    core_outdated: bool,
+    /// Core reported a newer protocol major than this desktop.
+    gui_outdated: bool,
 }
 
 impl From<String> for HandshakeError {
     fn from(message: String) -> Self {
-        HandshakeError { message, version_mismatch: false }
+        HandshakeError {
+            message,
+            core_outdated: false,
+            gui_outdated: false,
+        }
     }
 }
 
@@ -260,11 +266,24 @@ fn desktop_protocol_versions() -> Vec<u16> {
     versions
 }
 
+fn protocol_major_newer_than_desktop(core_version: u16) -> bool {
+    protocol_major(core_version) > PROTOCOL_MAJOR
+}
+
+/// Parses `uses <u16> (major.minor)` from core `UnsupportedVersion` error text.
+fn parse_core_protocol_from_unsupported_message(message: &str) -> Option<u16> {
+    let marker = " uses ";
+    let start = message.rfind(marker)?;
+    let after = &message[start + marker.len()..];
+    let token = after.split_whitespace().next()?;
+    token.trim_end_matches('.').parse().ok()
+}
+
 fn perform_handshake(
     writer: &mut CoreClientStream,
     reader: &mut CoreClientStream,
     requested_version: u16,
-) -> Result<SecretStoreStatus, HandshakeError> {
+) -> Result<(SecretStoreStatus, u16), HandshakeError> {
     write_message(writer, &ClientMessage::Connect { protocol_version: requested_version }).map_err(|error| error.to_string())?;
 
     loop {
@@ -274,6 +293,7 @@ fn perform_handshake(
                 secret_store_status,
             }) => {
                 if !is_compatible_server(server_version, PROTOCOL_VERSION, PROTOCOL_MINOR_MIN) {
+                    let gui_outdated = protocol_major_newer_than_desktop(server_version);
                     return Err(HandshakeError {
                         message: format!(
                             "Protocol mismatch: desktop supports {}-{}, core replied {} ({}.{})",
@@ -283,15 +303,20 @@ fn perform_handshake(
                             protocol_major(server_version),
                             protocol_minor(server_version),
                         ),
-                        version_mismatch: true,
+                        core_outdated: !gui_outdated,
+                        gui_outdated,
                     });
                 }
-                return Ok(secret_store_status);
+                return Ok((secret_store_status, server_version));
             }
             Ok(ServerMessage::Error { code, message, .. }) => {
+                let gui_outdated = code == RemoteErrorCode::UnsupportedVersion
+                    && parse_core_protocol_from_unsupported_message(&message)
+                        .is_some_and(protocol_major_newer_than_desktop);
                 return Err(HandshakeError {
                     message: format!("{}: {}", code, message),
-                    version_mismatch: code == RemoteErrorCode::UnsupportedVersion,
+                    core_outdated: code == RemoteErrorCode::UnsupportedVersion && !gui_outdated,
+                    gui_outdated,
                 });
             }
             Ok(_) => {
@@ -311,7 +336,8 @@ fn perform_handshake(
                         "Protocol mismatch: incompatible core response (desktop expects protocol {}.{})",
                         PROTOCOL_MAJOR, PROTOCOL_MINOR,
                     ),
-                    version_mismatch: true,
+                    core_outdated: true,
+                    gui_outdated: false,
                 });
             }
             Err(error) => return Err(error.to_string().into()),
@@ -617,7 +643,8 @@ impl RemoteCoreClient {
     fn set_handshake_failed(&self, error: HandshakeError) -> String {
         let mut status = self.status.lock().unwrap();
         status.set_failed(error.message.clone());
-        status.version_mismatch = error.version_mismatch;
+        status.core_outdated = error.core_outdated;
+        status.gui_outdated = error.gui_outdated;
         error.message
     }
 
@@ -678,7 +705,7 @@ impl RemoteCoreClient {
                     if let Some(mut transport) = self.connection.lock().unwrap().transport.take() {
                         transport.stop();
                     }
-                    let retry = self.status().version_mismatch && index + 1 < versions.len();
+                    let retry = self.status().core_outdated && index + 1 < versions.len();
                     if retry {
                         ::log::info!("Core rejected protocol {}; retrying with {}", protocol_version, versions[index + 1],);
                         last_error = Some(error);
@@ -691,9 +718,11 @@ impl RemoteCoreClient {
         Err(last_error.unwrap_or_else(|| String::from("Remote core handshake failed")))
     }
 
-    pub fn probe(&self) -> Result<(), String> {
+    /// Probes the core handshake and returns the negotiated protocol version on success.
+    /// A value below `PROTOCOL_VERSION` means the desktop had to speak an older dialect.
+    pub fn probe(&self) -> Result<u16, String> {
         if self.is_connected() {
-            return Ok(());
+            return Ok(PROTOCOL_VERSION);
         }
 
         self.stopping.store(false, Ordering::SeqCst);
@@ -742,12 +771,12 @@ impl RemoteCoreClient {
             }
 
             match handshake_result {
-                Ok(_) => {
+                Ok((_secret_store_status, negotiated_version)) => {
                     self.set_connection_state(CoreConnectionState::Disconnected);
-                    return Ok(());
+                    return Ok(negotiated_version);
                 }
                 Err(error) => {
-                    let retry = error.version_mismatch && index + 1 < versions.len();
+                    let retry = error.core_outdated && index + 1 < versions.len();
                     let message = self.set_handshake_failed(error);
                     if retry {
                         ::log::info!(
@@ -825,7 +854,7 @@ impl RemoteCoreClient {
         }
 
         match perform_handshake(&mut stream, &mut reader, protocol_version) {
-            Ok(secret_store_status) => {
+            Ok((secret_store_status, _negotiated_version)) => {
                 let mut status = self.status.lock().unwrap();
                 status.secret_store_status = Some(secret_store_status);
                 // Assume writable until SessionAccess arrives (or on older cores without that message).

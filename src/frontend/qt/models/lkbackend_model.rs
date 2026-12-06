@@ -21,6 +21,7 @@ use crate::{
     module::command::CommandResult,
     module::monitoring::{DataPoint, MonitoringData},
     metrics,
+    remote_core::protocol::PROTOCOL_VERSION,
     secrets_manager::{self, SecretStore},
     CoreComponents,
 };
@@ -68,7 +69,8 @@ pub struct LkBackend {
     disconnectCore: qt_method!(fn(&mut self)),
     getCoreConnectionState: qt_method!(fn(&self) -> QString),
     getCoreConnectionError: qt_method!(fn(&self) -> QString),
-    isCoreVersionMismatch: qt_method!(fn(&self) -> bool),
+    isCoreOutdated: qt_method!(fn(&self) -> bool),
+    isGuiOutdated: qt_method!(fn(&self) -> bool),
     isUsingRemoteCore: qt_method!(fn(&self) -> bool),
     isCoreWritable: qt_method!(fn(&self) -> bool),
     isCoreAutoConnectSkipped: qt_method!(fn(&self) -> bool),
@@ -118,8 +120,10 @@ pub struct LkBackend {
     using_remote: bool,
     last_remote_core_host_probe: Option<RemoteCoreHostProbe>,
     last_host_key_challenge: Option<HostKeyChallenge>,
-    /// Set by the latest probe or connect attempt.
-    core_version_mismatch: bool,
+    /// Core is behind this desktop (hard mismatch or soft older negotiated protocol).
+    core_outdated: bool,
+    /// Remote core protocol major is newer than this desktop.
+    gui_outdated: bool,
 }
 
 #[allow(non_snake_case)]
@@ -389,9 +393,12 @@ impl LkBackend {
             return QString::from("SSH host is required");
         }
 
+        self.core_outdated = false;
+        self.gui_outdated = false;
         let socket_path = Self::local_core_socket_path();
         let self_ptr = QPointer::from(&*self);
-        let finish = qmetaobject::queued_callback(move |(version_mismatch, challenge, error): (
+        let finish = qmetaobject::queued_callback(move |(core_outdated, gui_outdated, challenge, error): (
+            bool,
             bool,
             Option<HostKeyChallenge>,
             String,
@@ -399,7 +406,8 @@ impl LkBackend {
             if let Some(self_pinned) = self_ptr.as_pinned() {
                 {
                     let mut backend = self_pinned.borrow_mut();
-                    backend.core_version_mismatch = version_mismatch;
+                    backend.core_outdated = core_outdated;
+                    backend.gui_outdated = gui_outdated;
                     backend.last_host_key_challenge = challenge;
                 }
                 self_pinned
@@ -412,10 +420,17 @@ impl LkBackend {
             let client = RemoteCoreClient::new(socket_path);
             client.set_profile(profile);
             let result = client.probe();
-            let version_mismatch = client.status().version_mismatch;
+            let status = client.status();
             match result {
-                Ok(()) => finish((version_mismatch, None, String::new())),
-                Err(error) => finish((version_mismatch, client.host_key_challenge(), error)),
+                Ok(negotiated_version) => {
+                    finish((negotiated_version < PROTOCOL_VERSION, false, None, String::new()))
+                }
+                Err(error) => finish((
+                    status.core_outdated,
+                    status.gui_outdated,
+                    client.host_key_challenge(),
+                    error,
+                )),
             }
         });
 
@@ -430,6 +445,8 @@ impl LkBackend {
             return QString::from("SSH host is required");
         }
 
+        self.core_outdated = false;
+        self.gui_outdated = false;
         let self_ptr = QPointer::from(&*self);
         let finish = qmetaobject::queued_callback(move |result: Result<RemoteCoreHostProbe, SshAuthError>| {
             if let Some(self_pinned) = self_ptr.as_pinned() {
@@ -689,7 +706,8 @@ impl LkBackend {
             Self::stop_client_in_background(expected_client);
             return false;
         }
-        self.core_version_mismatch = client.status().version_mismatch;
+        self.core_outdated = client.status().core_outdated;
+        self.gui_outdated = client.status().gui_outdated;
 
         match result {
             Ok((remote_update_receiver, remote_config)) => {
@@ -872,8 +890,12 @@ impl LkBackend {
             }
         });
     }
-    fn isCoreVersionMismatch(&self) -> bool {
-        self.core_version_mismatch
+    fn isCoreOutdated(&self) -> bool {
+        self.core_outdated
+    }
+
+    fn isGuiOutdated(&self) -> bool {
+        self.gui_outdated
     }
 
     fn isUsingRemoteCore(&self) -> bool {

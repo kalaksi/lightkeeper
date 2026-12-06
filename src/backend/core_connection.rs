@@ -35,8 +35,10 @@ pub struct CoreConnectionStatus {
     pub state: CoreConnectionState,
     /// Last actionable transport or handshake error for the UI.
     pub last_error: Option<String>,
-    /// No compatible protocol major/minor overlap (after desktop downgrade attempts).
-    pub version_mismatch: bool,
+    /// Remote core speaks an older/incompatible protocol; offer core Upgrade.
+    pub core_outdated: bool,
+    /// Remote core's protocol major is newer than this desktop; update the GUI instead of the core.
+    pub gui_outdated: bool,
     /// Received in handshake and secret store action results.
     pub secret_store_status: Option<SecretStoreStatus>,
     /// False when this desktop is a read-only observer on a multi-client core.
@@ -49,7 +51,8 @@ impl Default for CoreConnectionStatus {
         Self {
             state: CoreConnectionState::default(),
             last_error: None,
-            version_mismatch: false,
+            core_outdated: false,
+            gui_outdated: false,
             secret_store_status: None,
             writable: true,
         }
@@ -62,11 +65,13 @@ impl CoreConnectionStatus {
         match state {
             CoreConnectionState::Connected => {
                 self.last_error = None;
-                self.version_mismatch = false;
+                self.core_outdated = false;
+                self.gui_outdated = false;
             }
             CoreConnectionState::Disconnected => {
                 self.last_error = None;
-                self.version_mismatch = false;
+                self.core_outdated = false;
+                self.gui_outdated = false;
                 self.secret_store_status = None;
                 self.writable = false;
             }
@@ -78,7 +83,8 @@ impl CoreConnectionStatus {
     pub fn set_failed(&mut self, message: impl Into<String>) {
         self.state = CoreConnectionState::Failed;
         self.last_error = Some(message.into());
-        self.version_mismatch = false;
+        self.core_outdated = false;
+        self.gui_outdated = false;
         self.secret_store_status = None;
         self.writable = false;
     }

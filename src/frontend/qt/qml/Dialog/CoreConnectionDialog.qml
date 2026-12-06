@@ -107,8 +107,12 @@ LightkeeperDialog {
                 root.statusText = "Host key verification required"
                 root.statusHint = "Trust the host key to continue"
             }
-            else if (LK.isCoreVersionMismatch()) {
-                root.statusText = "lightkeeper-core version mismatch"
+            else if (LK.isGuiOutdated()) {
+                root.statusText = "Lightkeeper is too old for this core"
+                root.statusHint = "Update Lightkeeper (this app), not the remote core"
+            }
+            else if (LK.isCoreOutdated()) {
+                root.statusText = "lightkeeper-core is outdated"
                 root.statusHint = "Use Check to see upgrade options"
             }
             else if (root.connectionState === "failed") {
@@ -850,8 +854,15 @@ LightkeeperDialog {
             root.statusText = "SSH connection works"
             root.statusHint = ""
             root.errorText = ""
-            root.probeRecommendation = "Ready to Connect."
-            root.coreStatus = "installed"
+            if (LK.isCoreOutdated()) {
+                root.coreStatus = "older protocol"
+                root.offerCoreUpgrade(probe, customSocketPath,
+                    "Core speaks an older protocol than this desktop.")
+            }
+            else {
+                root.probeRecommendation = "Ready to Connect."
+                root.coreStatus = "installed"
+            }
         }
         else if (root.offerHostKeyChallenge()) {
             root._pendingRetry = "test"
@@ -860,24 +871,20 @@ LightkeeperDialog {
             root.errorText = error
             root.probeRecommendation = ""
         }
-        else if (LK.isCoreVersionMismatch()) {
+        else if (LK.isGuiOutdated()) {
+            root.statusText = "SSH connection works"
+            root.statusHint = ""
+            root.errorText = error
+            root.coreStatus = "newer protocol"
+            root.probeRecommendation = "This Lightkeeper desktop is too old for the remote core's "
+                + "protocol. Update Lightkeeper (this app) instead of installing an older core."
+        }
+        else if (LK.isCoreOutdated()) {
             root.statusText = "SSH connection works"
             root.statusHint = ""
             root.errorText = error
             root.coreStatus = "different version installed"
-            if (customSocketPath) {
-                root.probeRecommendation = "Upgrade the lightkeeper-core serving the configured socket "
-                    + "path, e.g. by updating the container image."
-            }
-            else if (probe.binaryPath === probe.installBinaryPath) {
-                root.probeRecommendation = "Use Upgrade to install the matching user-local version."
-                root.canInstall = true
-                root.installIsUpgrade = true
-            }
-            else {
-                root.probeRecommendation = "Upgrade lightkeeper-core at " + probe.binaryPath
-                    + " with the method it was installed with, e.g. the system package manager."
-            }
+            root.offerCoreUpgrade(probe, customSocketPath, "")
         }
         else {
             root.statusText = "SSH connection works"
@@ -885,6 +892,24 @@ LightkeeperDialog {
             root.errorText = error
             root.probeRecommendation = "Socket is present but the core handshake failed."
             root.coreStatus = "installed, not responding"
+        }
+    }
+
+    // Shared Install/Upgrade gating for user-local binaries vs container/custom installs.
+    function offerCoreUpgrade(probe, customSocketPath, preface) {
+        let prefix = preface ? preface + " " : ""
+        if (customSocketPath) {
+            root.probeRecommendation = prefix + "Upgrade the lightkeeper-core serving the configured socket "
+                + "path, e.g. by updating the container image."
+        }
+        else if (probe.binaryPath === probe.installBinaryPath) {
+            root.probeRecommendation = prefix + "Use Upgrade to install the matching user-local version."
+            root.canInstall = true
+            root.installIsUpgrade = true
+        }
+        else {
+            root.probeRecommendation = prefix + "Upgrade lightkeeper-core at " + probe.binaryPath
+                + " with the method it was installed with, e.g. the system package manager."
         }
     }
 
@@ -951,8 +976,12 @@ LightkeeperDialog {
                 root.statusText = "Host key verification required"
                 root.statusHint = "Trust the host key to continue"
             }
-            else if (LK.isCoreVersionMismatch()) {
-                root.statusText = "lightkeeper-core version mismatch"
+            else if (LK.isGuiOutdated()) {
+                root.statusText = "Lightkeeper is too old for this core"
+                root.statusHint = "Update Lightkeeper (this app), not the remote core"
+            }
+            else if (LK.isCoreOutdated()) {
+                root.statusText = "lightkeeper-core is outdated"
                 root.statusHint = "Use Check to see upgrade options"
             }
             else {
