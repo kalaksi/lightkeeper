@@ -39,10 +39,11 @@ LightkeeperDialog {
     // "connect", "test", or "" - retry after trusting a host key.
     property string _pendingRetry: ""
 
+    readonly property bool connecting: root.connectionState === "connecting_ssh"
+        || root.connectionState === "handshaking"
+
     readonly property string statusCriticality: {
-        if (root.busy
-            || root.connectionState === "connecting_ssh"
-            || root.connectionState === "handshaking") {
+        if (root.busy || root.connecting) {
             return "Warning"
         }
         if (root.connectionState === "connected") {
@@ -94,8 +95,7 @@ LightkeeperDialog {
                 return
             }
             root.refreshStatus()
-            if (root.connectionState === "connecting_ssh"
-                || root.connectionState === "handshaking") {
+            if (root.connecting) {
                 return
             }
             root.busy = false
@@ -164,6 +164,9 @@ LightkeeperDialog {
         }
 
         onRejected: {
+            if (root.connecting) {
+                LK.cancelConnectCore()
+            }
             LK.clearCoreHostKeyChallenge()
             root._pendingRetry = ""
         }
@@ -487,14 +490,21 @@ LightkeeperDialog {
             }
 
             Button {
-                text: "Disconnect"
+                text: root.connecting ? "Cancel" : "Disconnect"
                 Layout.preferredHeight: 34
-                enabled: !root.busy && root.usingRemote
+                enabled: root.connecting || (!root.busy && root.usingRemote)
                 display: AbstractButton.TextBesideIcon
                 icon.source: "qrc:/main/images/button/network-disconnect"
                 icon.height: 22
                 icon.width: 22
-                onClicked: root.runDisconnect()
+                onClicked: {
+                    if (root.connecting) {
+                        LK.cancelConnectCore()
+                    }
+                    else {
+                        root.runDisconnect()
+                    }
+                }
             }
 
             Item {
