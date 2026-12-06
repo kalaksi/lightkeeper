@@ -3,19 +3,19 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
+/// Accept header for Registry API v2 / OCI manifest requests.
+pub const MANIFEST_ACCEPT: &str = concat!(
+    "application/vnd.oci.image.index.v1+json,",
+    "application/vnd.docker.distribution.manifest.list.v2+json,",
+    "application/vnd.oci.image.manifest.v1+json,",
+    "application/vnd.docker.distribution.manifest.v2+json"
+);
+
 /// Parsed container image reference for registry API lookups.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ImageReference {
-    DockerHub {
-        namespace: String,
-        image: String,
-        tag: String,
-    },
-    RegistryV2 {
-        host: String,
-        repository: String,
-        tag: String,
-    },
+    DockerHub { namespace: String, image: String, tag: String },
+    RegistryV2 { host: String, repository: String, tag: String },
 }
 
 impl ImageReference {
@@ -58,20 +58,45 @@ impl ImageReference {
         }
     }
 
+    pub fn tag(&self) -> &str {
+        match self {
+            Self::DockerHub { tag, .. } | Self::RegistryV2 { tag, .. } => tag,
+        }
+    }
+
     pub fn remote_tag_urls(&self, page_size: u64, page_count: u64) -> Vec<String> {
         match self {
-            Self::DockerHub { namespace, image, .. } => {
-                (1..=page_count).map(|page| {
+            Self::DockerHub { namespace, image, .. } => (1..=page_count)
+                .map(|page| {
                     format!(
                         "https://registry.hub.docker.com/v2/namespaces/{}/repositories/{}/tags?page_size={}&page={}",
                         namespace, image, page_size, page
                     )
-                }).collect()
-            },
+                })
+                .collect(),
             Self::RegistryV2 { host, repository, .. } => {
                 vec![format!("https://{}/v2/{}/tags/list?n={}", host, repository, page_size)]
-            },
+            }
         }
+    }
+
+    /// Connector message for HEAD of the current tag manifest (method + URL + Accept).
+    /// http-jwt returns the `Docker-Content-Digest` header value as the response body.
+    pub fn manifest_request(&self) -> Option<String> {
+        if self.tag().is_empty() {
+            return None;
+        }
+
+        let url = match self {
+            Self::DockerHub { namespace, image, tag } => {
+                format!("https://registry-1.docker.io/v2/{}/{}/manifests/{}", namespace, image, tag)
+            }
+            Self::RegistryV2 { host, repository, tag } => {
+                format!("https://{}/v2/{}/manifests/{}", host, repository, tag)
+            }
+        };
+
+        Some(format!("HEAD {}\nAccept: {}", url, MANIFEST_ACCEPT))
     }
 }
 

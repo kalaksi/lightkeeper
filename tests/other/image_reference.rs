@@ -100,3 +100,19 @@ fn builds_remote_tag_urls() {
         vec![String::from("https://ghcr.io/v2/org/app/tags/list?n=100")]
     );
 }
+
+#[test]
+fn builds_manifest_requests() {
+    let hub = ImageReference::parse("nginx:latest").unwrap();
+    let request = hub.manifest_request().unwrap();
+    assert!(request.starts_with(
+        "HEAD https://registry-1.docker.io/v2/library/nginx/manifests/latest\nAccept: "
+    ));
+
+    let ghcr = ImageReference::parse("ghcr.io/org/app:latest").unwrap();
+    let request = ghcr.manifest_request().unwrap();
+    assert!(request.starts_with("HEAD https://ghcr.io/v2/org/app/manifests/latest\nAccept: "));
+
+    let untagged = ImageReference::parse("nginx").unwrap();
+    assert_eq!(untagged.manifest_request(), None);
+}
