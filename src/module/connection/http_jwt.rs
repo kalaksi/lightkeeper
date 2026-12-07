@@ -183,14 +183,23 @@ impl HttpJwt {
                     let key = key.trim();
                     let value = value.trim_matches('"');
 
-                    if !is_alphanumeric_with(value, ".:/_-") {
-                        return Err(LkError::other("JWT authentication challenge header contains invalid key or value."));
-                    }
-
                     match key {
-                        "realm" => realm = Some(value),
-                        "service" => params.push(("service", value)),
-                        "scope" => params.push(("scope", value)),
+                        "realm" | "service" | "scope" => {
+                            if !is_alphanumeric_with(value, ".:/_-") {
+                                return Err(LkError::other(
+                                    "JWT authentication challenge header contains invalid key or value.",
+                                ));
+                            }
+                            if key == "realm" {
+                                realm = Some(value);
+                            }
+                            else {
+                                params.push((key, value));
+                            }
+                        },
+                        // RFC 6750 optional attributes; not used when building the token URL.
+                        "error" => log::debug!("JWT authentication challenge error: {}", value),
+                        "error_description" | "error_uri" => (),
                         _ => log::warn!("Unknown JWT authentication challenge key: {}", key),
                     }
                 }
