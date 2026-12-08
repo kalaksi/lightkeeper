@@ -2,8 +2,8 @@
 
 For downloads and installation instructions, see the [`lightkeeper-mcp` repository](https://github.com/kalaksi/lightkeeper-mcp).
 
-MCP requires a standalone `lightkeeper-core`, even when the MCP client runs on the same machine.
-The desktop app's embedded backend does not expose the restricted `mcp.sock` socket, and MCP does
+MCP currently requires a standalone `lightkeeper-core`, even when the MCP client runs on the same machine.
+The desktop app's embedded backend does not expose the restricted `mcp.sock` socket yet, and MCP does
 not use the full-access `core.sock`. In **Preferences > MCP**, enable MCP and configure host access,
 then restart `lightkeeper-core`.
 
