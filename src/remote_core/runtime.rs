@@ -255,7 +255,7 @@ impl CoreRuntime {
     }
 
     /// MCP command parameters must begin with `command_params` of a data point currently reported by the
-    /// command's parent monitor, like GUI buttons do. Trailing parameters (user input, time ranges) are
+    /// command's parent or secondary parent monitor, like GUI buttons do. Trailing parameters (user input, time ranges) are
     /// left to module validation. Commands without a parent monitor take no target parameters.
     pub fn mcp_command_parameters_allowed(&self, host_id: &str, command_id: &str, parameters: &[String]) -> bool {
         if parameters.is_empty() {
@@ -268,21 +268,16 @@ impl CoreRuntime {
         else {
             return false;
         };
-        let parent_id = command.display_options.parent_id;
-        if parent_id.is_empty() {
+        let parent_ids = [command.display_options.parent_id, command.display_options.secondary_parent_id];
+        if parent_ids[0].is_empty() {
             return true;
         }
 
         let host_state = self.core.host_manager.borrow().get_host_state(host_id);
-        let Some(latest) = host_state
-            .as_ref()
-            .and_then(|host_state| host_state.monitor_data.get(&parent_id))
-            .and_then(|monitor_data| monitor_data.values.back())
-        else {
-            return false;
-        };
-
-        let mut pending = vec![latest];
+        let mut pending = parent_ids.iter()
+            .filter(|parent_id| !parent_id.is_empty())
+            .filter_map(|parent_id| host_state.as_ref()?.monitor_data.get(parent_id)?.values.back())
+            .collect::<Vec<_>>();
         while let Some(data_point) = pending.pop() {
             if !data_point.command_params.is_empty() && parameters.starts_with(&data_point.command_params) {
                 return true;
