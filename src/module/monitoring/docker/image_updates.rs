@@ -32,13 +32,12 @@ use crate::module::monitoring::*;
 pub struct ImageUpdates {
     refresh_interval: u64,
     last_refresh: Arc<Mutex<Option<Instant>>>,
-    cached_status: Arc<Mutex<HashMap<String, CachedStatus>>>,
+    cached_status: Arc<Mutex<HashMap<String, CachedDigest>>>,
 }
 
-#[derive(Clone)]
-struct CachedStatus {
-    value: String,
-    criticality: Criticality,
+struct CachedDigest {
+    remote_digest: String,
+    local_digest: String,
 }
 
 impl Module for ImageUpdates {
@@ -74,27 +73,37 @@ impl MonitoringModule for ImageUpdates {
             return Ok(Vec::new());
         }
 
-        if self.is_throttled() {
-            return Ok(parent_result.multivalue.iter().map(|_| String::new()).collect());
-        }
+        let throttled = self.is_throttled();
+        let result = {
+            let cache = self.cached_status.lock().ok();
+            parent_result.multivalue.iter().map(|data_point| {
+                let image_repo_tag = data_point.command_params.get(1).cloned().unwrap_or_default();
+                let local_digest = data_point.command_params.get(2).cloned().unwrap_or_default();
 
-        let result = parent_result.multivalue.iter().map(|data_point| {
-            let image_repo_tag = data_point.command_params.get(1).cloned().unwrap_or_default();
-            let local_digest = data_point.command_params.get(2).cloned().unwrap_or_default();
+                if data_point.tags.contains(&String::from("Local"))
+                    || image_repo_tag.is_empty()
+                    || local_digest.is_empty()
+                {
+                    return String::new();
+                }
 
-            if data_point.tags.contains(&String::from("Local"))
-                || image_repo_tag.is_empty()
-                || local_digest.is_empty()
-            {
-                return String::new();
-            }
+                if throttled {
+                    if let Some(cache) = cache.as_ref() {
+                        if let Some(cached) = cache.get(&image_repo_tag) {
+                            if cached.local_digest == Self::digest_id(&local_digest) {
+                                return String::new();
+                            }
+                        }
+                    }
+                }
 
-            ImageReference::parse(&image_repo_tag)
-                .and_then(|image_reference| image_reference.manifest_request())
-                .unwrap_or_default()
-        }).collect::<Vec<_>>();
+                ImageReference::parse(&image_repo_tag)
+                    .and_then(|image_reference| image_reference.manifest_request())
+                    .unwrap_or_default()
+            }).collect::<Vec<_>>()
+        };
 
-        if result.iter().any(|message| !message.is_empty()) {
+        if !throttled && result.iter().any(|message| !message.is_empty()) {
             if let Ok(mut last_refresh) = self.last_refresh.lock() {
                 *last_refresh = Some(Instant::now());
             }
@@ -135,8 +144,7 @@ impl MonitoringModule for ImageUpdates {
             }
             else if response.is_empty() {
                 if let Some(cached) = cache.get(&image_repo_tag) {
-                    new_point.criticality = cached.criticality;
-                    new_point.value = cached.value.clone();
+                    Self::apply_digest_status(&mut new_point, &local_digest, &cached.remote_digest);
                 }
                 else {
                     new_point.criticality = Criticality::Normal;
@@ -154,21 +162,13 @@ impl MonitoringModule for ImageUpdates {
                     new_point.criticality = Criticality::Normal;
                     new_point.value = String::from("N/A");
                 }
-                else if remote_digest.strip_prefix("sha256:").unwrap_or(remote_digest)
-                    == local_digest.strip_prefix("sha256:").unwrap_or(&local_digest)
-                {
-                    new_point.criticality = Criticality::Normal;
-                    new_point.value = String::from("Up-to-date");
-                }
                 else {
-                    new_point.criticality = new_point.criticality.max(Criticality::Warning);
-                    new_point.value = String::from("Outdated");
+                    Self::apply_digest_status(&mut new_point, &local_digest, remote_digest);
+                    cache.insert(image_repo_tag, CachedDigest {
+                        remote_digest: Self::digest_id(remote_digest).to_string(),
+                        local_digest: Self::digest_id(&local_digest).to_string(),
+                    });
                 }
-
-                cache.insert(image_repo_tag, CachedStatus {
-                    value: new_point.value.clone(),
-                    criticality: new_point.criticality,
-                });
             }
 
             new_point
@@ -189,5 +189,21 @@ impl ImageUpdates {
             .and_then(|last_refresh| *last_refresh)
             .map(|last_refresh| last_refresh.elapsed() < Duration::from_secs(self.refresh_interval))
             .unwrap_or(false)
+    }
+
+    fn digest_id(digest: &str) -> &str {
+        let digest = digest.trim();
+        digest.strip_prefix("sha256:").unwrap_or(digest)
+    }
+
+    fn apply_digest_status(point: &mut DataPoint, local_digest: &str, remote_digest: &str) {
+        if Self::digest_id(remote_digest) == Self::digest_id(local_digest) {
+            point.criticality = Criticality::Normal;
+            point.value = String::from("Up-to-date");
+        }
+        else {
+            point.criticality = point.criticality.max(Criticality::Warning);
+            point.value = String::from("Outdated");
+        }
     }
 }

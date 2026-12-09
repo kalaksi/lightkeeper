@@ -1,11 +1,13 @@
 use std::collections::{BTreeMap, HashMap};
 
 use lightkeeper::module::*;
+use lightkeeper::module::connection::ResponseMessage;
 use lightkeeper::module::monitoring::*;
 use lightkeeper::module::monitoring::docker;
 use lightkeeper::module::platform_info::*;
 use lightkeeper::enums::Criticality;
 use lightkeeper::configuration;
+use lightkeeper::Host;
 
 use crate::{MonitorTestHarness, StubSsh2, StubHttp, TEST_HOST_ID};
 
@@ -341,5 +343,91 @@ r#"[{
     assert_eq!(latest_datapoint.multivalue[0].label, "outdated-service:latest");
     assert_eq!(latest_datapoint.multivalue[0].value, "Outdated");
     assert!(latest_datapoint.multivalue[0].criticality >= Criticality::Warning);
+}
+
+#[test]
+fn test_image_updates_cache_follows_local_digest() {
+    let settings = HashMap::from([(String::from("refresh_interval"), String::from("3600"))]);
+    let monitor = docker::ImageUpdates::new(&settings);
+    let host = Host::empty("testhost", &[]);
+    let parent = image_points(&[
+        ("outdated-service:latest", "sha256:localdigest"),
+        ("current-service:latest", "sha256:samedigest"),
+    ]);
+
+    let messages = monitor.get_connector_messages(host.clone(), parent.clone()).unwrap();
+    assert_eq!(messages.len(), 2);
+    assert!(messages.iter().all(|message| !message.is_empty()));
+
+    let first = monitor.process_responses(
+        host.clone(),
+        vec![
+            ResponseMessage::new_success("sha256:remotedigest"),
+            ResponseMessage::new_success("sha256:samedigest"),
+        ],
+        parent.clone(),
+    ).unwrap();
+    assert_eq!(first.multivalue[0].value, "Outdated");
+    assert_eq!(first.multivalue[1].value, "Up-to-date");
+
+    let messages = monitor.get_connector_messages(host.clone(), parent.clone()).unwrap();
+    assert!(messages.iter().all(|message| message.is_empty()));
+
+    let still_cached = monitor.process_responses(
+        host.clone(),
+        vec![ResponseMessage::empty(), ResponseMessage::empty()],
+        parent,
+    ).unwrap();
+    assert_eq!(still_cached.multivalue[0].value, "Outdated");
+    assert_eq!(still_cached.multivalue[1].value, "Up-to-date");
+
+    let pulled = image_points(&[
+        ("outdated-service:latest", "sha256:remotedigest"),
+        ("current-service:latest", "sha256:samedigest"),
+    ]);
+    let recomputed = monitor.process_responses(
+        host.clone(),
+        vec![ResponseMessage::empty(), ResponseMessage::empty()],
+        pulled.clone(),
+    ).unwrap();
+    assert_eq!(recomputed.multivalue[0].value, "Up-to-date");
+    assert_eq!(recomputed.multivalue[0].criticality, Criticality::Normal);
+    assert_eq!(recomputed.multivalue[1].value, "Up-to-date");
+
+    let messages = monitor.get_connector_messages(host.clone(), pulled.clone()).unwrap();
+    assert!(!messages[0].is_empty());
+    assert!(messages[1].is_empty());
+
+    let refreshed = monitor.process_responses(
+        host.clone(),
+        vec![
+            ResponseMessage::new_success("sha256:remotedigest"),
+            ResponseMessage::empty(),
+        ],
+        pulled,
+    ).unwrap();
+    assert_eq!(refreshed.multivalue[0].value, "Up-to-date");
+    assert_eq!(refreshed.multivalue[1].value, "Up-to-date");
+
+    let messages = monitor.get_connector_messages(host, image_points(&[
+        ("outdated-service:latest", "sha256:remotedigest"),
+        ("current-service:latest", "sha256:samedigest"),
+    ])).unwrap();
+    assert!(messages.iter().all(|message| message.is_empty()));
+}
+
+fn image_points(images: &[(&str, &str)]) -> DataPoint {
+    let mut root = DataPoint::new("images");
+    for (repo_tag, digest) in images {
+        let mut point = DataPoint::labeled_value(*repo_tag, "1 days old");
+        point.description = String::from("Size: 1 MB");
+        point.command_params = vec![
+            String::from("sha256:id"),
+            (*repo_tag).to_string(),
+            (*digest).to_string(),
+        ];
+        root.multivalue.push(point);
+    }
+    root
 }
 
