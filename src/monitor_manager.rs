@@ -96,7 +96,7 @@ impl MonitorManager {
         let mut settings = HashMap::new();
         settings.insert("addresses".to_string(), hosts_config.certificate_monitors.join(","));
         let cert_monitor = internal::CertMonitor::new_monitoring_module(&settings);
-        self.add_monitor(CERT_MONITOR_HOST_ID.to_string(), cert_monitor, true);
+        self.add_monitor(CERT_MONITOR_HOST_ID.to_string(), cert_monitor);
 
         // Regular host monitoring.
         for (host_id, host_config) in hosts_config.hosts.iter() {
@@ -115,13 +115,8 @@ impl MonitorManager {
                 new_monitors.push(monitor);
             }
 
-            let base_modules = new_monitors.iter().filter_map(|monitor| monitor.get_metadata_self().parent_module)
-                                                  .collect::<Vec<_>>();
-
             for monitor in new_monitors {
-                // Base modules won't get the initial NoData data point sent.
-                let is_base = base_modules.contains(&monitor.get_module_spec());
-                self.add_monitor(host_id.clone(), monitor, !is_base);
+                self.add_monitor(host_id.clone(), monitor);
             }
         }
 
@@ -149,7 +144,7 @@ impl MonitorManager {
     }
 
     // Adds a monitor but only if a monitor with the same ID doesn't exist.
-    fn add_monitor(&mut self, host_id: String, monitor: Monitor, send_initial_value: bool) {
+    fn add_monitor(&mut self, host_id: String, monitor: Monitor) {
         let Ok(mut monitors) = self.monitors.lock() else {
             self.send_state_update(StateUpdateMessage::fatal_error());
             return;
@@ -161,17 +156,15 @@ impl MonitorManager {
         // Only add if missing.
         if !monitor_collection.contains_key(&module_spec.id) {
 
-            if send_initial_value {
-                // Add initial state value indicating no data as been received yet.
-                self.send_state_update(StateUpdateMessage::Monitor {
-                    host_name: host_id,
-                    display_options: monitor.get_display_options(),
-                    module_spec: monitor.get_module_spec(),
-                    data_point: Some(DataPoint::pending()),
-                    invocation_id: 0,
-                    errors: Vec::new(),
-                });
-            }
+            // Add initial state value indicating no data as been received yet.
+            self.send_state_update(StateUpdateMessage::Monitor {
+                host_name: host_id,
+                display_options: monitor.get_display_options(),
+                module_spec: monitor.get_module_spec(),
+                data_point: Some(DataPoint::pending()),
+                invocation_id: 0,
+                errors: Vec::new(),
+            });
 
             // For platform info modules.
             if monitor.get_connector_spec().unwrap_or_default().id == "ssh" {
@@ -1007,6 +1000,23 @@ impl MonitorManager {
                     }) {
                         log::error!("Failed to send state update: {}", error);
                         panic!("Failed to send state update: {}", error);
+                    }
+
+                    // Sent after the extension result so the invocation completes with the extension data.
+                    let base_monitor = monitor.get_metadata_self().parent_module
+                        .and_then(|parent| monitors.get(&response.host.name)?.get(&parent.id));
+                    if let Some((base_monitor, base_data_point)) = base_monitor.zip(parent_datapoint) {
+                        if let Err(error) = state_update_sender.send(StateUpdateMessage::Monitor {
+                            host_name: response.host.name.clone(),
+                            display_options: base_monitor.get_display_options(),
+                            module_spec: base_monitor.get_module_spec(),
+                            data_point: Some(base_data_point),
+                            errors: Vec::new(),
+                            invocation_id: response.invocation_id,
+                        }) {
+                            log::error!("Failed to send state update: {}", error);
+                            panic!("Failed to send state update: {}", error);
+                        }
                     }
 
                     if let Some(host) = refresh_host_after_platform_info {
