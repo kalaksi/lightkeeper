@@ -98,7 +98,10 @@ impl MonitoringModule for Filesystem {
 
             // Remove percent symbol from the end.
             let used_percent = used_percent.trim_end_matches('%');
-            let used_percent_float = used_percent.parse::<f32>().map_err(|e| e.to_string())?;
+            let Ok(used_percent_float) = used_percent.parse::<f32>() else {
+                ::log::debug!("Invalid usage value in line: {}", line);
+                continue;
+            };
 
             if self.ignored_filesystems.iter().any(|item| matches_wildcard(item, mountpoint)) {
                 continue;
