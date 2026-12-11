@@ -49,8 +49,8 @@ Optional `~lightkeeper-mcp/.ssh/authorized_keys` hardening for the key used by `
 restrict,port-forwarding,permitlisten="127.0.0.1:9",command="/usr/sbin/nologin" ssh-ed25519 ...
 ```
 
-`permitlisten` points remote TCP forwarding at an unused port (effectively disabled). Local TCP
-forwarding stays enabled, since OpenSSH denies the socket forwarding `lightkeeper-mcp` needs without it.
+`permitlisten` restricts remote TCP forwarding to `127.0.0.1:9`. Local TCP forwarding remains enabled
+because OpenSSH requires it for the socket forwarding used by `lightkeeper-mcp`.
 
 #### SSH authentication and example
 

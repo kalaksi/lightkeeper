@@ -36,12 +36,12 @@ It gives a clear view of host resources and simplifies upgrades, monitoring, deb
 - Optional remote core: run the backend on another host so monitoring can continue while the GUI is closed.
 - Monitor status changes periodically and get alert notifications.
 - Monitor certificate validity and expiration.
-- Status summary in host table for quick status view.
+- View host status at a glance in the host table.
 - Charts for visualizing historical values.
 - Integrated terminal (Ctrl-T opens a new tab).
 - File browser for remote files.
 - Log viewer with regex search and hotkeys similar to less/vim.
-- Text file editor for editing remote files (with built-in editor or using CLI over SSH).
+- Edit remote files using the built-in editor or a command-line editor over SSH.
 - Follow console output for longer running commands such as container builds and package updates.
 - MCP support for AI-assisted monitoring and maintenance with access limits.
 
@@ -87,7 +87,8 @@ Lightkeeper is meant for power users who want that workflow without installing a
 # Installing
 ## Flatpak
 
-This is the recommended install method. Uses sandboxing and minimum amount of permissions required.  
+Flatpak is the recommended installation method. It runs Lightkeeper in a sandbox with minimal permissions.
+
 Install from Flathub: https://flathub.org/apps/io.github.kalaksi.Lightkeeper  
 
 To build a Flatpak bundle locally, see [flatpak/README.md](flatpak/README.md).
@@ -113,7 +114,7 @@ Exact development package names differ by distribution. See
 [packaging/debian/README.md](packaging/debian/README.md) and
 [packaging/fedora/README.md](packaging/fedora/README.md) for lists used on Debian and Fedora.
 
-QtWebEngine is not strictly required, but needed for proper integrated text editor.
+Qt WebEngine is optional but required for the integrated text editor to work fully.
 
 ## Building
 Clone the repository with submodules (needed for bundled QML components and packaging scripts):
@@ -133,7 +134,7 @@ For running:
 ./run.sh
 ```
 
-If you're getting error about missing qmake, you'll have to point cargo to correct qmake with .cargo/config.toml:
+If Cargo cannot find `qmake`, specify its path in `.cargo/config.toml`:
 ```
 [env]
 QMAKE = "/usr/lib/qt6/bin/qmake"
@@ -161,7 +162,7 @@ The (current) goal is to support:
 
 
 # Configuration
-**NOTE: Some commands need higher privileges. Those commands assume sudo is available and requires no password input. You can disallow sudo in host settings and those commands will be skipped.**  
+**Note:** Some commands require passwordless `sudo`. If you disable `sudo` in the host settings, Lightkeeper skips those commands.
   
 Configuration can be done using the graphical UI or by editing configuration files.
 
@@ -225,7 +226,7 @@ You can use `--config-dir` to load the test configuration for manual testing. Fo
 Copyright © 2023 kalaksi@users.noreply.github.com.  
   
 This software is licensed under GNU Affero General Public License 3 or later.  
-**Dual-licensing is possible if your organization needs something else than AGPL. Get in contact.**  
+**Alternative licensing is available. Please get in touch if your organization requires a different license.**
 
 
 ## Crate dependencies
