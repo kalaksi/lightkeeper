@@ -374,51 +374,8 @@ impl CoreRuntime {
 
         thread::spawn(move || {
             while let Ok(update) = receiver.recv() {
-                let frontend::UIUpdate::Host(display_data) = update
-                else {
-                    continue;
-                };
-
-                let Some(new_monitoring_data) = display_data.new_monitoring_data
-                else {
-                    continue;
-                };
-
-                let monitor_id = new_monitoring_data.1.monitor_id.clone();
-                let previous = display_data.host_state.monitor_data.get(&monitor_id).and_then(|monitor_data| {
-                    if monitor_data.values.len() >= 2 {
-                        monitor_data.values.get(monitor_data.values.len() - 2).cloned()
-                    }
-                    else {
-                        None
-                    }
-                });
-
-                if let Some(current) = new_monitoring_data.1.values.back().cloned() {
-                    let mut metrics_manager = metrics_manager.lock().unwrap();
-                    if let Err(error) = metrics_manager.insert_alert_transitions(
-                        &display_data.host_state.host.name,
-                        &monitor_id,
-                        previous.as_ref(),
-                        &current,
-                        new_monitoring_data.1.display_options.use_multivalue,
-                        &new_monitoring_data.1.display_options.display_text,
-                    ) {
-                        log::error!("Error inserting alert history: {}", error);
-                    }
-                }
-
-                if new_monitoring_data.1.display_options.use_with_charts {
-                    let mut metrics_manager = metrics_manager.lock().unwrap();
-                    for data_point in &new_monitoring_data.1.values {
-                        if let Err(error) = metrics_manager.insert_data_point(
-                            &display_data.host_state.host.name,
-                            &new_monitoring_data.1.monitor_id,
-                            data_point,
-                        ) {
-                            log::error!("Error inserting chart data point: {}", error);
-                        }
-                    }
+                if let frontend::UIUpdate::Host(display_data) = update {
+                    metrics_manager.lock().unwrap().ingest_host_update(&display_data);
                 }
             }
         });

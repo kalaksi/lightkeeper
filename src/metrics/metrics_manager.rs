@@ -15,7 +15,7 @@ use std::{process, thread};
 
 use crate::error::LkError;
 use crate::file_handler;
-use crate::frontend::UIUpdate;
+use crate::frontend::{HostDisplayData, UIUpdate};
 use crate::metrics::lmserver::{self, LMSRequest, LMSServerResponse, LicenseStatus, RequestType};
 use crate::module::monitoring::DataPoint;
 
@@ -409,7 +409,41 @@ impl MetricsManager {
         Ok(invocation_id)
     }
 
-    pub fn insert_data_point(&mut self, host_id: &str, monitor_id: &str, data_point: &DataPoint) -> Result<(), LkError> {
+    /// Stores alert transitions and chart data points from new monitoring data.
+    pub fn ingest_host_update(&mut self, display_data: &HostDisplayData) {
+        let Some((_, monitoring_data)) = &display_data.new_monitoring_data
+        else {
+            return;
+        };
+
+        let host_id = &display_data.host_state.host.name;
+        let previous = display_data.host_state.monitor_data
+            .get(&monitoring_data.monitor_id)
+            .and_then(|monitor_data| monitor_data.values.iter().rev().nth(1));
+
+        if let Some(current) = monitoring_data.values.back() {
+            if let Err(error) = self.insert_alert_transitions(
+                host_id,
+                &monitoring_data.monitor_id,
+                previous,
+                current,
+                monitoring_data.display_options.use_multivalue,
+                &monitoring_data.display_options.display_text,
+            ) {
+                log::error!("Error inserting alert history: {}", error);
+            }
+        }
+
+        if monitoring_data.display_options.use_with_charts {
+            for data_point in &monitoring_data.values {
+                if let Err(error) = self.insert_data_point(host_id, &monitoring_data.monitor_id, data_point) {
+                    log::error!("Error inserting chart data point: {}", error);
+                }
+            }
+        }
+    }
+
+    fn insert_data_point(&mut self, host_id: &str, monitor_id: &str, data_point: &DataPoint) -> Result<(), LkError> {
         let current_unix_ms = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
             .map_err(|_| LkError::other("Time calculation error"))?
@@ -421,7 +455,7 @@ impl MetricsManager {
         Ok(())
     }
 
-    pub fn insert_alert_transitions(
+    fn insert_alert_transitions(
         &mut self,
         host_id: &str,
         monitor_id: &str,

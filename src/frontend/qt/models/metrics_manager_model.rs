@@ -15,8 +15,8 @@ use crate::{
     backend::RemoteCoreClient,
     configuration,
     enums::Criticality,
+    frontend::HostDisplayData,
     metrics,
-    module::monitoring::DataPoint,
 };
 
 const CHART_LOOKBACK_SECONDS: i64 = 7 * 24 * 60 * 60;
@@ -109,44 +109,13 @@ impl MetricsManagerModel {
         self.licenseStatusChanged();
     }
 
-    pub fn insert_data_point(&mut self, host_id: &str, monitor_id: &str, data_point: DataPoint) {
+    pub fn ingest_host_update(&mut self, display_data: &HostDisplayData) {
         if self.remote_client.is_some() {
             return;
         }
 
         if let Some(metrics_manager) = self.metrics_manager.as_mut() {
-            if let Err(error) = metrics_manager.insert_data_point(host_id, monitor_id, &data_point) {
-                ::log::error!("Error inserting data point: {}", error);
-            }
-        }
-    }
-
-    pub fn insert_alert_transitions(
-        &mut self,
-        host_id: &str,
-        monitor_id: &str,
-        previous: Option<&DataPoint>,
-        current: &DataPoint,
-        use_multivalue: bool,
-        root_label: &str,
-    ) {
-        if self.remote_client.is_some() {
-            return;
-        }
-
-        let Some(metrics_manager) = self.metrics_manager.as_mut() else {
-            return;
-        };
-
-        if let Err(error) = metrics_manager.insert_alert_transitions(
-            host_id,
-            monitor_id,
-            previous,
-            current,
-            use_multivalue,
-            root_label,
-        ) {
-            ::log::error!("Error inserting alert history: {}", error);
+            metrics_manager.ingest_host_update(display_data);
         }
     }
 

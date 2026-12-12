@@ -19,7 +19,6 @@ use crate::{
     file_handler,
     frontend::{DisplayData, HostDisplayData, UIUpdate},
     module::command::CommandResult,
-    module::monitoring::{DataPoint, MonitoringData},
     metrics,
     remote_core::protocol::PROTOCOL_VERSION,
     secrets_manager::{self, SecretStore},
@@ -180,6 +179,7 @@ impl LkBackend {
         let self_ptr = QPointer::from(&*self);
         let process_host_update = qmetaobject::queued_callback(move |new_data: HostDisplayData| {
             if let Some(self_pinned) = self_ptr.as_pinned() {
+                self_pinned.borrow().metrics.borrow_mut().ingest_host_update(&new_data);
                 self_pinned.borrow().hosts.borrow_mut().process_update(new_data);
             }
         });
@@ -215,36 +215,6 @@ impl LkBackend {
             });
 
         let self_ptr = QPointer::from(&*self);
-        let process_chart_insert = qmetaobject::queued_callback(move |(host_id, new_monitoring_data): (String, MonitoringData)| {
-            if let Some(self_pinned) = self_ptr.as_pinned() {
-                for data_point in new_monitoring_data.values {
-                    self_pinned.borrow().metrics.borrow_mut().insert_data_point(&host_id, &new_monitoring_data.monitor_id, data_point);
-                }
-            }
-        });
-
-        let self_ptr = QPointer::from(&*self);
-        let process_alert_insert = qmetaobject::queued_callback(move |(
-            host_id,
-            monitor_id,
-            previous,
-            current,
-            use_multivalue,
-            root_label,
-        ): (String, String, Option<DataPoint>, DataPoint, bool, String)| {
-            if let Some(self_pinned) = self_ptr.as_pinned() {
-                self_pinned.borrow().metrics.borrow_mut().insert_alert_transitions(
-                    &host_id,
-                    &monitor_id,
-                    previous.as_ref(),
-                    &current,
-                    use_multivalue,
-                    &root_label,
-                );
-            }
-        });
-
-        let self_ptr = QPointer::from(&*self);
         let handle_crash = qmetaobject::queued_callback(move |_| {
             if let Some(self_pinned) = self_ptr.as_pinned() {
                 self_pinned.borrow().crashed();
@@ -278,39 +248,7 @@ impl LkBackend {
                 match update_receiver.recv() {
                     Ok(received_data) => {
                         match received_data {
-                            UIUpdate::Host(display_data) => {
-                                if let Some(new_monitoring_data) = &display_data.new_monitoring_data {
-                                    let monitor_id = new_monitoring_data.1.monitor_id.clone();
-                                    let previous = display_data.host_state.monitor_data
-                                        .get(&monitor_id)
-                                        .and_then(|monitor_data| {
-                                            if monitor_data.values.len() >= 2 {
-                                                monitor_data.values.get(monitor_data.values.len() - 2).cloned()
-                                            }
-                                            else {
-                                                None
-                                            }
-                                        });
-                                    if let Some(current) = new_monitoring_data.1.values.back().cloned() {
-                                        process_alert_insert((
-                                            display_data.host_state.host.name.clone(),
-                                            monitor_id,
-                                            previous,
-                                            current,
-                                            new_monitoring_data.1.display_options.use_multivalue,
-                                            new_monitoring_data.1.display_options.display_text.clone(),
-                                        ));
-                                    }
-
-                                    if new_monitoring_data.1.display_options.use_with_charts {
-                                        process_chart_insert((
-                                            display_data.host_state.host.name.clone(),
-                                            new_monitoring_data.1.clone(),
-                                        ));
-                                    }
-                                }
-                                process_host_update(display_data);
-                            }
+                            UIUpdate::Host(display_data) => process_host_update(display_data),
                             UIUpdate::ReplaceHosts(display_data) => process_hosts_replace(display_data),
                             UIUpdate::Timers { hosts_secs_left, certs_secs_left } => {
                                 process_timers((hosts_secs_left, certs_secs_left))
