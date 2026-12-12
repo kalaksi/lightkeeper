@@ -8,7 +8,7 @@ use ureq;
 use serde::Deserialize;
 use serde_json;
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, LazyLock, Mutex};
 use lightkeeper_module::connection_module;
 use crate::error::LkError;
 use crate::module::*;
@@ -22,8 +22,13 @@ use crate::utils::string_validation::is_alphanumeric_with;
 )]
 pub struct HttpJwt {
     agent: ureq::Agent,
-    jwt_tokens: Arc<Mutex<HashMap<String, String>>>,
 }
+
+type SharedResult = Arc<(Mutex<Option<Result<ResponseMessage, LkError>>>, Condvar)>;
+
+// Shared across hosts so identical concurrent requests and token fetches only hit the remote once.
+static IN_FLIGHT_REQUESTS: LazyLock<Mutex<HashMap<String, SharedResult>>> = LazyLock::new(Default::default);
+static JWT_TOKENS: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(Default::default);
 
 impl Module for HttpJwt {
     fn new(_settings: &HashMap<String, String>) -> Self {
@@ -33,7 +38,6 @@ impl Module for HttpJwt {
             .new_agent();
         HttpJwt {
             agent,
-            jwt_tokens: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 }
@@ -45,11 +49,49 @@ impl ConnectionModule for HttpJwt {
         }
 
         let (method, url, headers, data) = Self::parse_message(message);
+        if method == "POST" {
+            return self.send_request(method, url, &headers, data);
+        }
+
+        let (shared, is_owner) = {
+            let mut in_flight = IN_FLIGHT_REQUESTS.lock().map_err(|_| LkError::other("Failed to lock in-flight requests."))?;
+            match in_flight.get(message) {
+                Some(shared) => (shared.clone(), false),
+                None => {
+                    let shared = SharedResult::default();
+                    in_flight.insert(message.to_string(), shared.clone());
+                    (shared, true)
+                }
+            }
+        };
+
+        let (slot, condvar) = &*shared;
+        if is_owner {
+            let result = self.send_request(method, url, &headers, data);
+            if let Ok(mut slot) = slot.lock() {
+                *slot = Some(result.clone());
+            }
+            if let Ok(mut in_flight) = IN_FLIGHT_REQUESTS.lock() {
+                in_flight.remove(message);
+            }
+            condvar.notify_all();
+            return result;
+        }
+
+        let slot = slot.lock().map_err(|_| LkError::other("Failed to lock shared request."))?;
+        let slot = condvar.wait_while(slot, |result| result.is_none())
+            .map_err(|_| LkError::other("Failed to wait for shared request."))?;
+        slot.clone().unwrap()
+    }
+}
+
+impl HttpJwt {
+    fn send_request(&self, method: &str, url: &str, headers: &[(&str, &str)], data: &str) -> Result<ResponseMessage, LkError> {
         let domain = url.split("/").nth(2).unwrap_or_default();
 
         for _ in 0..2 {
-            let token = self.jwt_tokens.lock().map_err(|_| LkError::other("Failed to lock JWT tokens."))?
-                                       .get(domain).cloned();
+            let token = JWT_TOKENS.lock().map_err(|_| LkError::other("Failed to lock JWT tokens."))?
+                                  .get(domain).cloned();
 
             let response = match method {
                 "HEAD" => {
@@ -118,7 +160,7 @@ impl ConnectionModule for HttpJwt {
 
             log::debug!("JWT authentication successful for {}", domain);
 
-            let mut jwt_tokens = self.jwt_tokens.lock().map_err(|_| LkError::other("Failed to lock JWT tokens."))?;
+            let mut jwt_tokens = JWT_TOKENS.lock().map_err(|_| LkError::other("Failed to lock JWT tokens."))?;
 
             // Make sure the token cache doesn't grow indefinitely.
             if jwt_tokens.len() > 200 {
@@ -130,9 +172,7 @@ impl ConnectionModule for HttpJwt {
 
         Err(LkError::other("JWT authentication failed."))
     }
-}
 
-impl HttpJwt {
     fn parse_message(message: &str) -> (&str, &str, Vec<(&str, &str)>, &str) {
         let Some((first_line, mut remaining)) = message.split_once('\n') else {
             let (method, url) = parse_method_and_url(message);
