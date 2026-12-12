@@ -191,9 +191,7 @@ fn reply_matches(kind: &PendingRpcKind, reply: &PendingRpcReply) -> bool {
 }
 
 fn internal_error_reply(message: impl ToString) -> PendingRpcReply {
-    PendingRpcReply::Error {
-        message: message.to_string(),
-    }
+    PendingRpcReply::Error { message: message.to_string() }
 }
 
 fn fail_all_pending_rpcs(pending_rpc: &Arc<Mutex<HashMap<u64, PendingRpc>>>, message: &str) {
@@ -1042,7 +1040,10 @@ impl RemoteCoreClient {
                         }
                     }
                     ServerMessage::LicenseStatus { status, expiry } => {
-                        if frontend_update_sender.send(frontend::UIUpdate::LicenseStatus(status, expiry)).is_err() {
+                        if frontend_update_sender
+                            .send(frontend::UIUpdate::LicenseStatus(status, expiry))
+                            .is_err()
+                        {
                             disconnect("Failed to deliver license status update", false);
                             return;
                         }
@@ -2178,8 +2179,14 @@ impl MetricsBackend for Arc<RemoteCoreClient> {
         RemoteCoreClient::get_metrics(self, host_id, monitor_id, start_time, end_time)
     }
 
-    fn get_alerts(&mut self, host_id: &str, monitor_id: &str, search_text: &str, start_time: i64, end_time: i64)
-        -> Result<u64, LkError> {
+    fn get_alerts(
+        &mut self,
+        host_id: &str,
+        monitor_id: &str,
+        search_text: &str,
+        start_time: i64,
+        end_time: i64,
+    ) -> Result<u64, LkError> {
         RemoteCoreClient::get_alerts(self, host_id, monitor_id, search_text, start_time, end_time)
     }
 }

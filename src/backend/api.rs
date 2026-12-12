@@ -75,8 +75,14 @@ pub trait ConfigBackend {
 /// Send so a replaced backend can be stopped in the background.
 pub trait MetricsBackend: Send {
     fn get_metrics(&mut self, host_id: &str, monitor_id: &str, start_time: i64, end_time: i64) -> Result<u64, LkError>;
-    fn get_alerts(&mut self, host_id: &str, monitor_id: &str, search_text: &str, start_time: i64, end_time: i64)
-        -> Result<u64, LkError>;
+    fn get_alerts(
+        &mut self,
+        host_id: &str,
+        monitor_id: &str,
+        search_text: &str,
+        start_time: i64,
+        end_time: i64,
+    ) -> Result<u64, LkError>;
 
     /// Remote core applies preferences, ingests updates and manages its metrics server on its own side.
     fn apply_preferences(&mut self, _preferences: &configuration::Preferences) -> Result<(), LkError> {

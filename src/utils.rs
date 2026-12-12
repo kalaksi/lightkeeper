@@ -11,6 +11,8 @@ pub use version_number::VersionNumber;
 
 pub mod update_check;
 
+pub mod lrl;
+
 pub mod string_validation;
 
 pub mod host_address;

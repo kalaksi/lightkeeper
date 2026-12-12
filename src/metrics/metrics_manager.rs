@@ -9,6 +9,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, SystemTime};
 use std::{process, thread};
@@ -19,6 +20,7 @@ use crate::file_handler;
 use crate::frontend::{HostDisplayData, UIUpdate};
 use crate::metrics::lmserver::{self, Aggregation, LMSRequest, LMSServerResponse, LicenseStatus, RequestType};
 use crate::module::monitoring::DataPoint;
+use crate::utils::lrl;
 
 //
 // NOTE: MetricsManager handles connections to metrics server that stores host metrics for charts.
@@ -56,6 +58,8 @@ pub struct MetricsManager {
     update_sender: mpsc::Sender<UIUpdate>,
     /// lmserver keeps the license per connection, so it's sent again on every (re)connect.
     license_key: String,
+    /// Bumped to drop in-flight one-shot LRL fetches after key clear / stop / reconnect.
+    lrl_fetch_generation: Arc<AtomicU64>,
     /// Last status and expiry reported by lmserver.
     license_status: Arc<Mutex<Option<(LicenseStatus, i64)>>>,
     /// Set by start_service() and cleared by stop(). Lost connections are only restored while enabled.
@@ -73,6 +77,7 @@ impl MetricsManager {
             invocation_id_counter: 1,
             update_sender: update_sender,
             license_key: license_key,
+            lrl_fetch_generation: Arc::new(AtomicU64::new(0)),
             license_status: Arc::new(Mutex::new(None)),
             enabled: false,
         }
@@ -204,7 +209,12 @@ impl MetricsManager {
         }));
         // Older lmserver versions never respond to unknown requests, so free users shouldn't send them.
         if !self.license_key.is_empty() {
+            // Disk cache only here; a one-shot background fetch may follow up with a newer list.
             self.send_request(Self::license_request(&self.license_key))?;
+            self.fetch_lrl_in_background();
+        }
+        else {
+            self.cancel_lrl_fetch();
         }
         Ok(())
     }
@@ -226,7 +236,13 @@ impl MetricsManager {
         if self.license_key != license_key {
             self.license_key = license_key.to_string();
             if self.is_running() {
-                self.send_request(Self::license_request(license_key))?;
+                self.send_request(Self::license_request(&self.license_key))?;
+            }
+            if self.license_key.is_empty() {
+                self.cancel_lrl_fetch();
+            }
+            else if self.is_running() {
+                self.fetch_lrl_in_background();
             }
         }
         Ok(())
@@ -237,16 +253,59 @@ impl MetricsManager {
     }
 
     fn license_request(license_key: &str) -> RequestType {
-        // TODO: pass the license revocation list once it's fetched.
+        let (revocation_list, revocation_list_signature) = lrl::load_cache().unwrap_or_default();
         RequestType::SetLicense {
             license_key: license_key.to_string(),
-            revocation_list: Vec::new(),
-            revocation_list_signature: Vec::new(),
+            revocation_list,
+            revocation_list_signature,
         }
+    }
+
+    fn cancel_lrl_fetch(&self) {
+        self.lrl_fetch_generation.fetch_add(1, Ordering::SeqCst);
+    }
+
+    fn fetch_lrl_in_background(&self) {
+        let Some(request_sender) = self.request_sender.clone()
+        else {
+            return;
+        };
+        if self.license_key.is_empty() {
+            return;
+        }
+
+        self.cancel_lrl_fetch();
+        let generation = self.lrl_fetch_generation.load(Ordering::SeqCst);
+        let generation_flag = self.lrl_fetch_generation.clone();
+        let license_key = self.license_key.clone();
+        let previous = lrl::load_cache();
+        thread::spawn(move || {
+            let Some(fresh) = lrl::fetch_if_stale()
+            else {
+                return;
+            };
+            if generation_flag.load(Ordering::SeqCst) != generation {
+                return;
+            }
+            if previous.as_ref() == Some(&fresh) {
+                return;
+            }
+            let request = LMSRequest {
+                request_id: 0,
+                time: SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_millis() as u32,
+                request_type: RequestType::SetLicense {
+                    license_key,
+                    revocation_list: fresh.0,
+                    revocation_list_signature: fresh.1,
+                },
+            };
+            let _ = request_sender.send(request);
+        });
     }
 
     /// Rejoins a dead request thread and re-attaches to lmserver, restarting it if needed.
     fn reconnect_client(&mut self) -> Result<(), LkError> {
+        self.cancel_lrl_fetch();
         self.request_sender = None;
         self.request_stream = None;
         if let Some(request_thread) = self.request_thread.take() {
@@ -350,6 +409,7 @@ impl MetricsManager {
             return Ok(());
         }
         self.enabled = false;
+        self.cancel_lrl_fetch();
         *self.license_status.lock().unwrap() = None;
         // Prefer a clean Exit write. Only shutdown the socket if that does not stop the process
         // (e.g. request thread blocked mid-read); immediate shutdown races Exit and causes EPIPE.
@@ -452,7 +512,9 @@ impl MetricsManager {
         }
 
         let host_id = &display_data.host_state.host.name;
-        let previous = display_data.host_state.monitor_data
+        let previous = display_data
+            .host_state
+            .monitor_data
             .get(&monitoring_data.monitor_id)
             .and_then(|monitor_data| monitor_data.values.iter().rev().nth(1));
 
@@ -678,14 +740,17 @@ impl MetricsManager {
                 break;
             }
 
-            let LMSServerResponse { response, license_status: status, license_expiry } =
-                match bincode::deserialize::<LMSServerResponse>(&buffer) {
-                    Ok(response) => response,
-                    Err(error) => {
-                        log::error!("Failed to deserialize response: {}", error);
-                        continue;
-                    }
-                };
+            let LMSServerResponse {
+                response,
+                license_status: status,
+                license_expiry,
+            } = match bincode::deserialize::<LMSServerResponse>(&buffer) {
+                Ok(response) => response,
+                Err(error) => {
+                    log::error!("Failed to deserialize response: {}", error);
+                    continue;
+                }
+            };
 
             if matches!(service_request.request_type, RequestType::SetLicense { .. }) {
                 *license_status.lock().unwrap() = Some((status, license_expiry));

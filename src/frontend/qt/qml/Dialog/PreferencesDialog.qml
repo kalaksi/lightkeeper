@@ -177,7 +177,7 @@ LightkeeperDialog {
             }
 
             LKTabButton {
-                text: "Pro"
+                text: "Lightkeeper Pro"
                 active: tabBar.currentIndex === root.proTabIndex
             }
 
@@ -634,7 +634,7 @@ LightkeeperDialog {
             }
 
             //
-            // "Pro" tab
+            // "Lightkeeper Pro" tab
             //
 
             PreferencesProTab {

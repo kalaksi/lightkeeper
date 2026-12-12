@@ -82,7 +82,7 @@ pub enum RequestType {
         search_text: String,
     },
     /// Applies to the rest of the connection. Empty `license_key` removes the license.
-    /// Revocation list is ignored if its signature doesn't verify.
+    /// Revocation list is ignored if its signature doesn't verify or its version is older than the last accepted.
     SetLicense {
         license_key: String,
         revocation_list: Vec<u8>,

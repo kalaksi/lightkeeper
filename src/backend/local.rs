@@ -234,8 +234,14 @@ impl MetricsBackend for MetricsManager {
         MetricsManager::get_metrics(self, host_id, monitor_id, start_time, end_time)
     }
 
-    fn get_alerts(&mut self, host_id: &str, monitor_id: &str, search_text: &str, start_time: i64, end_time: i64)
-        -> Result<u64, LkError> {
+    fn get_alerts(
+        &mut self,
+        host_id: &str,
+        monitor_id: &str,
+        search_text: &str,
+        start_time: i64,
+        end_time: i64,
+    ) -> Result<u64, LkError> {
         MetricsManager::get_alerts(self, host_id, monitor_id, search_text, start_time, end_time)
     }
 
