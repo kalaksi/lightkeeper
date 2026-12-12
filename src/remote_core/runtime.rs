@@ -45,10 +45,8 @@ pub struct CoreRuntime {
     pub applied_config: (Configuration, configuration::Hosts),
     /// MCP allowlist resolved from `applied_config` (rebuilt on apply/startup).
     pub mcp_policy: McpPolicy,
-    metrics_manager: Option<Arc<Mutex<MetricsManager>>>,
-    /// Permanent HostManager/metrics observer. Producers always send here.
-    /// A bridge thread forwards each update to `session_update_sink` when set, otherwise drops it.
-    update_bus_tx: mpsc::Sender<frontend::UIUpdate>,
+    /// Kept for the runtime's lifetime so the ingest observer always targets the same instance.
+    metrics_manager: Arc<Mutex<MetricsManager>>,
     /// TODO: fan out to multiple session sinks in session registry.
     session_update_sink: Arc<Mutex<Option<mpsc::Sender<frontend::UIUpdate>>>>,
 }
@@ -90,6 +88,8 @@ impl CoreRuntime {
             log::info!("Initialized {} host(s)", host_ids.len());
         }
 
+        // Permanent HostManager/metrics observer. Producers always send here.
+        // A bridge thread forwards each update to `session_update_sink` when set, otherwise drops it.
         let (update_bus_tx, update_bus_rx) = mpsc::channel();
         core.host_manager.borrow_mut().add_observer(update_bus_tx.clone());
 
@@ -103,13 +103,8 @@ impl CoreRuntime {
             }
         });
 
-        let metrics_manager = if main_config.preferences.show_charts {
-            Some(Self::start_metrics(update_bus_tx.clone(), &main_config.preferences.license_key)?)
-        }
-        else {
-            log::debug!("Charts are disabled.");
-            None
-        };
+        let metrics_manager = MetricsManager::new(update_bus_tx, main_config.preferences.license_key.clone());
+        let metrics_manager = Arc::new(Mutex::new(metrics_manager));
 
         let mut runtime = CoreRuntime {
             core,
@@ -118,11 +113,11 @@ impl CoreRuntime {
             applied_config: (main_config.clone(), hosts_config.clone()),
             mcp_policy: McpPolicy::default(),
             metrics_manager,
-            update_bus_tx,
             session_update_sink,
         };
         runtime.rebuild_mcp_policy();
         runtime.attach_metrics_ingest();
+        runtime.refresh_metrics(main_config)?;
 
         Ok(runtime)
     }
@@ -334,14 +329,11 @@ impl CoreRuntime {
     }
 
     pub fn get_metrics(&self, host_id: &str, monitor_id: &str, start_time: i64, end_time: i64) -> Result<u64, LkError> {
-        let Some(metrics_manager) = &self.metrics_manager
-        else {
+        let mut metrics_manager = self.metrics_manager.lock().unwrap();
+        if !metrics_manager.is_enabled() {
             return Err(LkError::other("Charts are disabled on the remote core"));
-        };
-        metrics_manager
-            .lock()
-            .unwrap()
-            .get_metrics(host_id, monitor_id, start_time, end_time)
+        }
+        metrics_manager.get_metrics(host_id, monitor_id, start_time, end_time)
     }
 
     pub fn get_alerts(
@@ -352,23 +344,16 @@ impl CoreRuntime {
         start_time: i64,
         end_time: i64,
     ) -> Result<u64, LkError> {
-        let Some(metrics_manager) = &self.metrics_manager
-        else {
+        let mut metrics_manager = self.metrics_manager.lock().unwrap();
+        if !metrics_manager.is_enabled() {
             return Err(LkError::other("Charts are disabled on the remote core"));
-        };
-        metrics_manager
-            .lock()
-            .unwrap()
-            .get_alerts(host_id, monitor_id, search_text, start_time, end_time)
+        }
+        metrics_manager.get_alerts(host_id, monitor_id, search_text, start_time, end_time)
     }
 
-    /// Attach metrics ingest to the current HostManager (startup, or when charts are enabled).
-    pub fn attach_metrics_ingest(&mut self) {
-        let Some(metrics_manager) = self.metrics_manager.clone()
-        else {
-            return;
-        };
-
+    /// Attach metrics ingest to the HostManager once. Updates are dropped while charts are disabled.
+    fn attach_metrics_ingest(&mut self) {
+        let metrics_manager = self.metrics_manager.clone();
         let (sender, receiver) = mpsc::channel();
         self.core.host_manager.borrow_mut().add_observer(sender);
 
@@ -420,51 +405,28 @@ impl CoreRuntime {
     }
 
     /// Align metrics service with preferences after configuration reload.
-    /// Does not re-attach ingest when charts stay enabled: HostManager observers survive in-place reconfigure.
+    /// Ingest isn't re-attached: HostManager observers survive in-place reconfigure.
     pub fn refresh_metrics(&mut self, main_config: &Configuration) -> Result<(), LkError> {
-        match (self.metrics_manager.is_some(), main_config.preferences.show_charts) {
-            (false, true) => {
-                self.metrics_manager = Some(Self::start_metrics(self.update_bus_tx.clone(), &main_config.preferences.license_key)?);
-                self.attach_metrics_ingest();
-            }
-            (true, false) => {
-                if let Some(metrics_manager) = self.metrics_manager.take() {
-                    if let Err(error) = metrics_manager.lock().unwrap().stop() {
-                        log::error!("Error stopping metrics server: {}", error);
-                    }
+        let mut metrics_manager = self.metrics_manager.lock().unwrap();
+        if main_config.preferences.show_charts {
+            // Set before starting so the first connection already sends the current key.
+            metrics_manager.set_license_key(&main_config.preferences.license_key)?;
+            if !metrics_manager.is_enabled() {
+                if let Err(error) = metrics_manager.start_service() {
+                    log::error!("Failed to start metrics server. Charts will not be available: {}", error);
                 }
             }
-            (true, true) => {
-                if let Some(metrics_manager) = &self.metrics_manager {
-                    metrics_manager.lock().unwrap().set_license_key(&main_config.preferences.license_key)?;
-                }
+        }
+        else if metrics_manager.is_enabled() {
+            if let Err(error) = metrics_manager.stop() {
+                log::error!("Error stopping metrics server: {}", error);
             }
-            (false, false) => {}
         }
         Ok(())
     }
 
     pub fn license_status(&self) -> Option<(LicenseStatus, i64)> {
-        self.metrics_manager.as_ref().and_then(|metrics_manager| metrics_manager.lock().unwrap().license_status())
-    }
-
-    fn start_metrics(
-        update_bus_tx: mpsc::Sender<frontend::UIUpdate>,
-        license_key: &str,
-    ) -> Result<Arc<Mutex<MetricsManager>>, LkError> {
-        let (metrics_update_sender, metrics_update_receiver) = mpsc::channel();
-        thread::spawn(move || {
-            while let Ok(update) = metrics_update_receiver.recv() {
-                let _ = update_bus_tx.send(update);
-            }
-        });
-
-        let mut metrics_manager = MetricsManager::new(metrics_update_sender, license_key.to_string());
-        if let Err(error) = metrics_manager.start_service() {
-            log::error!("Failed to start metrics server. Charts will not be available: {}", error);
-        }
-
-        Ok(Arc::new(Mutex::new(metrics_manager)))
+        self.metrics_manager.lock().unwrap().license_status()
     }
 
     pub fn stop(&mut self) {
@@ -478,9 +440,12 @@ impl CoreRuntime {
 
 impl Drop for CoreRuntime {
     fn drop(&mut self) {
-        if let Some(metrics_manager) = self.metrics_manager.take() {
-            if let Err(error) = metrics_manager.lock().unwrap().stop() {
-                log::error!("Error stopping metrics server: {}", error);
+        {
+            let mut metrics_manager = self.metrics_manager.lock().unwrap();
+            if metrics_manager.is_enabled() {
+                if let Err(error) = metrics_manager.stop() {
+                    log::error!("Error stopping metrics server: {}", error);
+                }
             }
         }
         self.stop();

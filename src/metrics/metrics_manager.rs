@@ -53,6 +53,8 @@ pub struct MetricsManager {
     license_key: String,
     /// Last status and expiry reported by lmserver.
     license_status: Arc<Mutex<Option<(LicenseStatus, i64)>>>,
+    /// Set by start_service() and cleared by stop(). Lost connections are only restored while enabled.
+    enabled: bool,
 }
 
 impl MetricsManager {
@@ -67,6 +69,7 @@ impl MetricsManager {
             update_sender: update_sender,
             license_key: license_key,
             license_status: Arc::new(Mutex::new(None)),
+            enabled: false,
         }
     }
 
@@ -75,6 +78,7 @@ impl MetricsManager {
         if self.is_running() {
             return Ok(());
         }
+        self.enabled = true;
 
         log::info!("Starting metrics server");
         let data_dir = file_handler::get_data_dir()?;
@@ -318,7 +322,13 @@ impl MetricsManager {
         self.request_sender.is_some()
     }
 
+    pub fn is_enabled(&self) -> bool {
+        self.enabled
+    }
+
     pub fn stop(&mut self) -> Result<(), LkError> {
+        self.enabled = false;
+        *self.license_status.lock().unwrap() = None;
         // Prefer a clean Exit write. Only shutdown the socket if that does not stop the process
         // (e.g. request thread blocked mid-read); immediate shutdown races Exit and causes EPIPE.
         if let Some(request_sender) = self.request_sender.take() {
@@ -415,6 +425,9 @@ impl MetricsManager {
         else {
             return;
         };
+        if !self.enabled {
+            return;
+        }
 
         let host_id = &display_data.host_state.host.name;
         let previous = display_data.host_state.monitor_data
@@ -570,6 +583,10 @@ impl MetricsManager {
             },
             None => service_request,
         };
+
+        if !self.enabled {
+            return Err(LkError::other("Metrics are not available."));
+        }
 
         // Request thread exited after a stream error; reconnect client only and retry once.
         self.reconnect_client()?;
