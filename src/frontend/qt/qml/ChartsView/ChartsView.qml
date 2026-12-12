@@ -12,7 +12,9 @@ import Lightkeeper 1.0
 
 import ".."
 import "../Button"
+import "../Dialog"
 import "../Misc"
+import "../Text"
 import "../js/TextTransform.js" as TextTransform
 import "../StyleOverride"
 
@@ -29,7 +31,7 @@ Item {
     property var _monitorsByCategory: ({})
     property bool _showEmptyCategories: true
 
-    property int _periodSeconds: 7 * 24 * 60 * 60
+    property int _periodSeconds: 3 * 24 * 60 * 60
     property int _chartStartTimeSec: 0
     property int _chartEndTimeSec: 0
     // 0 = live window ending at now; higher = that many periods back.
@@ -92,7 +94,25 @@ Item {
             borderBottom: 1
         }
 
+        SmallText {
+            anchors.right: chartRangeRow.left
+            anchors.rightMargin: Theme.spacingNormal
+            anchors.verticalCenter: parent.verticalCenter
+            visible: chartRangeRow.visible && !root._canGoPrevious
+            z: 1
+            text: '<a href="#">Get Pro</a>'
+            textFormat: Text.RichText
+            onLinkActivated: proLicenseDialog.open()
+
+            MouseArea {
+                anchors.fill: parent
+                acceptedButtons: Qt.NoButton
+                cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor
+            }
+        }
+
         Row {
+            id: chartRangeRow
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.verticalCenter: parent.verticalCenter
             spacing: Theme.spacingTight
@@ -172,7 +192,7 @@ Item {
                     3 * 24 * 60 * 60,
                     7 * 24 * 60 * 60,
                 ]
-                currentIndex: 2
+                currentIndex: 1
                 onCurrentIndexChanged: {
                     root._periodSeconds = _periodSecondsList[currentIndex]
                     if (root.hostId !== "") {
@@ -369,6 +389,11 @@ Item {
                 }
             }
         }
+    }
+
+    ProLicenseDialog {
+        id: proLicenseDialog
+        anchors.centerIn: Overlay.overlay
     }
 
     function rebuildMonitors() {

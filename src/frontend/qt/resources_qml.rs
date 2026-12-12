@@ -76,6 +76,7 @@ pub fn init_resources() {
             "Dialog/PreferencesMcpClientConfigDialog.qml",
             "Dialog/PreferencesMcpHostDialog.qml",
             "Dialog/PreferencesMcpTab.qml",
+            "Dialog/ProLicenseDialog.qml",
             "Dialog/SecretStoreDialog.qml",
             "Dialog/TextDialog.qml",
             "News/NewsPopup.qml",

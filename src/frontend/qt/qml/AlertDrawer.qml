@@ -12,6 +12,7 @@ import Lightkeeper 1.0
 import "Text"
 import "Misc"
 import "Button"
+import "Dialog"
 import "StyleOverride" as StyleOverride
 import "js/Parse.js" as Parse
 
@@ -281,7 +282,15 @@ Item {
                         visible: LK.config.showCharts
                         Layout.fillWidth: true
                         color: Theme.textColorDark
-                        text: "History is limited to 1 day"
+                        textFormat: Text.RichText
+                        text: 'The free version includes 24 hours of alert history. <a href="#">Get Pro</a>'
+                        onLinkActivated: proLicenseDialog.open()
+
+                        MouseArea {
+                            anchors.fill: parent
+                            acceptedButtons: Qt.NoButton
+                            cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor
+                        }
                     }
 
                     TextField {
@@ -453,6 +462,11 @@ Item {
         id: historySearchDebounce
         interval: 300
         onTriggered: root.refreshHistory()
+    }
+
+    ProLicenseDialog {
+        id: proLicenseDialog
+        anchors.centerIn: Overlay.overlay
     }
 
     onOpenChanged: {
