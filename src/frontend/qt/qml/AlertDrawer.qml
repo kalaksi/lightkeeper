@@ -281,7 +281,7 @@ Item {
                         visible: LK.config.showCharts
                         Layout.fillWidth: true
                         color: Theme.textColorDark
-                        text: "History is temporarily limited to 1 day"
+                        text: "History is limited to 1 day"
                     }
 
                     TextField {
