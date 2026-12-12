@@ -134,7 +134,7 @@ impl MonitoringModule for Compose {
             }
 
             data_point.description = container.image.clone();
-            data_point.command_params = vec![compose_file, project.clone(), service];
+            data_point.command_params = vec![compose_file, project.clone(), service, container.image.clone()];
 
             project_datapoints.push(data_point);
         }

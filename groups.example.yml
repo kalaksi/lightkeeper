@@ -135,6 +135,7 @@ groups:
       docker-compose-edit: {}
       docker-compose-pull: {}
       docker-compose-up: {}
+      docker-compose-set-image-tag: {}
       docker-compose-start: {}
       docker-compose-stop: {}
       docker-compose-restart: {}

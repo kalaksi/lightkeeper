@@ -411,6 +411,7 @@ impl ModuleFactory {
             (command::docker::compose::Edit::get_metadata(), command::docker::compose::Edit::new_command_module),
             (command::docker::compose::Pull::get_metadata(), command::docker::compose::Pull::new_command_module),
             (command::docker::compose::Up::get_metadata(), command::docker::compose::Up::new_command_module),
+            (command::docker::compose::SetImageTag::get_metadata(), command::docker::compose::SetImageTag::new_command_module),
             (command::docker::compose::Start::get_metadata(), command::docker::compose::Start::new_command_module),
             (command::docker::compose::Stop::get_metadata(), command::docker::compose::Stop::new_command_module),
             (command::docker::compose::Restart::get_metadata(), command::docker::compose::Restart::new_command_module),

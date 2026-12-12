@@ -12,6 +12,9 @@ pub use pull::Pull;
 pub mod up;
 pub use up::Up;
 
+pub mod set_image_tag;
+pub use set_image_tag::SetImageTag;
+
 pub mod start;
 pub use start::Start;
 

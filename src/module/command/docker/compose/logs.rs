@@ -62,10 +62,11 @@ impl CommandModule for Logs {
         {
             return Err(LkError::invalid_parameter("Invalid service name", service_name));
         }
-        // let start_time = parameters.get(3).cloned().unwrap_or(String::from(""));
-        // let end_time = parameters.get(4).cloned().unwrap_or(String::from(""));
-        // let page_number = parameters.get(5).unwrap_or(&String::from("")).parse::<i32>().unwrap_or(1);
-        let row_count = parameters.get(6).and_then(|s| s.parse::<i32>().ok()).unwrap_or(1000);
+        // let image = parameters.get(3).unwrap();
+        // let start_time = parameters.get(4).cloned().unwrap_or(String::from(""));
+        // let end_time = parameters.get(5).cloned().unwrap_or(String::from(""));
+        // let page_number = parameters.get(6).unwrap_or(&String::from("")).parse::<i32>().unwrap_or(1);
+        let row_count = parameters.get(7).and_then(|s| s.parse::<i32>().ok()).unwrap_or(1000);
 
         let mut command = ShellCommand::new();
         command.use_sudo = !host.is_root;

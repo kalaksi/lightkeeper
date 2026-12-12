@@ -27,6 +27,7 @@ groups:
       docker-compose-logs: {}
       docker-compose-pull: {}
       docker-compose-restart: {}
+      docker-compose-set-image-tag: {}
       docker-compose-shell: {}
       docker-compose-start: {}
       docker-compose-stop: {}
