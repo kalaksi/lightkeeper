@@ -17,15 +17,19 @@ ColumnLayout {
     property string _savedKey: ""
     readonly property bool _active: LK.metrics.licenseStatus === "valid"
     readonly property string _expiryDate: new Date(LK.metrics.licenseExpiry * 1000).toISOString().slice(0, 10)
+    readonly property int _labelWidth: Math.max(statusLabel.implicitWidth, licenseKeyLabel.implicitWidth)
+    readonly property int _labelGap: Theme.spacingLoose * 3
 
     spacing: Theme.spacingLoose
 
     RowLayout {
         Layout.fillWidth: true
+        spacing: root._labelGap
 
         Label {
+            id: statusLabel
             text: "Status"
-            Layout.fillWidth: true
+            Layout.preferredWidth: root._labelWidth
         }
 
         NormalText {
@@ -52,11 +56,12 @@ ColumnLayout {
 
     RowLayout {
         Layout.fillWidth: true
-        spacing: Theme.spacingNormal
+        spacing: root._labelGap
 
         Label {
+            id: licenseKeyLabel
             text: "License key"
-            Layout.fillWidth: true
+            Layout.preferredWidth: root._labelWidth
         }
 
         TextField {
@@ -64,13 +69,15 @@ ColumnLayout {
             placeholderText: "LKP1-..."
             onAccepted: activateButton.clicked()
 
-            Layout.preferredWidth: root.width * 0.5
+            Layout.fillWidth: true
         }
 
         Button {
             id: activateButton
             text: "Activate"
             enabled: licenseKeyField.text.trim() !== ""
+            Layout.preferredHeight: licenseKeyField.implicitHeight
+            Layout.alignment: Qt.AlignVCenter
             onClicked: {
                 LK.config.showCharts = true
                 LK.config.setLicenseKey(licenseKeyField.text)
@@ -82,6 +89,8 @@ ColumnLayout {
         Button {
             visible: root._savedKey !== ""
             text: "Remove"
+            Layout.preferredHeight: licenseKeyField.implicitHeight
+            Layout.alignment: Qt.AlignVCenter
             onClicked: {
                 LK.config.setLicenseKey("")
                 LK.reload()
