@@ -5,7 +5,7 @@
 
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use crate::error::LkError;
@@ -25,19 +25,22 @@ use crate::module::monitoring::*;
     parent_module_version="0.0.1",
     description= "Checks if there are updates available for Docker image tags.",
     settings={
-        refresh_interval => "Minimum seconds between registry digest checks. Default: 3600"
+        refresh_interval => "Minimum seconds between registry digest checks per image tag. Default: 1800"
     },
     access="read",
 )]
 pub struct ImageUpdates {
     refresh_interval: u64,
-    last_refresh: Arc<Mutex<Option<Instant>>>,
-    cached_status: Arc<Mutex<HashMap<String, CachedDigest>>>,
 }
 
 struct CachedDigest {
     remote_digest: String,
-    local_digest: String,
+    fetched_at: Instant,
+}
+
+fn digest_cache() -> &'static Mutex<HashMap<String, CachedDigest>> {
+    static CACHE: OnceLock<Mutex<HashMap<String, CachedDigest>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
 impl Module for ImageUpdates {
@@ -45,9 +48,7 @@ impl Module for ImageUpdates {
         ImageUpdates {
             refresh_interval: settings.get("refresh_interval")
                 .and_then(|value| value.parse().ok())
-                .unwrap_or(3600),
-            last_refresh: Arc::new(Mutex::new(None)),
-            cached_status: Arc::new(Mutex::new(HashMap::new())),
+                .unwrap_or(1800),
         }
     }
 }
@@ -73,41 +74,30 @@ impl MonitoringModule for ImageUpdates {
             return Ok(Vec::new());
         }
 
-        let throttled = self.is_throttled();
-        let result = {
-            let cache = self.cached_status.lock().ok();
-            parent_result.multivalue.iter().map(|data_point| {
-                let image_repo_tag = data_point.command_params.get(1).cloned().unwrap_or_default();
-                let local_digest = data_point.command_params.get(2).cloned().unwrap_or_default();
+        let cache = digest_cache().lock().ok();
+        let result = parent_result.multivalue.iter().map(|data_point| {
+            let image_repo_tag = data_point.command_params.get(1).cloned().unwrap_or_default();
+            let local_digest = data_point.command_params.get(2).cloned().unwrap_or_default();
 
-                if data_point.tags.contains(&String::from("Local"))
-                    || image_repo_tag.is_empty()
-                    || local_digest.is_empty()
-                {
-                    return String::new();
-                }
+            if data_point.tags.contains(&String::from("Local"))
+                || image_repo_tag.is_empty()
+                || local_digest.is_empty()
+            {
+                return String::new();
+            }
 
-                if throttled {
-                    if let Some(cache) = cache.as_ref() {
-                        if let Some(cached) = cache.get(&image_repo_tag) {
-                            if cached.local_digest == Self::digest_id(&local_digest) {
-                                return String::new();
-                            }
-                        }
+            if let Some(cache) = cache.as_ref() {
+                if let Some(cached) = cache.get(&image_repo_tag) {
+                    if Self::is_fresh(cached.fetched_at, self.refresh_interval) {
+                        return String::new();
                     }
                 }
-
-                ImageReference::parse(&image_repo_tag)
-                    .and_then(|image_reference| image_reference.manifest_request())
-                    .unwrap_or_default()
-            }).collect::<Vec<_>>()
-        };
-
-        if !throttled && result.iter().any(|message| !message.is_empty()) {
-            if let Ok(mut last_refresh) = self.last_refresh.lock() {
-                *last_refresh = Some(Instant::now());
             }
-        }
+
+            ImageReference::parse(&image_repo_tag)
+                .and_then(|image_reference| image_reference.manifest_request())
+                .unwrap_or_default()
+        }).collect::<Vec<_>>();
 
         Ok(result)
     }
@@ -125,7 +115,7 @@ impl MonitoringModule for ImageUpdates {
             return Err(String::from("Invalid amount of responses"));
         }
 
-        let mut cache = self.cached_status.lock().map_err(|_| String::from("Failed to lock digest cache"))?;
+        let mut cache = digest_cache().lock().map_err(|_| String::from("Failed to lock digest cache"))?;
 
         new_result.multivalue = new_result.multivalue.into_iter().enumerate().map(|(index, old_point)| {
             let mut new_point = old_point.clone();
@@ -166,7 +156,7 @@ impl MonitoringModule for ImageUpdates {
                     Self::apply_digest_status(&mut new_point, &local_digest, remote_digest);
                     cache.insert(image_repo_tag, CachedDigest {
                         remote_digest: Self::digest_id(remote_digest).to_string(),
-                        local_digest: Self::digest_id(&local_digest).to_string(),
+                        fetched_at: Instant::now(),
                     });
                 }
             }
@@ -180,15 +170,12 @@ impl MonitoringModule for ImageUpdates {
 }
 
 impl ImageUpdates {
-    fn is_throttled(&self) -> bool {
-        if self.refresh_interval == 0 {
+    fn is_fresh(fetched_at: Instant, refresh_interval: u64) -> bool {
+        if refresh_interval == 0 {
             return false;
         }
 
-        self.last_refresh.lock().ok()
-            .and_then(|last_refresh| *last_refresh)
-            .map(|last_refresh| last_refresh.elapsed() < Duration::from_secs(self.refresh_interval))
-            .unwrap_or(false)
+        fetched_at.elapsed() < Duration::from_secs(refresh_interval)
     }
 
     fn digest_id(digest: &str) -> &str {
