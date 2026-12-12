@@ -247,32 +247,6 @@ impl MonitorTestHarness {
         std::thread::sleep(std::time::Duration::from_millis(500));
     }
 
-    fn verify_monitor_data<F>(&self, monitor_id: &str, verify_fn: F)
-    where
-        F: FnOnce(&HostDisplayData),
-    {
-        let display_data = self.host_manager.borrow().get_display_data();
-
-        let maybe_host_display_data = display_data.hosts.get(TEST_HOST_ID);
-        assert!(maybe_host_display_data.is_some(), "Host should exist in display data");
-        let host_display_data = maybe_host_display_data.unwrap();
-        
-        assert!(
-            host_display_data.host_state.monitor_data.contains_key(monitor_id),
-            "{} monitor data should be in host state",
-            monitor_id
-        );
-        
-        let monitor_data = host_display_data.host_state.monitor_data.get(monitor_id).unwrap();
-        assert!(
-            !monitor_data.values.is_empty(),
-            "{} monitor should have at least one data point",
-            monitor_id
-        );
-        
-        verify_fn(&host_display_data);
-    }
-
     fn verify_next_datapoint<F>(&self, monitor_id: &str, verify_fn: F)
     where
         F: FnOnce(Option<&DataPoint>),
@@ -338,7 +312,6 @@ impl Drop for MonitorTestHarness {
 
 
 struct CommandTestHarness {
-    host_manager: Rc<RefCell<HostManager>>,
     command_manager: CommandHandler,
     ui_update_receiver: mpsc::Receiver<frontend::UIUpdate>,
     first_ui_update: RefCell<bool>,
@@ -385,7 +358,6 @@ impl CommandTestHarness {
         command_handler.start_processing_responses();
 
         CommandTestHarness {
-            host_manager,
             command_manager: command_handler,
             ui_update_receiver,
             first_ui_update: RefCell::new(true),

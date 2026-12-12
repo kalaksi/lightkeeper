@@ -15,7 +15,6 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use base64::Engine;
-use serde::{Serialize, Deserialize};
 
 use crate::configuration::CustomCommandConfig;
 use crate::module::command::CommandModule;

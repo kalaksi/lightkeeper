@@ -18,7 +18,7 @@ use crate::error::LkError;
 use crate::host::CERT_MONITOR_HOST_ID;
 use crate::Host;
 use crate::configuration::{HostSettings, Hosts, RuntimeSecrets};
-use crate::file_handler::{self, FileMetadata};
+use crate::file_handler;
 use crate::module::{ModuleFactory, ModuleSpecification, ModuleType};
 use crate::module::connection::*;
 use crate::utils::{normalize_line, ShellCommand};

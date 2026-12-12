@@ -152,7 +152,6 @@ enum PendingRpcReply {
     FileTransfer(FileTransferPlan),
     MetricsQuery(u64),
     Error {
-        code: RemoteErrorCode,
         message: String,
     },
 }
@@ -193,12 +192,11 @@ fn reply_matches(kind: &PendingRpcKind, reply: &PendingRpcReply) -> bool {
 
 fn internal_error_reply(message: impl ToString) -> PendingRpcReply {
     PendingRpcReply::Error {
-        code: RemoteErrorCode::Internal,
         message: message.to_string(),
     }
 }
 
-fn fail_all_pending_rpcs(pending_rpc: &Arc<Mutex<HashMap<u64, PendingRpc>>>, code: RemoteErrorCode, message: &str) {
+fn fail_all_pending_rpcs(pending_rpc: &Arc<Mutex<HashMap<u64, PendingRpc>>>, message: &str) {
     let pending = match pending_rpc.lock() {
         Ok(mut map) => map.drain().map(|(_, pending)| pending).collect::<Vec<_>>(),
         Err(error) => {
@@ -207,7 +205,7 @@ fn fail_all_pending_rpcs(pending_rpc: &Arc<Mutex<HashMap<u64, PendingRpc>>>, cod
         }
     };
     for pending in pending {
-        let _ = pending.sender.send(PendingRpcReply::Error { code, message: message.to_string() });
+        let _ = pending.sender.send(PendingRpcReply::Error { message: message.to_string() });
     }
 }
 
@@ -888,7 +886,7 @@ impl RemoteCoreClient {
         let response_thread = thread::spawn(move || {
             let disconnect = |message: &str, fatal: bool| {
                 ::log::error!("{}", message);
-                fail_all_pending_rpcs(&pending_rpc, RemoteErrorCode::Internal, message);
+                fail_all_pending_rpcs(&pending_rpc, message);
                 let transport = if let Ok(mut conn) = connection.lock() {
                     conn.writer = None;
                     conn.stop_sender = None;
@@ -1155,7 +1153,7 @@ impl RemoteCoreClient {
                         match pending_rpc.lock() {
                             Ok(mut map) => {
                                 if let Some(pending) = map.remove(&request_id) {
-                                    if pending.sender.send(PendingRpcReply::Error { code, message }).is_err() {
+                                    if pending.sender.send(PendingRpcReply::Error { message }).is_err() {
                                         ::log::error!("Receiver dropped");
                                     }
                                 }
@@ -1226,7 +1224,7 @@ impl RemoteCoreClient {
         }
 
         match receiver.recv_timeout(REMOTE_COMMAND_TIMEOUT) {
-            Ok(PendingRpcReply::Error { message, .. }) => Err(LkError::other(message)),
+            Ok(PendingRpcReply::Error { message }) => Err(LkError::other(message)),
             Ok(reply) => {
                 if reply_matches(&kind, &reply) {
                     Ok(reply)
@@ -1252,7 +1250,7 @@ impl RemoteCoreClient {
         ::log::error!("{}", message);
 
         self.stopping.store(true, Ordering::SeqCst);
-        fail_all_pending_rpcs(&self.pending_rpc, RemoteErrorCode::Internal, &message);
+        fail_all_pending_rpcs(&self.pending_rpc, &message);
 
         let (stop_sender_opt, thread_opt, transport_opt, update_sender) = {
             let mut conn = self.connection.lock().unwrap();
@@ -1292,7 +1290,7 @@ impl RemoteCoreClient {
 
     pub fn stop_connection(&self) {
         self.stopping.store(true, Ordering::SeqCst);
-        fail_all_pending_rpcs(&self.pending_rpc, RemoteErrorCode::Internal, "Disconnected from remote core");
+        fail_all_pending_rpcs(&self.pending_rpc, "Disconnected from remote core");
 
         let (writer_opt, stop_sender_opt, thread_opt, transport_opt) = {
             let mut conn = self.connection.lock().unwrap();
