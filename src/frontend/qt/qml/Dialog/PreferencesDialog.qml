@@ -667,7 +667,7 @@ LightkeeperDialog {
                 }
 
                 SmallText {
-                    text: "Dual-licensing is possible if your organization needs something else than AGPL. Get in contact."
+                    text: "Alternative licensing is available. Please get in touch if your organization requires a different license."
                     color: Theme.textColorDark
                     font.bold: true
                     wrapMode: Text.WordWrap
