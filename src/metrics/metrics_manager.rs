@@ -37,6 +37,8 @@ const SERVICE_EXIT_WAIT_TIME: u64 = 2000;
 /// Extra wait after SIGTERM (flatpak-spawn needs time to forward it).
 const SERVICE_TERM_WAIT_TIME: u64 = 2000;
 const LMSERVER_VERSION: &str = "v0.4.7";
+/// Messages in both directions are prefixed with their length as a little-endian u32.
+const MAX_LMSERVER_MESSAGE_SIZE: usize = 16 * 1024 * 1024;
 
 pub struct MetricsManager {
     process_handle: Option<process::Child>,
@@ -626,9 +628,16 @@ impl MetricsManager {
             // These should never fail.
             let service_request = request_receiver.recv().unwrap();
             let serialized = bincode::serialize(&service_request).unwrap();
+            if serialized.len() > MAX_LMSERVER_MESSAGE_SIZE {
+                log::error!("Request is too large: {} bytes", serialized.len());
+                continue;
+            }
+
+            let mut message = (serialized.len() as u32).to_le_bytes().to_vec();
+            message.extend_from_slice(&serialized);
 
             // TODO: send errors to UI?
-            if let Err(error) = tls_stream.write_all(&serialized) {
+            if let Err(error) = tls_stream.write_all(&message) {
                 log::error!("Failed to send request: {}", error);
                 break;
             }
@@ -643,42 +652,36 @@ impl MetricsManager {
                 break;
             }
 
-            // lmserver has no length prefix; TLS often returns 16 KiB records, so larger
-            // responses (e.g. multivalue filesystem charts) need multiple reads.
-            const MAX_RESPONSE_SIZE: usize = 16 * 1024 * 1024;
-            let mut buffer = Vec::new();
-            let mut chunk = vec![0; 64 * 1024];
-            let response = loop {
-                let read_count = match tls_stream.read(&mut chunk) {
-                    Ok(count) => count,
+            let mut length_bytes = [0; 4];
+            if let Err(error) = tls_stream.read_exact(&mut length_bytes) {
+                log::error!("Failed to read response: {}", error);
+                break;
+            }
+
+            let length = u32::from_le_bytes(length_bytes) as usize;
+            if length > MAX_LMSERVER_MESSAGE_SIZE {
+                log::error!("Response is too large: {} bytes", length);
+                if let Err(error) = io::copy(&mut (&mut tls_stream).take(length as u64), &mut io::sink()) {
+                    log::error!("Failed to read response: {}", error);
+                    break;
+                }
+                continue;
+            }
+
+            let mut buffer = vec![0; length];
+            if let Err(error) = tls_stream.read_exact(&mut buffer) {
+                log::error!("Failed to read response: {}", error);
+                break;
+            }
+
+            let LMSServerResponse { response, license_status: status, license_expiry } =
+                match bincode::deserialize::<LMSServerResponse>(&buffer) {
+                    Ok(response) => response,
                     Err(error) => {
-                        // Too small buffer / incomplete read may also result in an error.
-                        log::error!("Failed to read response: {}", error);
-                        break None;
+                        log::error!("Failed to deserialize response: {}", error);
+                        continue;
                     }
                 };
-
-                if read_count == 0 {
-                    log::error!("No data received.");
-                    break None;
-                }
-
-                buffer.extend_from_slice(&chunk[..read_count]);
-                match bincode::deserialize::<LMSServerResponse>(&buffer) {
-                    Ok(response) => break Some(response),
-                    Err(error) => {
-                        if buffer.len() >= MAX_RESPONSE_SIZE {
-                            log::error!("Failed to deserialize response: {}", error);
-                            break None;
-                        }
-                    }
-                }
-            };
-
-            let Some(LMSServerResponse { response, license_status: status, license_expiry }) = response
-            else {
-                break;
-            };
 
             if matches!(service_request.request_type, RequestType::SetLicense { .. }) {
                 *license_status.lock().unwrap() = Some((status, license_expiry));

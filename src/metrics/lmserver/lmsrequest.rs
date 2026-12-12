@@ -5,7 +5,9 @@
 
 ///
 /// This module contains the client-server communication protocol of the locally run LMServer metrics server.
-/// Protocol version 1.4
+/// Protocol version 1.5
+///
+/// Messages in both directions are prefixed with their length as a little-endian u32.
 ///
 use std::collections::HashMap;
 #[cfg(any(feature = "gui", feature = "core"))]
