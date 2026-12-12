@@ -19,7 +19,7 @@ LightkeeperDialog {
     id: root
     required property string groupName
     property int tableRowHeight: 50
-    property var missingModules: LK.config.compareToDefault(groupName).map((item) => item.split(",", 2))
+    property var missingModules: []
     visible: missingModules.length > 0
     bottomMargin: 0.20 * parent.height
     width: parent.width * 0.6
@@ -29,6 +29,14 @@ LightkeeperDialog {
     standardButtons: Dialog.Yes | Dialog.No
 
     signal configurationChanged()
+
+    Connections {
+        target: LK
+
+        function onConfigHelperChanged() {
+            root.missingModules = LK.getConfigHelperModules(groupName).map((item) => item.split(",", 2))
+        }
+    }
 
     onAccepted: {
         for (let row of table.model) {
@@ -41,6 +49,8 @@ LightkeeperDialog {
 
         }
         LK.config.writeGroupConfiguration()
+        // Clear before reload so the visible binding does not reopen this dialog.
+        root.missingModules = []
         root.configurationChanged()
     }
 
@@ -51,6 +61,7 @@ LightkeeperDialog {
         let connectorModules = table.model.filter((row) => row[0].startsWith("Connector: ")).map((row) => row[0].split(": ")[1])
         LK.config.ignoreFromConfigHelper(root.groupName, commandModules, monitorModules, connectorModules)
         LK.config.writeGroupConfiguration()
+        root.missingModules = LK.getConfigHelperModules(groupName).map((item) => item.split(",", 2))
     }
 
     contentItem: ColumnLayout {

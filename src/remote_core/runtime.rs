@@ -274,7 +274,8 @@ impl CoreRuntime {
         }
 
         let host_state = self.core.host_manager.borrow().get_host_state(host_id);
-        let mut pending = parent_ids.iter()
+        let mut pending = parent_ids
+            .iter()
             .filter(|parent_id| !parent_id.is_empty())
             .filter_map(|parent_id| host_state.as_ref()?.monitor_data.get(parent_id)?.values.back())
             .collect::<Vec<_>>();

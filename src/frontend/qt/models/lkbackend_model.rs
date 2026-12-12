@@ -80,6 +80,8 @@ pub struct LkBackend {
     getSecretStoreStatus: qt_method!(fn(&self) -> QString),
     unlockSecretStore: qt_method!(fn(&mut self, passphrase: QString)),
     setSecretStorePassphrase: qt_method!(fn(&mut self, current_passphrase: QString, new_passphrase: QString)),
+    /// Missing default modules for a group, or empty when the config session is not writable yet.
+    getConfigHelperModules: qt_method!(fn(&self, group_name: QString) -> QStringList),
 
     //
     // Signals
@@ -98,6 +100,8 @@ pub struct LkBackend {
     /// Seconds left on core-owned refresh timers. 0 means the trigger is due (or inactive).
     /// Whether a timer is configured off comes from the refresh-interval preference, not this signal.
     timersChanged: qt_signal!(hosts_secs_left: u64, certs_secs_left: u64),
+    /// Config helper should re-pull `getConfigHelperModules` (session ready or groups changed).
+    configHelperChanged: qt_signal!(),
 
     //
     // Private properties
@@ -114,6 +118,8 @@ pub struct LkBackend {
     applied_config: (Configuration, configuration::Hosts),
     skip_connection_processing: bool,
     skip_core_auto_connect: bool,
+    /// After auto-connect was started or skipped, local ConfigHelper may run once back on local config.
+    auto_connect_handled: bool,
     /// Shared with QmlFrontend, which restarts the app in local mode when set.
     restart_local: Rc<Cell<bool>>,
     remote_client: Option<Arc<RemoteCoreClient>>,
@@ -157,6 +163,7 @@ impl LkBackend {
             applied_config,
             skip_connection_processing,
             skip_core_auto_connect,
+            auto_connect_handled: skip_core_auto_connect,
             restart_local,
             ..Default::default()
         }
@@ -240,6 +247,7 @@ impl LkBackend {
         let handle_core_connection_change = qmetaobject::queued_callback(move |_| {
             if let Some(self_pinned) = self_ptr.as_pinned() {
                 self_pinned.borrow().coreConnectionChanged();
+                self_pinned.borrow().configHelperChanged();
             }
         });
 
@@ -326,6 +334,7 @@ impl LkBackend {
         });
 
         self.update_receiver_thread = Some(thread);
+        self.configHelperChanged();
     }
 
     pub fn new_update_sender(&self) -> mpsc::Sender<UIUpdate> {
@@ -611,6 +620,7 @@ impl LkBackend {
     fn connectCore(&mut self) -> QString {
         self.last_remote_core_host_probe = None;
         self.last_host_key_challenge = None;
+        self.auto_connect_handled = true;
 
         let profile = self.config.borrow().core_connection_profile();
         if !profile.is_configured() {
@@ -657,6 +667,7 @@ impl LkBackend {
                 if reload_hosts {
                     self_pinned.borrow().reloaded(QString::from(""), QStringList::default());
                 }
+                self_pinned.borrow().configHelperChanged();
             }
         });
 
@@ -913,6 +924,42 @@ impl LkBackend {
         self.skip_core_auto_connect
     }
 
+    fn getConfigHelperModules(&self, group_name: QString) -> QStringList {
+        if !self.is_config_helper_ready() {
+            return QStringList::default();
+        }
+        self.config.borrow().missing_default_modules(&group_name.to_string())
+    }
+
+    /// Whether ConfigHelper may prompt: writable local session, or connected writable remote session.
+    fn is_config_helper_ready(&self) -> bool {
+        let state = match &self.remote_client {
+            Some(client) => client.connection_state(),
+            None => CoreConnectionState::Disconnected,
+        };
+
+        // Same blocking cases as Main.qml `remoteCoreBlocked`.
+        if state == CoreConnectionState::ConnectingSsh
+            || state == CoreConnectionState::Handshaking
+            || state == CoreConnectionState::Failed
+        {
+            return false;
+        }
+        if self.using_remote && state != CoreConnectionState::Connected {
+            return false;
+        }
+        if self.using_remote {
+            return self.remote_client.as_ref().is_some_and(|client| client.is_writable());
+        }
+
+        // Local: wait until auto-connect has started or been skipped.
+        if self.auto_connect_handled || self.skip_core_auto_connect {
+            return true;
+        }
+        let profile = self.config.borrow().core_connection_profile();
+        !profile.auto_connect || !profile.is_configured()
+    }
+
     fn acknowledgeMonitorEntry(&mut self, host_id: QString, monitor_id: QString, entry_id: QString, acknowledged: bool) -> bool {
         let host = host_id.to_string();
         let monitor = monitor_id.to_string();
@@ -957,6 +1004,7 @@ impl LkBackend {
 
                 let reset_hosts = reset_hosts.into_iter().map(QString::from).collect::<QStringList>();
                 self.reloaded(QString::from(""), reset_hosts);
+                self.configHelperChanged();
             },
             Err(error) => {
                 let error = format!("Failed to reload configuration: {}", error);

@@ -745,6 +745,11 @@ Module {
             Parameter { name: "current_passphrase"; type: "string" }
             Parameter { name: "new_passphrase"; type: "string" }
         }
+        Method {
+            name: "getConfigHelperModules"
+            Parameter { name: "group_name"; type: "string" }
+            type: "QStringList"
+        }
 
         Signal {
             name: "reloaded"
@@ -753,6 +758,7 @@ Module {
         }
         Signal { name: "crashed" }
         Signal { name: "coreConnectionChanged" }
+        Signal { name: "configHelperChanged" }
         Signal {
             name: "coreDialogOpFinished"
             Parameter { name: "operation"; type: "string" }

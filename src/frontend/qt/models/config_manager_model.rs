@@ -2112,6 +2112,10 @@ impl ConfigManagerModel {
         }
     }
 
+    pub fn missing_default_modules(&self, group_name: &str) -> QStringList {
+        self.compareToDefault(QString::from(group_name))
+    }
+
     fn compareToDefault(&self, group_name: QString) -> QStringList {
         let group_name = group_name.to_string();
         let mut result = QStringList::default();

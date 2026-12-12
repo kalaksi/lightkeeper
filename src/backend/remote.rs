@@ -311,8 +311,7 @@ fn perform_handshake(
             }
             Ok(ServerMessage::Error { code, message, .. }) => {
                 let gui_outdated = code == RemoteErrorCode::UnsupportedVersion
-                    && parse_core_protocol_from_unsupported_message(&message)
-                        .is_some_and(protocol_major_newer_than_desktop);
+                    && parse_core_protocol_from_unsupported_message(&message).is_some_and(protocol_major_newer_than_desktop);
                 return Err(HandshakeError {
                     message: format!("{}: {}", code, message),
                     core_outdated: code == RemoteErrorCode::UnsupportedVersion && !gui_outdated,
