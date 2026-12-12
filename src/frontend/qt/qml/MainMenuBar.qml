@@ -107,6 +107,10 @@ ToolBar {
             onClicked: root.clickedAdd()
             icon.height: root.iconSize
             icon.width: root.iconSize
+
+            ToolTip.visible: hovered
+            ToolTip.delay: Theme.tooltipDelay
+            ToolTip.text: text
         }
 
         ToolButton {
@@ -119,6 +123,10 @@ ToolBar {
             icon.height: root.iconSize
             icon.width: root.iconSize
             padding: 4
+
+            ToolTip.visible: hovered
+            ToolTip.delay: Theme.tooltipDelay
+            ToolTip.text: text
         }
 
         ToolSeparator {
