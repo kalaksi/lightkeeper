@@ -331,14 +331,14 @@ impl LkBackend {
         let mut command_backend = RemoteCommandBackend::new(client.clone());
         command_backend.set_preferences(self.config.borrow().main_config_ref().preferences.clone());
         self.command.borrow_mut().set_backend(Box::new(command_backend));
-        if let Some(mut metrics_manager) = self.metrics.borrow_mut().metrics_manager.take() {
+        let local_metrics = self.metrics.borrow_mut().set_backend(Box::new(client));
+        if let Some(mut local_metrics) = local_metrics {
             thread::spawn(move || {
-                if let Err(error) = metrics_manager.stop() {
+                if let Err(error) = local_metrics.stop() {
                     ::log::error!("Error stopping metrics server: {}", error);
                 }
             });
         }
-        self.metrics.borrow_mut().set_remote_client(Some(client));
         self.sync_models_from_config();
     }
 

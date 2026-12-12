@@ -95,7 +95,7 @@ impl QmlFrontend {
             secret_store,
             HostDataManagerModel::new(display_data, self.main_config.clone(), self.hosts_config.clone()),
             CommandHandlerModel::new(command_backend, self.main_config.clone()),
-            MetricsManagerModel::new(metrics_manager, self.hosts_config.clone(), self.main_config.display_options.clone()),
+            MetricsManagerModel::new(Box::new(metrics_manager), self.hosts_config.clone(), self.main_config.display_options.clone()),
             NewsManagerModel::new(news_manager),
             ConfigManagerModel::new(
                 self.config_dir.clone(),

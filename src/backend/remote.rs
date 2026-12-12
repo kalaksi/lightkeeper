@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use ssh2;
 
-use super::api::{CommandBackend, ConfigBackend, LocalBackendApi};
+use super::api::{CommandBackend, ConfigBackend, LocalBackendApi, MetricsBackend};
 use super::core_connection::{CoreConnectionState, CoreConnectionStatus};
 use super::docker_path_maps::{docker_mounts_shell, rewrite_path_value, select_bind_maps_for_socket, BindPathMap};
 use super::remote_config::RemoteConfigBackend;
@@ -2170,5 +2170,16 @@ impl ConfigBackend for RemoteConfigBackend {
             PendingRpcReply::RemoveSecretOk => Ok(()),
             _ => Err(LkError::unexpected()),
         }
+    }
+}
+
+impl MetricsBackend for Arc<RemoteCoreClient> {
+    fn get_metrics(&mut self, host_id: &str, monitor_id: &str, start_time: i64, end_time: i64) -> Result<u64, LkError> {
+        RemoteCoreClient::get_metrics(self, host_id, monitor_id, start_time, end_time)
+    }
+
+    fn get_alerts(&mut self, host_id: &str, monitor_id: &str, search_text: &str, start_time: i64, end_time: i64)
+        -> Result<u64, LkError> {
+        RemoteCoreClient::get_alerts(self, host_id, monitor_id, search_text, start_time, end_time)
     }
 }

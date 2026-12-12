@@ -7,11 +7,13 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use super::api::{CommandBackend, LocalBackendApi};
+use super::api::{CommandBackend, LocalBackendApi, MetricsBackend};
 use crate::command_handler::CommandButtonData;
 use crate::configuration;
 use crate::error::LkError;
 use crate::file_handler;
+use crate::frontend::HostDisplayData;
+use crate::metrics::MetricsManager;
 use crate::CoreComponents;
 
 pub struct LocalCommandBackend {
@@ -224,5 +226,28 @@ impl LocalBackendApi for LocalCommandBackend {
             &local_file_path.to_string(),
         );
         Ok(())
+    }
+}
+
+impl MetricsBackend for MetricsManager {
+    fn get_metrics(&mut self, host_id: &str, monitor_id: &str, start_time: i64, end_time: i64) -> Result<u64, LkError> {
+        MetricsManager::get_metrics(self, host_id, monitor_id, start_time, end_time)
+    }
+
+    fn get_alerts(&mut self, host_id: &str, monitor_id: &str, search_text: &str, start_time: i64, end_time: i64)
+        -> Result<u64, LkError> {
+        MetricsManager::get_alerts(self, host_id, monitor_id, search_text, start_time, end_time)
+    }
+
+    fn apply_preferences(&mut self, preferences: &configuration::Preferences) -> Result<(), LkError> {
+        MetricsManager::apply_preferences(self, preferences)
+    }
+
+    fn ingest_host_update(&mut self, display_data: &HostDisplayData) {
+        MetricsManager::ingest_host_update(self, display_data)
+    }
+
+    fn stop(&mut self) -> Result<(), LkError> {
+        MetricsManager::stop(self)
     }
 }

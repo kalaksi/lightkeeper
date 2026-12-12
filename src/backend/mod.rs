@@ -13,7 +13,7 @@ mod remote_config;
 pub mod ssh_auth;
 pub mod ssh_transport;
 
-pub use api::{CommandBackend, ConfigBackend, LocalBackendApi};
+pub use api::{CommandBackend, ConfigBackend, LocalBackendApi, MetricsBackend};
 pub use core_connection::{CoreConnectionState, CoreConnectionStatus};
 pub use local::LocalCommandBackend;
 pub use local_config::LocalConfigBackend;

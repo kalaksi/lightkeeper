@@ -6,13 +6,12 @@
 
 extern crate qmetaobject;
 use std::collections::HashSet;
-use std::sync::Arc;
 use std::time::SystemTime;
 
 use qmetaobject::*;
 
 use crate::{
-    backend::RemoteCoreClient,
+    backend::MetricsBackend,
     configuration,
     enums::Criticality,
     frontend::HostDisplayData,
@@ -54,8 +53,7 @@ pub struct MetricsManagerModel {
     //
     // Private properties
     //
-    pub(crate) metrics_manager: Option<metrics::MetricsManager>,
-    remote_client: Option<Arc<RemoteCoreClient>>,
+    backend: Option<Box<dyn MetricsBackend>>,
     hosts_config: configuration::Hosts,
     display_options: configuration::DisplayOptions,
     pending_alert_queries: HashSet<u64>,
@@ -64,12 +62,12 @@ pub struct MetricsManagerModel {
 #[allow(non_snake_case)]
 impl MetricsManagerModel {
     pub fn new(
-        metrics_manager: metrics::MetricsManager,
+        backend: Box<dyn MetricsBackend>,
         hosts_config: configuration::Hosts,
         display_options: configuration::DisplayOptions) -> MetricsManagerModel {
 
         MetricsManagerModel {
-            metrics_manager: Some(metrics_manager),
+            backend: Some(backend),
             hosts_config: hosts_config,
             display_options: display_options,
             ..Default::default()
@@ -78,9 +76,9 @@ impl MetricsManagerModel {
 
     pub fn stop(&mut self) {
         self.pending_alert_queries.clear();
-        if let Some(mut metrics_manager) = self.metrics_manager.take() {
+        if let Some(mut backend) = self.backend.take() {
             // TODO: notify UI?
-            if let Err(error) = metrics_manager.stop() {
+            if let Err(error) = backend.stop() {
                 ::log::error!("Error stopping metrics server: {}", error);
             }
         }
@@ -94,12 +92,13 @@ impl MetricsManagerModel {
         self.display_options = display_options;
     }
 
-    pub fn set_remote_client(&mut self, remote_client: Option<Arc<RemoteCoreClient>>) {
+    /// Returns the previous backend, which the caller should stop.
+    pub fn set_backend(&mut self, backend: Box<dyn MetricsBackend>) -> Option<Box<dyn MetricsBackend>> {
         self.pending_alert_queries.clear();
-        self.remote_client = remote_client;
         self.licenseStatus = QString::default();
         self.licenseExpiry = 0;
         self.licenseStatusChanged();
+        self.backend.replace(backend)
     }
 
     pub fn set_license_status(&mut self, status: metrics::lmserver::LicenseStatus, expiry: i64) {
@@ -109,12 +108,8 @@ impl MetricsManagerModel {
     }
 
     pub fn apply_preferences(&mut self, preferences: &configuration::Preferences) {
-        if self.remote_client.is_some() {
-            return;
-        }
-
-        if let Some(metrics_manager) = self.metrics_manager.as_mut() {
-            if let Err(error) = metrics_manager.apply_preferences(preferences) {
+        if let Some(backend) = self.backend.as_mut() {
+            if let Err(error) = backend.apply_preferences(preferences) {
                 // TODO: show in UI
                 ::log::error!("Failed to start metrics server. Charts will not be available: {}", error);
             }
@@ -122,12 +117,8 @@ impl MetricsManagerModel {
     }
 
     pub fn ingest_host_update(&mut self, display_data: &HostDisplayData) {
-        if self.remote_client.is_some() {
-            return;
-        }
-
-        if let Some(metrics_manager) = self.metrics_manager.as_mut() {
-            metrics_manager.ingest_host_update(display_data);
+        if let Some(backend) = self.backend.as_mut() {
+            backend.ingest_host_update(display_data);
         }
     }
 
@@ -187,53 +178,21 @@ impl MetricsManagerModel {
         let monitor_id = monitor_id.to_string();
         let fetch_start_sec = start_time_sec.saturating_sub(CHART_LOOKBACK_SECONDS).max(0);
 
-        if let Some(remote_client) = &self.remote_client {
-            return match remote_client.get_metrics(&host_id, &monitor_id, fetch_start_sec, end_time_sec) {
-                Ok(invocation_id) => invocation_id,
-                Err(error) => {
-                    ::log::error!("Error refreshing charts: {}", error);
-                    0
-                }
-            };
-        }
+        let Some(backend) = self.backend.as_mut() else {
+            return 0;
+        };
 
-        if let Some(metrics_manager) = self.metrics_manager.as_mut() {
-            match metrics_manager.get_metrics(&host_id, &monitor_id, fetch_start_sec, end_time_sec) {
-                Ok(invocation_id) => invocation_id,
-                Err(error) => {
-                    ::log::error!("Error refreshing charts: {}", error);
-                    0
-                }
+        match backend.get_metrics(&host_id, &monitor_id, fetch_start_sec, end_time_sec) {
+            Ok(invocation_id) => invocation_id,
+            Err(error) => {
+                ::log::error!("Error refreshing charts: {}", error);
+                0
             }
-        } else {
-            0
         }
     }
 
     fn refreshAlertHistory(&mut self, search_text: QString) -> u64 {
-        if let Some(remote_client) = &self.remote_client {
-            let end_time = match SystemTime::now().duration_since(SystemTime::UNIX_EPOCH) {
-                Ok(duration) => duration.as_secs() as i64,
-                Err(_) => {
-                    ::log::error!("Time calculation error");
-                    return 0;
-                }
-            };
-            let start_time = end_time - 24 * 60 * 60;
-
-            return match remote_client.get_alerts("", "", &search_text.to_string(), start_time, end_time) {
-                Ok(invocation_id) => {
-                    self.pending_alert_queries.insert(invocation_id);
-                    invocation_id
-                }
-                Err(error) => {
-                    ::log::error!("Error refreshing alert history: {}", error);
-                    0
-                }
-            };
-        }
-
-        let Some(metrics_manager) = self.metrics_manager.as_mut() else {
+        let Some(backend) = self.backend.as_mut() else {
             return 0;
         };
 
@@ -246,7 +205,7 @@ impl MetricsManagerModel {
         };
         let start_time = end_time - 24 * 60 * 60;
 
-        match metrics_manager.get_alerts("", "", &search_text.to_string(), start_time, end_time) {
+        match backend.get_alerts("", "", &search_text.to_string(), start_time, end_time) {
             Ok(invocation_id) => {
                 self.pending_alert_queries.insert(invocation_id);
                 invocation_id
