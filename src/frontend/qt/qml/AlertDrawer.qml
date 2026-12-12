@@ -424,7 +424,7 @@ Item {
                             color: Theme.textColorDark
                             text: historySearchField.text !== ""
                                 ? "No matching alerts"
-                                : "No alert history in the last day"
+                                : LK.metrics.licenseStatus === "valid" ? "No alert history" : "No alert history in the last day"
                         }
                     }
                 }

@@ -151,7 +151,7 @@ impl MetricsManagerModel {
             to_level: String,
         }
 
-        let mut items = events.iter().map(|event| {
+        let items = events.iter().map(|event| {
             AlertHistoryItem {
                 time: event.time,
                 host_id: &event.host_id,
@@ -167,8 +167,6 @@ impl MetricsManagerModel {
                     .unwrap_or_else(|_| event.to_level.to_string()),
             }
         }).collect::<Vec<_>>();
-        items.reverse();
-        items.truncate(100);
 
         serde_json::to_string(&items).unwrap_or_else(|_| String::from("[]"))
     }
