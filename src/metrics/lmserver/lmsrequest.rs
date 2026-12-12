@@ -63,6 +63,9 @@ pub enum RequestType {
         start_time: i64,
         /// Unix timestamp in seconds.
         end_time: i64,
+        /// Approximate maximum number of points per label inside the range. 0 returns all points.
+        max_points: u32,
+        aggregation: Aggregation,
     },
     AlertInsert {
         events: Vec<AlertEvent>,
@@ -85,6 +88,16 @@ pub enum RequestType {
         revocation_list: Vec<u8>,
         revocation_list_signature: Vec<u8>,
     },
+}
+
+/// How points are combined when the range is split into equal time buckets.
+#[cfg(any(feature = "gui", feature = "core"))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Aggregation {
+    /// Keeps the lowest and highest point of each bucket so spikes stay visible.
+    #[default]
+    MinMax,
+    Average,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

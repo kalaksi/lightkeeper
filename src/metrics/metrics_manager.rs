@@ -17,7 +17,7 @@ use crate::configuration::Preferences;
 use crate::error::LkError;
 use crate::file_handler;
 use crate::frontend::{HostDisplayData, UIUpdate};
-use crate::metrics::lmserver::{self, LMSRequest, LMSServerResponse, LicenseStatus, RequestType};
+use crate::metrics::lmserver::{self, Aggregation, LMSRequest, LMSServerResponse, LicenseStatus, RequestType};
 use crate::module::monitoring::DataPoint;
 
 //
@@ -39,6 +39,8 @@ const SERVICE_TERM_WAIT_TIME: u64 = 2000;
 const LMSERVER_VERSION: &str = "v0.4.7";
 /// Messages in both directions are prefixed with their length as a little-endian u32.
 const MAX_LMSERVER_MESSAGE_SIZE: usize = 16 * 1024 * 1024;
+/// Cap series size to about 2-3x a typical chart width in points.
+const CHART_MAX_POINTS_PER_SERIES: u32 = 600;
 
 pub struct MetricsManager {
     process_handle: Option<process::Child>,
@@ -551,6 +553,8 @@ impl MetricsManager {
             metric_id: monitor_id.to_string(),
             start_time: start_time,
             end_time: end_time,
+            max_points: CHART_MAX_POINTS_PER_SERIES,
+            aggregation: Aggregation::MinMax,
         })?;
 
         Ok(invocation_id)
