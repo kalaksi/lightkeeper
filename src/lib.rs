@@ -251,13 +251,7 @@ pub fn run(
         module_metadatas,
     );
 
-    let metrics_manager = if main_config.preferences.show_charts {
-        Some(metrics::MetricsManager::new(frontend.new_update_sender(), main_config.preferences.license_key.clone()))
-    }
-    else {
-        log::debug!("Charts are disabled.");
-        None
-    };
+    let metrics_manager = metrics::MetricsManager::new(frontend.new_update_sender(), main_config.preferences.license_key.clone());
 
     let news_manager = Some(news::NewsManager::new(
         main_config.news.clone(),

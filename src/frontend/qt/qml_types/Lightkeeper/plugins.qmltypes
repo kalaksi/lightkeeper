@@ -653,7 +653,6 @@ Module {
         Property { name: "licenseStatus"; type: "string"; isReadonly: true; }
         Property { name: "licenseExpiry"; type: "int"; isReadonly: true; }
 
-        Method { name: "startService" }
         Method {
             name: "refreshCharts"
             type: "int"

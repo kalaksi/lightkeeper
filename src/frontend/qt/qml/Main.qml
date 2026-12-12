@@ -361,13 +361,8 @@ ApplicationWindow {
         // Initialize loader components.
         root.hotReload()
 
-        // Starts the thread that receives host state updates in the backend.
+        // Starts the thread that receives host state updates in the backend. Also starts metrics if charts are enabled.
         LK.receiveUpdates()
-
-        if (LK.config.showCharts) {
-            // Can be called multiple times.
-            LK.metrics.startService()
-        }
 
         // Starts the thread that receives portal responses from D-Bus.
         DesktopPortal.receiveResponses()

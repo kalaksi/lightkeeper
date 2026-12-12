@@ -77,7 +77,7 @@ impl QmlFrontend {
         config_backend: Box<dyn ConfigBackend>,
         core: Rc<RefCell<CoreComponents>>,
         secret_store: Arc<dyn SecretStore>,
-        metrics_manager: Option<MetricsManager>,
+        metrics_manager: MetricsManager,
         news_manager: Option<NewsManager>,
         skip_connection_processing: bool,
         skip_core_auto_connect: bool,

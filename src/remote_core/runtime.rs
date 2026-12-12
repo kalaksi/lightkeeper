@@ -117,7 +117,9 @@ impl CoreRuntime {
         };
         runtime.rebuild_mcp_policy();
         runtime.attach_metrics_ingest();
-        runtime.refresh_metrics(main_config)?;
+        if let Err(error) = runtime.metrics_manager.lock().unwrap().apply_preferences(&main_config.preferences) {
+            log::error!("Failed to start metrics server. Charts will not be available: {}", error);
+        }
 
         Ok(runtime)
     }
@@ -352,6 +354,7 @@ impl CoreRuntime {
     }
 
     /// Attach metrics ingest to the HostManager once. Updates are dropped while charts are disabled.
+    /// Ingest isn't re-attached on reload: HostManager observers survive in-place reconfigure.
     fn attach_metrics_ingest(&mut self) {
         let metrics_manager = self.metrics_manager.clone();
         let (sender, receiver) = mpsc::channel();
@@ -372,7 +375,7 @@ impl CoreRuntime {
         let reset_hosts = self.core.reconfigure(main_config, hosts_config, self.secret_store.clone(), true);
         self.applied_config = (main_config.clone(), hosts_config.clone());
         self.rebuild_mcp_policy();
-        if let Err(error) = self.refresh_metrics(main_config) {
+        if let Err(error) = self.metrics_manager.lock().unwrap().apply_preferences(&main_config.preferences) {
             log::error!("Failed to refresh metrics after config update: {}", error);
         }
         reset_hosts
@@ -396,33 +399,12 @@ impl CoreRuntime {
             return false;
         }
 
-        if let Err(error) = self.refresh_metrics(main_config) {
+        if let Err(error) = self.metrics_manager.lock().unwrap().apply_preferences(&main_config.preferences) {
             log::error!("Failed to refresh metrics after config update: {}", error);
         }
         self.applied_config = (main_config.clone(), hosts_config.clone());
         self.rebuild_mcp_policy();
         true
-    }
-
-    /// Align metrics service with preferences after configuration reload.
-    /// Ingest isn't re-attached: HostManager observers survive in-place reconfigure.
-    pub fn refresh_metrics(&mut self, main_config: &Configuration) -> Result<(), LkError> {
-        let mut metrics_manager = self.metrics_manager.lock().unwrap();
-        if main_config.preferences.show_charts {
-            // Set before starting so the first connection already sends the current key.
-            metrics_manager.set_license_key(&main_config.preferences.license_key)?;
-            if !metrics_manager.is_enabled() {
-                if let Err(error) = metrics_manager.start_service() {
-                    log::error!("Failed to start metrics server. Charts will not be available: {}", error);
-                }
-            }
-        }
-        else if metrics_manager.is_enabled() {
-            if let Err(error) = metrics_manager.stop() {
-                log::error!("Error stopping metrics server: {}", error);
-            }
-        }
-        Ok(())
     }
 
     pub fn license_status(&self) -> Option<(LicenseStatus, i64)> {
@@ -440,13 +422,8 @@ impl CoreRuntime {
 
 impl Drop for CoreRuntime {
     fn drop(&mut self) {
-        {
-            let mut metrics_manager = self.metrics_manager.lock().unwrap();
-            if metrics_manager.is_enabled() {
-                if let Err(error) = metrics_manager.stop() {
-                    log::error!("Error stopping metrics server: {}", error);
-                }
-            }
+        if let Err(error) = self.metrics_manager.lock().unwrap().stop() {
+            log::error!("Error stopping metrics server: {}", error);
         }
         self.stop();
     }

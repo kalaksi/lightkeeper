@@ -13,6 +13,7 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, SystemTime};
 use std::{process, thread};
 
+use crate::configuration::Preferences;
 use crate::error::LkError;
 use crate::file_handler;
 use crate::frontend::{HostDisplayData, UIUpdate};
@@ -204,6 +205,19 @@ impl MetricsManager {
         Ok(())
     }
 
+    /// Starts or stops the service and updates the license key to match preferences.
+    pub fn apply_preferences(&mut self, preferences: &Preferences) -> Result<(), LkError> {
+        if !preferences.show_charts {
+            return self.stop();
+        }
+        // Set before starting so the first connection already sends the current key.
+        self.set_license_key(&preferences.license_key)?;
+        if !self.enabled {
+            self.start_service()?;
+        }
+        Ok(())
+    }
+
     pub fn set_license_key(&mut self, license_key: &str) -> Result<(), LkError> {
         if self.license_key != license_key {
             self.license_key = license_key.to_string();
@@ -326,7 +340,11 @@ impl MetricsManager {
         self.enabled
     }
 
+    /// No-op unless started, so a socket of another instance's lmserver isn't removed.
     pub fn stop(&mut self) -> Result<(), LkError> {
+        if !self.enabled {
+            return Ok(());
+        }
         self.enabled = false;
         *self.license_status.lock().unwrap() = None;
         // Prefer a clean Exit write. Only shutdown the socket if that does not stop the process

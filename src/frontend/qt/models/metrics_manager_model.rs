@@ -30,7 +30,6 @@ pub struct MetricsManagerModel {
     //
     // Slots
     //
-    startService: qt_method!(fn(&self) -> ()),
     refreshCharts: qt_method!(fn(&self, host_id: QString, monitor_id: QString, start_time_sec: i64, end_time_sec: i64) -> u64),
     refreshAlertHistory: qt_method!(fn(&self, search_text: QString) -> u64),
     getCategories: qt_method!(fn(&self, host_id: QString) -> QStringList),
@@ -65,12 +64,12 @@ pub struct MetricsManagerModel {
 #[allow(non_snake_case)]
 impl MetricsManagerModel {
     pub fn new(
-        metrics_manager: Option<metrics::MetricsManager>,
+        metrics_manager: metrics::MetricsManager,
         hosts_config: configuration::Hosts,
         display_options: configuration::DisplayOptions) -> MetricsManagerModel {
 
         MetricsManagerModel {
-            metrics_manager: metrics_manager,
+            metrics_manager: Some(metrics_manager),
             hosts_config: hosts_config,
             display_options: display_options,
             ..Default::default()
@@ -107,6 +106,19 @@ impl MetricsManagerModel {
         self.licenseStatus = QString::from(format!("{:?}", status).to_lowercase());
         self.licenseExpiry = expiry;
         self.licenseStatusChanged();
+    }
+
+    pub fn apply_preferences(&mut self, preferences: &configuration::Preferences) {
+        if self.remote_client.is_some() {
+            return;
+        }
+
+        if let Some(metrics_manager) = self.metrics_manager.as_mut() {
+            if let Err(error) = metrics_manager.apply_preferences(preferences) {
+                // TODO: show in UI
+                ::log::error!("Failed to start metrics server. Charts will not be available: {}", error);
+            }
+        }
     }
 
     pub fn ingest_host_update(&mut self, display_data: &HostDisplayData) {
@@ -168,20 +180,6 @@ impl MetricsManagerModel {
         items.truncate(100);
 
         serde_json::to_string(&items).unwrap_or_else(|_| String::from("[]"))
-    }
-
-    fn startService(&mut self) {
-        if self.remote_client.is_some() {
-            return;
-        }
-
-        if let Some(metrics_manager) = self.metrics_manager.as_mut() {
-            if let Err(error) = metrics_manager.start_service() {
-                // TODO: show in UI
-                ::log::error!("Error: {}", error);
-                ::log::error!("Failed to start metrics server. Charts will not be available.");
-            }
-        }
     }
 
     fn refreshCharts(&mut self, host_id: QString, monitor_id: QString, start_time_sec: i64, end_time_sec: i64) -> u64 {

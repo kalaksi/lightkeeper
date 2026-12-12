@@ -281,6 +281,7 @@ impl LkBackend {
         });
 
         self.update_receiver_thread = Some(thread);
+        self.metrics.borrow_mut().apply_preferences(&self.applied_config.0.preferences);
         self.configHelperChanged();
     }
 
@@ -1008,12 +1009,8 @@ impl LkBackend {
         }
         self.metrics.borrow_mut().set_hosts_config(hosts_config.clone());
         self.metrics.borrow_mut().set_display_options(main_config.display_options.clone());
-        // Local counterpart of RemoteCoreRuntime::refresh_metrics().
-        if let Some(metrics_manager) = self.metrics.borrow_mut().metrics_manager.as_mut() {
-            if let Err(error) = metrics_manager.set_license_key(&main_config.preferences.license_key) {
-                ::log::error!("Failed to apply license key: {}", error);
-            }
-        }
+        // Local counterpart of the metrics preference apply in CoreRuntime reconfigure and apply_soft_update.
+        self.metrics.borrow_mut().apply_preferences(&main_config.preferences);
         self.news.borrow().replace_config_from_main(main_config.news.clone());
         self.applied_config = (main_config, hosts_config);
         reset_hosts
