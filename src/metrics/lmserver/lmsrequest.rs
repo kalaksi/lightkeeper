@@ -5,7 +5,7 @@
 
 ///
 /// This module contains the client-server communication protocol of the locally run LMServer metrics server.
-/// Protocol version 1.2
+/// Protocol version 1.4
 ///
 use std::collections::HashMap;
 #[cfg(any(feature = "gui", feature = "core"))]
@@ -76,6 +76,23 @@ pub enum RequestType {
         end_time: i64,
         search_text: String,
     },
+    /// Applies to the rest of the connection. Empty `license_key` removes the license.
+    /// Revocation list is ignored if its signature doesn't verify.
+    SetLicense {
+        license_key: String,
+        revocation_list: Vec<u8>,
+        revocation_list_signature: Vec<u8>,
+    },
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LicenseStatus {
+    #[default]
+    None,
+    Valid,
+    Expired,
+    Revoked,
+    Invalid,
 }
 
 #[cfg(any(feature = "gui", feature = "core"))]
@@ -104,4 +121,15 @@ pub struct LMSResponse {
     pub metrics: HashMap<String, Vec<Metric>>,
     pub alerts: Vec<AlertEvent>,
     pub errors: Vec<String>,
+}
+
+/// Response as sent by lmserver. Bincode encodes nested struct fields in order, so this matches lmserver's flat
+/// response. License fields are kept out of `LMSResponse` since it's also used in the remote core protocol.
+#[cfg(any(feature = "gui", feature = "core"))]
+#[derive(Deserialize)]
+pub struct LMSServerResponse {
+    pub response: LMSResponse,
+    pub license_status: LicenseStatus,
+    /// Unix timestamp in seconds of the last valid day (UTC). 0 means perpetual or no license.
+    pub license_expiry: i64,
 }

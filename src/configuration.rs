@@ -296,6 +296,9 @@ pub struct Preferences {
     pub show_charts: bool,
     #[serde(default = "DisplayOptions::default_to_true")]
     pub show_chart_threshold_lines: bool,
+    /// Lightkeeper Pro license key.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub license_key: String,
     #[serde(default)]
     pub editor_preferences: EditorPreferences,
     // Obsolete. Moved to core-connection.yml.

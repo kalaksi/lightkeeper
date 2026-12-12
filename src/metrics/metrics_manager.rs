@@ -9,14 +9,14 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::process::Command;
-use std::sync::mpsc;
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, SystemTime};
 use std::{process, thread};
 
 use crate::error::LkError;
 use crate::file_handler;
 use crate::frontend::UIUpdate;
-use crate::metrics::lmserver::{self, LMSRequest, LMSResponse, RequestType};
+use crate::metrics::lmserver::{self, LMSRequest, LMSServerResponse, LicenseStatus, RequestType};
 use crate::module::monitoring::DataPoint;
 
 //
@@ -49,10 +49,14 @@ pub struct MetricsManager {
     invocation_id_counter: u64,
     // TODO: support remote database backends in the future?
     update_sender: mpsc::Sender<UIUpdate>,
+    /// lmserver keeps the license per connection, so it's sent again on every (re)connect.
+    license_key: String,
+    /// Last status and expiry reported by lmserver.
+    license_status: Arc<Mutex<Option<(LicenseStatus, i64)>>>,
 }
 
 impl MetricsManager {
-    pub fn new(update_sender: mpsc::Sender<UIUpdate>) -> Self {
+    pub fn new(update_sender: mpsc::Sender<UIUpdate>, license_key: String) -> Self {
         MetricsManager {
             process_handle: None,
             log_thread: None,
@@ -61,6 +65,8 @@ impl MetricsManager {
             request_stream: None,
             invocation_id_counter: 1,
             update_sender: update_sender,
+            license_key: license_key,
+            license_status: Arc::new(Mutex::new(None)),
         }
     }
 
@@ -181,12 +187,40 @@ impl MetricsManager {
             .map_err(|error| LkError::other(format!("Failed to connect to metrics server: {}", error)))?;
         let (request_sender, request_receiver) = mpsc::channel();
         let new_update_sender = self.update_sender.clone();
+        let license_status = self.license_status.clone();
         self.request_sender = Some(request_sender);
         self.request_stream = Some(shutdown_stream);
         self.request_thread = Some(thread::spawn(move || {
-            Self::process_requests(tls_stream, request_receiver, new_update_sender);
+            Self::process_requests(tls_stream, request_receiver, new_update_sender, license_status);
         }));
+        // Older lmserver versions never respond to unknown requests, so free users shouldn't send them.
+        if !self.license_key.is_empty() {
+            self.send_request(Self::license_request(&self.license_key))?;
+        }
         Ok(())
+    }
+
+    pub fn set_license_key(&mut self, license_key: &str) -> Result<(), LkError> {
+        if self.license_key != license_key {
+            self.license_key = license_key.to_string();
+            if self.is_running() {
+                self.send_request(Self::license_request(license_key))?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn license_status(&self) -> Option<(LicenseStatus, i64)> {
+        *self.license_status.lock().unwrap()
+    }
+
+    fn license_request(license_key: &str) -> RequestType {
+        // TODO: pass the license revocation list once it's fetched.
+        RequestType::SetLicense {
+            license_key: license_key.to_string(),
+            revocation_list: Vec::new(),
+            revocation_list_signature: Vec::new(),
+        }
     }
 
     /// Rejoins a dead request thread and re-attaches to lmserver, restarting it if needed.
@@ -517,6 +551,7 @@ impl MetricsManager {
         mut tls_stream: rustls::StreamOwned<rustls::ClientConnection, UnixStream>,
         request_receiver: mpsc::Receiver<LMSRequest>,
         update_sender: mpsc::Sender<UIUpdate>,
+        license_status: Arc<Mutex<Option<(LicenseStatus, i64)>>>,
     ) {
         loop {
             // These should never fail.
@@ -560,7 +595,7 @@ impl MetricsManager {
                 }
 
                 buffer.extend_from_slice(&chunk[..read_count]);
-                match bincode::deserialize::<LMSResponse>(&buffer) {
+                match bincode::deserialize::<LMSServerResponse>(&buffer) {
                     Ok(response) => break Some(response),
                     Err(error) => {
                         if buffer.len() >= MAX_RESPONSE_SIZE {
@@ -571,10 +606,18 @@ impl MetricsManager {
                 }
             };
 
-            let Some(response) = response
+            let Some(LMSServerResponse { response, license_status: status, license_expiry }) = response
             else {
                 break;
             };
+
+            if matches!(service_request.request_type, RequestType::SetLicense { .. }) {
+                *license_status.lock().unwrap() = Some((status, license_expiry));
+                if let Err(error) = update_sender.send(UIUpdate::LicenseStatus(status, license_expiry)) {
+                    log::error!("Failed to send update: {}", error);
+                }
+                continue;
+            }
 
             if response.lag > 100 {
                 log::debug!("Request took {} ms", response.lag);

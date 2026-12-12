@@ -15,7 +15,7 @@ use crate::frontend::CommandButtonData;
 use crate::frontend::InvocationEvent;
 use crate::frontend::{DisplayData, HostDisplayData};
 use crate::mcp_access::{McpCapabilities, McpHostStatus};
-use crate::metrics::lmserver::LMSResponse;
+use crate::metrics::lmserver::{LMSResponse, LicenseStatus};
 use crate::module::command::internal::filebrowser::download::RsyncSsh;
 use crate::secrets_manager::SecretStoreStatus;
 
@@ -23,12 +23,14 @@ use crate::secrets_manager::SecretStoreStatus;
 /// Major 0 keeps the historical encoding: the u16 value is the minor (19, 20, ...).
 /// Major >= 1 uses `(major << 8) | minor`.
 pub const PROTOCOL_MAJOR: u8 = 0;
-pub const PROTOCOL_MINOR: u8 = 23;
+pub const PROTOCOL_MINOR: u8 = 24;
 /// Oldest major-0 minor the desktop still speaks when downgrading to older cores.
 pub const PROTOCOL_MINOR_MIN: u8 = 19;
 pub const PROTOCOL_VERSION: u16 = protocol_version(PROTOCOL_MAJOR, PROTOCOL_MINOR);
 /// Minor that speaks `SessionAccess` / `ReadOnly` (append-only wire additions).
 pub const SESSION_ACCESS_MINOR: u8 = 20;
+/// Minor that speaks `ServerMessage::LicenseStatus`.
+pub const LICENSE_STATUS_MINOR: u8 = 24;
 pub const MAX_FRAME_SIZE: usize = 16 * 1024 * 1024;
 
 pub const fn protocol_version(major: u8, minor: u8) -> u16 {
@@ -409,6 +411,11 @@ pub enum ServerMessage {
     },
     /// Compact owned invocation result for MCP (GUI still uses `HostUpdate`; may migrate later).
     InvocationEvent(InvocationEvent),
+    /// License status and expiry as reported by lmserver (`LICENSE_STATUS_MINOR`+). Sent on connect and on change.
+    LicenseStatus {
+        status: LicenseStatus,
+        expiry: i64,
+    },
 }
 
 /// Core-provided data for a desktop-owned interactive shell/editor command.

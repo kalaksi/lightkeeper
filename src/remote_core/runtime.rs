@@ -27,6 +27,7 @@ use crate::mcp_access::{
     McpMonitorStatus,
     McpPolicy,
 };
+use crate::metrics::lmserver::LicenseStatus;
 use crate::metrics::MetricsManager;
 use crate::module::monitoring::DataPoint;
 use crate::module::PlatformInfo;
@@ -103,7 +104,7 @@ impl CoreRuntime {
         });
 
         let metrics_manager = if main_config.preferences.show_charts {
-            Some(Self::start_metrics(update_bus_tx.clone())?)
+            Some(Self::start_metrics(update_bus_tx.clone(), &main_config.preferences.license_key)?)
         }
         else {
             log::debug!("Charts are disabled.");
@@ -466,7 +467,7 @@ impl CoreRuntime {
     pub fn refresh_metrics(&mut self, main_config: &Configuration) -> Result<(), LkError> {
         match (self.metrics_manager.is_some(), main_config.preferences.show_charts) {
             (false, true) => {
-                self.metrics_manager = Some(Self::start_metrics(self.update_bus_tx.clone())?);
+                self.metrics_manager = Some(Self::start_metrics(self.update_bus_tx.clone(), &main_config.preferences.license_key)?);
                 self.attach_metrics_ingest();
             }
             (true, false) => {
@@ -476,12 +477,24 @@ impl CoreRuntime {
                     }
                 }
             }
-            (true, true) | (false, false) => {}
+            (true, true) => {
+                if let Some(metrics_manager) = &self.metrics_manager {
+                    metrics_manager.lock().unwrap().set_license_key(&main_config.preferences.license_key)?;
+                }
+            }
+            (false, false) => {}
         }
         Ok(())
     }
 
-    fn start_metrics(update_bus_tx: mpsc::Sender<frontend::UIUpdate>) -> Result<Arc<Mutex<MetricsManager>>, LkError> {
+    pub fn license_status(&self) -> Option<(LicenseStatus, i64)> {
+        self.metrics_manager.as_ref().and_then(|metrics_manager| metrics_manager.lock().unwrap().license_status())
+    }
+
+    fn start_metrics(
+        update_bus_tx: mpsc::Sender<frontend::UIUpdate>,
+        license_key: &str,
+    ) -> Result<Arc<Mutex<MetricsManager>>, LkError> {
         let (metrics_update_sender, metrics_update_receiver) = mpsc::channel();
         thread::spawn(move || {
             while let Ok(update) = metrics_update_receiver.recv() {
@@ -489,7 +502,7 @@ impl CoreRuntime {
             }
         });
 
-        let mut metrics_manager = MetricsManager::new(metrics_update_sender);
+        let mut metrics_manager = MetricsManager::new(metrics_update_sender, license_key.to_string());
         if let Err(error) = metrics_manager.start_service() {
             log::error!("Failed to start metrics server. Charts will not be available: {}", error);
         }

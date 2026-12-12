@@ -207,6 +207,14 @@ impl LkBackend {
         });
 
         let self_ptr = QPointer::from(&*self);
+        let process_license_status =
+            qmetaobject::queued_callback(move |(status, expiry): (metrics::lmserver::LicenseStatus, i64)| {
+                if let Some(self_pinned) = self_ptr.as_pinned() {
+                    self_pinned.borrow().metrics.borrow_mut().set_license_status(status, expiry);
+                }
+            });
+
+        let self_ptr = QPointer::from(&*self);
         let process_chart_insert = qmetaobject::queued_callback(move |(host_id, new_monitoring_data): (String, MonitoringData)| {
             if let Some(self_pinned) = self_ptr.as_pinned() {
                 for data_point in new_monitoring_data.values {
@@ -308,6 +316,7 @@ impl LkBackend {
                                 process_timers((hosts_secs_left, certs_secs_left))
                             }
                             UIUpdate::Chart(metrics) => process_chart_update(metrics),
+                            UIUpdate::LicenseStatus(status, expiry) => process_license_status((status, expiry)),
                             UIUpdate::NewsUpdated => process_news_update(()),
                             UIUpdate::CommandResult(invocation_id, command_result) => {
                                 process_command_result((invocation_id, command_result))
@@ -1061,6 +1070,12 @@ impl LkBackend {
         }
         self.metrics.borrow_mut().set_hosts_config(hosts_config.clone());
         self.metrics.borrow_mut().set_display_options(main_config.display_options.clone());
+        // Local counterpart of RemoteCoreRuntime::refresh_metrics().
+        if let Some(metrics_manager) = self.metrics.borrow_mut().metrics_manager.as_mut() {
+            if let Err(error) = metrics_manager.set_license_key(&main_config.preferences.license_key) {
+                ::log::error!("Failed to apply license key: {}", error);
+            }
+        }
         self.news.borrow().replace_config_from_main(main_config.news.clone());
         self.applied_config = (main_config, hosts_config);
         reset_hosts

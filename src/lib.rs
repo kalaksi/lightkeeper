@@ -133,7 +133,7 @@ pub fn apply_soft_config_update(
     main_config: &Configuration,
     hosts_config: &configuration::Hosts,
 ) -> bool {
-    // Only used by the frontend or on startup. show_charts is handled separately by the metrics owner.
+    // Only used by the frontend or on startup. show_charts and license_key are handled separately by the metrics owner.
     // Timer intervals are applied below via start_timers without a full reconfigure.
     let previous_preferences = &previous_main_config.preferences;
     let mut preferences = main_config.preferences.clone();
@@ -141,6 +141,7 @@ pub fn apply_soft_config_update(
     preferences.close_to_tray = previous_preferences.close_to_tray;
     preferences.show_monitor_notifications = previous_preferences.show_monitor_notifications;
     preferences.show_charts = previous_preferences.show_charts;
+    preferences.license_key = previous_preferences.license_key.clone();
     preferences.show_chart_threshold_lines = previous_preferences.show_chart_threshold_lines;
     preferences.editor_preferences = previous_preferences.editor_preferences.clone();
     preferences.auto_refresh_interval = previous_preferences.auto_refresh_interval;
@@ -251,7 +252,7 @@ pub fn run(
     );
 
     let metrics_manager = if main_config.preferences.show_charts {
-        Some(metrics::MetricsManager::new(frontend.new_update_sender()))
+        Some(metrics::MetricsManager::new(frontend.new_update_sender(), main_config.preferences.license_key.clone()))
     }
     else {
         log::debug!("Charts are disabled.");

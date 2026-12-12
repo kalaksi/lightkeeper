@@ -1043,6 +1043,12 @@ impl RemoteCoreClient {
                             return;
                         }
                     }
+                    ServerMessage::LicenseStatus { status, expiry } => {
+                        if frontend_update_sender.send(frontend::UIUpdate::LicenseStatus(status, expiry)).is_err() {
+                            disconnect("Failed to deliver license status update", false);
+                            return;
+                        }
+                    }
                     ServerMessage::MetricsQuery { request_id, invocation_id } => {
                         deliver_response(&pending_rpc, request_id, PendingRpcKind::MetricsQuery, || {
                             PendingRpcReply::MetricsQuery(invocation_id)

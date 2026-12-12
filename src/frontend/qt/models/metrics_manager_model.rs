@@ -42,6 +42,15 @@ pub struct MetricsManagerModel {
     //
     dataReceived: qt_signal!(invocation_id: u64, chart_data: QString),
     alertHistoryReceived: qt_signal!(invocation_id: u64, alert_data: QString),
+    licenseStatusChanged: qt_signal!(),
+
+    //
+    // Properties
+    //
+    /// "none", "valid", "expired", "revoked" or "invalid". Empty until lmserver has reported it.
+    licenseStatus: qt_property!(QString; NOTIFY licenseStatusChanged),
+    /// Unix timestamp in seconds of the last valid day (UTC). 0 means perpetual or no license.
+    licenseExpiry: qt_property!(i64; NOTIFY licenseStatusChanged),
 
     //
     // Private properties
@@ -89,6 +98,15 @@ impl MetricsManagerModel {
     pub fn set_remote_client(&mut self, remote_client: Option<Arc<RemoteCoreClient>>) {
         self.pending_alert_queries.clear();
         self.remote_client = remote_client;
+        self.licenseStatus = QString::default();
+        self.licenseExpiry = 0;
+        self.licenseStatusChanged();
+    }
+
+    pub fn set_license_status(&mut self, status: metrics::lmserver::LicenseStatus, expiry: i64) {
+        self.licenseStatus = QString::from(format!("{:?}", status).to_lowercase());
+        self.licenseExpiry = expiry;
+        self.licenseStatusChanged();
     }
 
     pub fn insert_data_point(&mut self, host_id: &str, monitor_id: &str, data_point: DataPoint) {

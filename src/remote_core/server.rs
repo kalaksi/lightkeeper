@@ -27,6 +27,7 @@ use crate::remote_core::protocol::{
     RemoteErrorCode,
     SecretStoreAction,
     ServerMessage,
+    LICENSE_STATUS_MINOR,
     PROTOCOL_VERSION,
     SESSION_ACCESS_MINOR,
 };
@@ -310,6 +311,11 @@ fn admit_connected_client(
         session.send_message(&ServerMessage::InitialState(display_data))?;
         let (hosts_secs_left, certs_secs_left) = runtime.core.monitor_manager.timers_secs_left();
         session.send_message(&ServerMessage::Timers { hosts_secs_left, certs_secs_left })?;
+        if let Some((status, expiry)) = runtime.license_status() {
+            if protocol_minor(negotiated_version) >= LICENSE_STATUS_MINOR {
+                session.send_message(&ServerMessage::LicenseStatus { status, expiry })?;
+            }
+        }
     }
 
     let client_id = registry.insert(RegisteredSession {
@@ -378,6 +384,11 @@ fn dispatch_update(runtime: &CoreRuntime, registry: &mut SessionRegistry, update
                 else {
                     continue;
                 };
+                if matches!(&message, ServerMessage::LicenseStatus { .. })
+                    && protocol_minor(registered.negotiated_version) < LICENSE_STATUS_MINOR
+                {
+                    continue;
+                }
                 if matches!(&message, ServerMessage::Error { .. }) {
                     log::error!("Stopping client sessions after a fatal core error");
                 }

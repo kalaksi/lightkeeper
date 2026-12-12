@@ -264,6 +264,7 @@ Module {
         Method { name: "startUpdateCheck" }
         Method { name: "getPreferences"; type: "QVariantMap" }
         Method { name: "setPreferences"; Parameter { name: "preferences"; type: "QVariantMap" } }
+        Method { name: "setLicenseKey"; Parameter { name: "license_key"; type: "string" } }
         Method { name: "getMcpAccessState"; type: "string" }
         Method {
             name: "setMcpAccessState"
@@ -649,6 +650,9 @@ Module {
         name: "MetricsManagerModel"
         prototype: "QObject"
 
+        Property { name: "licenseStatus"; type: "string"; isReadonly: true; }
+        Property { name: "licenseExpiry"; type: "int"; isReadonly: true; }
+
         Method { name: "startService" }
         Method {
             name: "refreshCharts"
@@ -685,6 +689,7 @@ Module {
             Parameter { name: "invocation_id"; type: "int" }
             Parameter { name: "alert_data"; type: "string" }
         }
+        Signal { name: "licenseStatusChanged" }
     }
 
     Component {
