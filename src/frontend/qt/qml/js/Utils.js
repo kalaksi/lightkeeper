@@ -11,6 +11,11 @@ function isIpv4OrIpv6Address(address) {
     return expression.test(value);
 }
 
+/// `expiry` is the Unix timestamp in seconds of the last valid day (UTC). Counts a partial day as a full day.
+function licenseDaysLeft(expiry) {
+    return Math.ceil((expiry + 24 * 60 * 60 - Date.now() / 1000) / (24 * 60 * 60));
+}
+
 function sortNumerically(array) {
     return array.sort((a, b) => a - b);
 }

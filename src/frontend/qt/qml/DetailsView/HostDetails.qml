@@ -36,6 +36,7 @@ Item {
     signal minimizeClicked()
     signal customCommandsDialogOpened()
     signal categoryConfigDialogOpened(string categoryName)
+    signal proLicenseDialogOpened()
 
 
     onHostIdChanged: {
@@ -561,6 +562,7 @@ Item {
                     hostId: hostId,
                 })
                 component.anchors.fill = shell
+                component.proLicenseDialogOpened.connect(root.proLicenseDialogOpened)
                 return component
             }, {
                 select: false,

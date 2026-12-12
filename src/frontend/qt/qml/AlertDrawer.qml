@@ -32,6 +32,7 @@ Item {
 
     signal closeRequested()
     signal alertActivated(var alert)
+    signal proLicenseDialogOpened()
 
     visible: open || panel.x < width
 
@@ -279,12 +280,12 @@ Item {
                     spacing: Theme.spacingNormal
 
                     SmallText {
-                        visible: LK.config.showCharts
+                        visible: LK.config.showCharts && LK.metrics.licenseStatus !== "valid"
                         Layout.fillWidth: true
                         color: Theme.textColorDark
                         textFormat: Text.RichText
                         text: 'The free version includes 24 hours of alert history. <a href="#">Get Pro</a>'
-                        onLinkActivated: proLicenseDialog.open()
+                        onLinkActivated: root.proLicenseDialogOpened()
 
                         MouseArea {
                             anchors.fill: parent
@@ -462,11 +463,6 @@ Item {
         id: historySearchDebounce
         interval: 300
         onTriggered: root.refreshHistory()
-    }
-
-    ProLicenseDialog {
-        id: proLicenseDialog
-        anchors.centerIn: Overlay.overlay
     }
 
     onOpenChanged: {

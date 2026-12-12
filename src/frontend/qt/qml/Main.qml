@@ -15,6 +15,7 @@ import "./DetailsView"
 import "./Text"
 import "js/Parse.js" as Parse
 import "js/Test.js" as Test 
+import "js/Utils.js" as Utils
 
 
 ApplicationWindow {
@@ -27,6 +28,7 @@ ApplicationWindow {
     property string remoteCoreHostLabel: ""
     property string lastHostId: ""
     property string previousHostId: ""
+    property bool licenseReminderShown: false
 
     // For convenience.
     property DialogHandler dialogHandler: dialogHandlerLoader.item as DialogHandler
@@ -346,6 +348,18 @@ ApplicationWindow {
     }
 
     Connections {
+        target: LK.metrics
+
+        function onLicenseStatusChanged() {
+            let daysLeft = Utils.licenseDaysLeft(LK.metrics.licenseExpiry)
+            if (!root.licenseReminderShown && LK.metrics.licenseStatus === "valid" && LK.metrics.licenseExpiry > 0 && daysLeft <= 14) {
+                root.licenseReminderShown = true
+                snackbarContainer.addSnackbar("Info", `Lightkeeper Pro license expires in ${daysLeft} days.`)
+            }
+        }
+    }
+
+    Connections {
         target: LK.config
 
         function onHostConfigurationChanged() {
@@ -501,6 +515,10 @@ ApplicationWindow {
                 function onCategoryConfigDialogOpened(categoryName) {
                     root.dialogHandler.openCategoryConfigDialog(hostDetailsLoader.item.hostId, categoryName)
                 }
+
+                function onProLicenseDialogOpened() {
+                    root.dialogHandler.openProLicense()
+                }
             }
         }
 
@@ -633,6 +651,7 @@ ApplicationWindow {
         onAlertActivated: function(alert) {
             hostTableModel.selectHostById(alert.host_id)
         }
+        onProLicenseDialogOpened: root.dialogHandler.openProLicense()
     }
 
     ImageButton {

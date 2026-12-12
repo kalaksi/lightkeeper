@@ -47,17 +47,19 @@ Item {
         let end = locale.toString(new Date(root._chartEndTimeSec * 1000), Locale.ShortFormat)
         return start + " - " + end
     }
-    // Free view is the last 7 days from now; do not page into older stored history.
-    readonly property int _freeViewMaxSeconds: 7 * 24 * 60 * 60
+    readonly property bool _proActive: LK.metrics.licenseStatus === "valid"
+    // Free view is the last 7 days from now and Pro covers everything stored (90 days); do not page into older history.
+    readonly property int _viewMaxSeconds: (root._proActive ? 90 : 7) * 24 * 60 * 60
     readonly property bool _canGoPrevious: {
         let nowSec = Math.floor(Date.now() / 1000)
-        let earliest = nowSec - root._freeViewMaxSeconds
+        let earliest = nowSec - root._viewMaxSeconds
         let nextStart = root._chartStartTimeSec - root._periodSeconds
         return root._chartStartTimeSec > 0 && nextStart >= earliest
     }
     readonly property bool _canGoNext: root._periodOffset > 0
 
     signal refreshRequested()
+    signal proLicenseDialogOpened()
 
     Component.onCompleted: {
         if (root.hostId !== "") {
@@ -98,11 +100,11 @@ Item {
             anchors.right: chartRangeRow.left
             anchors.rightMargin: Theme.spacingNormal
             anchors.verticalCenter: parent.verticalCenter
-            visible: chartRangeRow.visible && !root._canGoPrevious
+            visible: chartRangeRow.visible && !root._canGoPrevious && !root._proActive
             z: 1
             text: '<a href="#">Get Pro</a>'
             textFormat: Text.RichText
-            onLinkActivated: proLicenseDialog.open()
+            onLinkActivated: root.proLicenseDialogOpened()
 
             MouseArea {
                 anchors.fill: parent
@@ -389,11 +391,6 @@ Item {
                 }
             }
         }
-    }
-
-    ProLicenseDialog {
-        id: proLicenseDialog
-        anchors.centerIn: Overlay.overlay
     }
 
     function rebuildMonitors() {

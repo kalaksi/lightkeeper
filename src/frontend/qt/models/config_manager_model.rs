@@ -433,6 +433,7 @@ impl ConfigManagerModel {
         preferences.insert("showStatusBar".into(), self.main_config.display_options.show_status_bar.into());
         preferences.insert("showCharts".into(), self.main_config.preferences.show_charts.into());
         preferences.insert("showChartThresholdLines".into(), self.main_config.preferences.show_chart_threshold_lines.into());
+        preferences.insert("licenseKey".into(), QString::from(self.main_config.preferences.license_key.clone()).into());
 
         let mut editor_preferences = QVariantMap::default();
         editor_preferences.insert("editMode".into(), QString::from(self.main_config.preferences.editor_preferences.edit_mode.to_string()).into());

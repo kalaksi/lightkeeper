@@ -10,14 +10,21 @@ import QtQuick.Layouts
 import Lightkeeper 1.0
 
 import "../Text"
+import "../js/Utils.js" as Utils
 
 
 LightkeeperDialog {
     id: root
+    property int _daysLeft: 0
+
     title: "Lightkeeper Pro"
     implicitWidth: 640
-    implicitHeight: 400
+    implicitHeight: 420
     standardButtons: Dialog.Close
+
+    signal licenseKeyEntryRequested()
+
+    onOpened: root._daysLeft = Utils.licenseDaysLeft(LK.metrics.licenseExpiry)
 
     contentItem: ColumnLayout {
         anchors.fill: parent
@@ -27,55 +34,30 @@ LightkeeperDialog {
         spacing: Theme.spacingLoose
 
         NormalText {
+            visible: LK.metrics.licenseStatus === "expired" ||
+                     (LK.metrics.licenseStatus === "valid" && LK.metrics.licenseExpiry > 0 && root._daysLeft <= 14)
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
-            text: "Lightkeeper Pro removes the time range limits on charts and alert history. " +
-                  "History that Lightkeeper has already stored becomes available right away."
+            font.bold: true
+            text: LK.metrics.licenseStatus === "expired"
+                ? "Your Lightkeeper Pro license has expired."
+                : "Your Lightkeeper Pro license expires in " + root._daysLeft + " days."
         }
 
-        NormalText {
+        ProLicenseInfo {
             Layout.fillWidth: true
-            wrapMode: Text.WordWrap
-            color: Theme.textColorDark
-            text: "Buying Pro supports the continued development of Lightkeeper. Pro features are intentionally " +
-                  "only a small part of Lightkeeper, so most features can stay open source and free."
-        }
-
-        RowLayout {
-            Layout.alignment: Qt.AlignHCenter
-            Layout.topMargin: Theme.spacingLoose
-            spacing: Theme.spacingLoose
-
-            Button {
-                text: "Get Pro for 2 months"
-                onClicked: Qt.openUrlExternally("https://payhip.com/b/9wSxr")
-            }
-
-            Button {
-                text: "Get Pro for 1 year"
-                onClicked: Qt.openUrlExternally("https://payhip.com/b/70G3z")
-            }
+            Layout.fillHeight: true
         }
 
         SmallText {
             Layout.fillWidth: true
-            wrapMode: Text.WordWrap
-            horizontalAlignment: Text.AlignHCenter
-            color: Theme.textColorDark
-            text: "The license key is delivered right after purchase. No account, online activation or automatic renewal."
-        }
-
-        Item {
-            Layout.fillHeight: true
-        }
-
-        NormalText {
-            Layout.fillWidth: true
-            wrapMode: Text.WordWrap
             horizontalAlignment: Text.AlignHCenter
             textFormat: Text.RichText
-            text: 'For commercial licensing or support, contact <a href="mailto:info@whitebark.dev">info@whitebark.dev</a>.'
-            onLinkActivated: (link) => Qt.openUrlExternally(link)
+            text: '<a href="#">Already have a license key?</a>'
+            onLinkActivated: {
+                root.close()
+                root.licenseKeyEntryRequested()
+            }
 
             MouseArea {
                 anchors.fill: parent

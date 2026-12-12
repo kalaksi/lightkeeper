@@ -203,7 +203,8 @@ impl MetricsManagerModel {
                 return 0;
             }
         };
-        let start_time = end_time - 24 * 60 * 60;
+        // Covers everything stored. lmserver narrows it to the last 24 hours without an active license.
+        let start_time = end_time - 90 * 24 * 60 * 60;
 
         match backend.get_alerts("", "", &search_text.to_string(), start_time, end_time) {
             Ok(invocation_id) => {

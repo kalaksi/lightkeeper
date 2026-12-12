@@ -18,6 +18,8 @@ import "../StyleOverride"
 
 LightkeeperDialog {
     id: root
+    property int initialTabIndex: 0
+    readonly property int proTabIndex: 2
     property var _preferences: LK.config.getPreferences()
     property bool _loading: true
 
@@ -32,7 +34,8 @@ LightkeeperDialog {
     onOpened: {
         root._preferences = LK.config.getPreferences()
         root._loading = false
-        tabBar.currentIndex = 0
+        tabBar.currentIndex = root.initialTabIndex
+        proTab.loadFromConfig()
 
         Qt.callLater(function() {
             if (textEditorCombo) {
@@ -96,6 +99,14 @@ LightkeeperDialog {
         }
     }
 
+    Connections {
+        target: LK.config
+
+        function onShowChartsChanged() {
+            showCharts.checkState = LK.config.showCharts ? Qt.Checked : Qt.Unchecked
+        }
+    }
+
     Shortcut {
         enabled: root.visible
         sequences: ["Alt+1", "Ctrl+1"]
@@ -112,6 +123,12 @@ LightkeeperDialog {
         enabled: root.visible
         sequences: ["Alt+3", "Ctrl+3"]
         onActivated: tabBar.currentIndex = 2
+    }
+
+    Shortcut {
+        enabled: root.visible
+        sequences: ["Alt+4", "Ctrl+4"]
+        onActivated: tabBar.currentIndex = 3
     }
 
     Item {
@@ -160,8 +177,13 @@ LightkeeperDialog {
             }
 
             LKTabButton {
+                text: "Pro"
+                active: tabBar.currentIndex === root.proTabIndex
+            }
+
+            LKTabButton {
                 text: "About"
-                active: tabBar.currentIndex === 2
+                active: tabBar.currentIndex === 3
             }
         }
 
@@ -609,6 +631,14 @@ LightkeeperDialog {
 
             PreferencesMcpTab {
                 id: mcpTab
+            }
+
+            //
+            // "Pro" tab
+            //
+
+            PreferencesProTab {
+                id: proTab
             }
 
             //

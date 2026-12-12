@@ -52,6 +52,12 @@ Item {
         bottomMargin: 0.10 * parent.height
     }
 
+    ProLicenseDialog {
+        id: proLicenseDialog
+
+        onLicenseKeyEntryRequested: root.openPreferences(preferencesDialog.proTabIndex)
+    }
+
     HotkeyHelp {
         id: hotkeyHelp
         height: Utils.clamp(implicitHeight, root.height * 0.5, root.height * 0.8)
@@ -200,8 +206,13 @@ Item {
         coreConnectionDialog.open()
     }
 
-    function openPreferences() {
+    function openPreferences(tabIndex = 0) {
+        preferencesDialog.initialTabIndex = tabIndex
         preferencesDialog.open()
+    }
+
+    function openProLicense() {
+        proLicenseDialog.open()
     }
 
     function openHotkeyHelp() {
