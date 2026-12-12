@@ -369,42 +369,36 @@ impl CoreRuntime {
         });
     }
 
-    /// Reconfigure core managers in place (retains host state) and align metrics with preferences.
-    /// Returns host IDs whose state was reset due to a configuration change.
-    pub fn reconfigure(&mut self, main_config: &Configuration, hosts_config: &configuration::Hosts) -> Vec<String> {
-        let reset_hosts = self.core.reconfigure(main_config, hosts_config, self.secret_store.clone(), true);
+    /// Applies config against the last applied one (see CoreComponents::apply_config()) and aligns metrics.
+    /// `force_reconfigure` skips the in-place attempt (e.g. when secrets changed but config didn't).
+    /// Returns None if applied in place, otherwise host IDs whose state was reset.
+    pub fn apply_config(
+        &mut self,
+        main_config: &Configuration,
+        hosts_config: &configuration::Hosts,
+        force_reconfigure: bool,
+    ) -> Option<Vec<String>> {
+        let reset_hosts = if force_reconfigure {
+            Some(self.core.reconfigure(main_config, hosts_config, self.secret_store.clone(), true))
+        }
+        else {
+            let (previous_main_config, previous_hosts_config) = &self.applied_config;
+            self.core.apply_config(
+                previous_main_config,
+                previous_hosts_config,
+                main_config,
+                hosts_config,
+                self.secret_store.clone(),
+                true,
+            )
+        };
+
         self.applied_config = (main_config.clone(), hosts_config.clone());
         self.rebuild_mcp_policy();
         if let Err(error) = self.metrics_manager.lock().unwrap().apply_preferences(&main_config.preferences) {
             log::error!("Failed to refresh metrics after config update: {}", error);
         }
         reset_hosts
-    }
-
-    /// Soft apply against the last applied configuration (see crate::apply_soft_config_update()), plus metrics alignment.
-    /// Returns false if reconfigure() is still needed.
-    pub fn apply_soft_update(&mut self, main_config: &Configuration, hosts_config: &configuration::Hosts) -> bool {
-        let (previous_main_config, previous_hosts_config) = &self.applied_config;
-        let host_manager = self.core.host_manager.clone();
-        let soft_applied = crate::apply_soft_config_update(
-            &host_manager.borrow(),
-            &mut self.core.monitor_manager,
-            self.secret_store.clone(),
-            previous_main_config,
-            previous_hosts_config,
-            main_config,
-            hosts_config,
-        );
-        if !soft_applied {
-            return false;
-        }
-
-        if let Err(error) = self.metrics_manager.lock().unwrap().apply_preferences(&main_config.preferences) {
-            log::error!("Failed to refresh metrics after config update: {}", error);
-        }
-        self.applied_config = (main_config.clone(), hosts_config.clone());
-        self.rebuild_mcp_policy();
-        true
     }
 
     pub fn license_status(&self) -> Option<(LicenseStatus, i64)> {

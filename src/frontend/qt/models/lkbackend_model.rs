@@ -9,7 +9,6 @@ use std::{cell::Cell, cell::RefCell, path::PathBuf, rc::Rc, sync::mpsc, sync::Ar
 use qmetaobject::*;
 
 use crate::{
-    apply_soft_config_update,
     backend::{
         accept_remote_core_host_key, install_remote_core, probe_remote_core_host, ConfigBackend, CoreConnectionState,
         HostKeyChallenge, RemoteCommandBackend, RemoteConfigBackend, RemoteCoreClient, RemoteCoreHostProbe,
@@ -962,40 +961,22 @@ impl LkBackend {
         }
     }
 
-    /// Soft-apply when possible (like remote ApplyConfig), otherwise CoreComponents::reconfigure.
+    /// Applies config in place when possible, otherwise reconfigures (see CoreComponents::apply_config()), like remote ApplyConfig.
     fn reload_local(&mut self, main_config: Configuration, hosts_config: configuration::Hosts) -> Vec<String> {
         let core = self.core.as_ref().expect("local core missing").clone();
         let secret_store = self.secret_store.as_ref().expect("local secret store missing").clone();
         let (previous_main, previous_hosts) = &self.applied_config;
-        let soft_applied = {
-            let mut core = core.borrow_mut();
-            let host_manager = core.host_manager.clone();
-            let soft_applied = apply_soft_config_update(
-                &host_manager.borrow(),
-                &mut core.monitor_manager,
-                secret_store.clone(),
-                previous_main,
-                previous_hosts,
-                &main_config,
-                &hosts_config,
-            );
-            soft_applied
-        };
-
-        let reset_hosts = if soft_applied {
-            Vec::new()
-        }
-        else {
-            core.borrow_mut().reconfigure(
-                &main_config,
-                &hosts_config,
-                secret_store,
-                !self.skip_connection_processing,
-            )
-        };
+        let reset_hosts = core.borrow_mut().apply_config(
+            previous_main,
+            previous_hosts,
+            &main_config,
+            &hosts_config,
+            secret_store,
+            !self.skip_connection_processing,
+        );
 
         self.command.borrow_mut().set_configuration(main_config.clone());
-        if soft_applied {
+        if reset_hosts.is_none() {
             self.hosts.borrow_mut().set_hosts_config(hosts_config.clone());
             self.hosts.borrow_mut().set_configuration_preferences(main_config.preferences.clone());
         }
@@ -1009,11 +990,11 @@ impl LkBackend {
         }
         self.metrics.borrow_mut().set_hosts_config(hosts_config.clone());
         self.metrics.borrow_mut().set_display_options(main_config.display_options.clone());
-        // Local counterpart of the metrics preference apply in CoreRuntime reconfigure and apply_soft_update.
+        // Local counterpart of the metrics preference apply in CoreRuntime::apply_config().
         self.metrics.borrow_mut().apply_preferences(&main_config.preferences);
         self.news.borrow().replace_config_from_main(main_config.news.clone());
         self.applied_config = (main_config, hosts_config);
-        reset_hosts
+        reset_hosts.unwrap_or_default()
     }
 
     pub fn stop(&mut self) {

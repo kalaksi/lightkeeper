@@ -119,12 +119,40 @@ impl CoreComponents {
 
         reset_hosts
     }
+
+    /// Applies config in place when running managers can take it, otherwise falls back to reconfigure().
+    /// Returns None if applied in place, otherwise host IDs whose state was reset.
+    pub fn apply_config(
+        &mut self,
+        previous_main_config: &Configuration,
+        previous_hosts_config: &configuration::Hosts,
+        main_config: &Configuration,
+        hosts_config: &configuration::Hosts,
+        secret_store: Arc<dyn secrets_manager::SecretStore>,
+        start_connection_processing: bool,
+    ) -> Option<Vec<String>> {
+        let soft_applied = apply_soft_config_update(
+            &self.host_manager.borrow(),
+            &mut self.monitor_manager,
+            secret_store.clone(),
+            previous_main_config,
+            previous_hosts_config,
+            main_config,
+            hosts_config,
+        );
+        if soft_applied {
+            None
+        }
+        else {
+            Some(self.reconfigure(main_config, hosts_config, secret_store, start_connection_processing))
+        }
+    }
 }
 
 /// Applies config updates that running managers can take without reconfigure(), like local mode soft writes.
 /// Returns false if reconfigure() is still needed.
 #[cfg(any(feature = "gui", feature = "core"))]
-pub fn apply_soft_config_update(
+fn apply_soft_config_update(
     host_manager: &HostManager,
     monitor_manager: &mut MonitorManager,
     secret_store: Arc<dyn secrets_manager::SecretStore>,

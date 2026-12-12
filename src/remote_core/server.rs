@@ -210,16 +210,21 @@ fn run_remote_client_session_with_claim(
 }
 
 /// Returns hosts whose state was reset, for the GUI to re-initialize like local reload.
-/// Sends `InitialState` to the requesting session and every other connected GUI.
-fn reconfigure_and_resend_state(
+/// If reconfigured, sends `InitialState` to the requesting session and every other connected GUI.
+fn apply_config_and_resend_state(
     runtime: &mut CoreRuntime,
     session: &mut RemoteSession,
     registry: &mut SessionRegistry,
     main_config: &Configuration,
     hosts_config: &Hosts,
+    force_reconfigure: bool,
 ) -> Result<Vec<String>, LkError> {
     // Update bus stays attached; start_timers pushes Timers through RuntimeEvent::Update.
-    let reset_hosts = runtime.reconfigure(main_config, hosts_config);
+    // Soft updates (e.g. alert acks, show_charts) are applied in place and streamed like in local mode.
+    let Some(reset_hosts) = runtime.apply_config(main_config, hosts_config, force_reconfigure)
+    else {
+        return Ok(Vec::new());
+    };
     let initial_state = ServerMessage::InitialState(runtime.core.host_manager.borrow().get_display_data());
     session.send_message(&initial_state)?;
     // Requester is temporarily removed from the registry while its message is handled.
@@ -869,14 +874,8 @@ fn handle_one_client_message(
                 }
             };
 
-            // Soft updates (e.g. alert acks, show_charts) are applied in place and streamed like in local mode.
             // Reset hosts are returned for the GUI to re-initialize, like local reload.
-            let reset_hosts = if !runtime.apply_soft_update(&main_config, &hosts_config) {
-                reconfigure_and_resend_state(runtime, session, registry, &main_config, &hosts_config)?
-            }
-            else {
-                Vec::new()
-            };
+            let reset_hosts = apply_config_and_resend_state(runtime, session, registry, &main_config, &hosts_config, false)?;
             session.send_message(&ServerMessage::ApplyConfigResult { request_id, reset_hosts })?;
         }
         ClientMessage::StoreSecret {
@@ -946,7 +945,7 @@ fn handle_one_client_message(
             // Reset hosts are intentionally not re-initialized; user or timer refreshes them.
             if needs_reconfigure {
                 let (main_config, hosts_config) = runtime.applied_config.clone();
-                reconfigure_and_resend_state(runtime, session, registry, &main_config, &hosts_config)?;
+                apply_config_and_resend_state(runtime, session, registry, &main_config, &hosts_config, true)?;
             }
             session.send_message(&ServerMessage::SecretStoreActionResult {
                 request_id,
