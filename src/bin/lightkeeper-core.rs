@@ -42,7 +42,7 @@ fn main() {
         file_handler::set_config_dir_override(PathBuf::from(&args.config_dir));
     }
 
-    log::info!("Lightkeeper Core starting...");
+    log::info!("Lightkeeper Core {} starting...", env!("CARGO_PKG_VERSION"));
 
     if let Err(error) = utils::disable_process_dumping() {
         log::warn!("Failed to disable process dumping: {}", error);
