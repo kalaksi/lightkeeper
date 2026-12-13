@@ -132,7 +132,7 @@ Item {
                     }
 
                     NormalText {
-                        text: "History"
+                        text: root.history.length > 0 ? ("History (" + root.history.length + ")") : "History"
                         font.bold: root.modeIndex === 1
                         color: root.modeIndex === 1 ? Theme.textColor : Theme.textColorDark
 
@@ -468,9 +468,8 @@ Item {
     onOpenChanged: {
         if (open) {
             panel.forceActiveFocus()
-            if (root.modeIndex === 1) {
-                root.refreshHistory()
-            }
+            // Load history whenever the drawer opens so the History (N) label stays accurate.
+            root.refreshHistory()
         }
     }
 
