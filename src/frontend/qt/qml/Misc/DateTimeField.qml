@@ -34,6 +34,7 @@ RowLayout {
 
     TextField {
         id: textField
+        Layout.fillWidth: true
         Layout.preferredWidth: root.fieldWidth
         onAccepted: root.accepted()
     }

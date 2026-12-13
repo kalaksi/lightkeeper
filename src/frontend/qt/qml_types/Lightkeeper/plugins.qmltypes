@@ -665,6 +665,8 @@ Module {
             name: "refreshAlertHistory"
             type: "int"
             Parameter { name: "search_text"; type: "QString" }
+            Parameter { name: "start_time_sec"; type: "int" }
+            Parameter { name: "end_time_sec"; type: "int" }
         }
         Method {
             name: "getCategories"

@@ -6,7 +6,6 @@
 
 extern crate qmetaobject;
 use std::collections::HashSet;
-use std::time::SystemTime;
 
 use qmetaobject::*;
 
@@ -27,7 +26,7 @@ pub struct MetricsManagerModel {
     // Slots
     //
     refreshCharts: qt_method!(fn(&self, host_id: QString, monitor_id: QString, start_time_sec: i64, end_time_sec: i64) -> u64),
-    refreshAlertHistory: qt_method!(fn(&self, search_text: QString) -> u64),
+    refreshAlertHistory: qt_method!(fn(&self, search_text: QString, start_time_sec: i64, end_time_sec: i64) -> u64),
     getCategories: qt_method!(fn(&self, host_id: QString) -> QStringList),
     getCategoryMonitorIds: qt_method!(fn(&self, host_id: QString, category_id: QString) -> QStringList),
 
@@ -180,20 +179,17 @@ impl MetricsManagerModel {
         }
     }
 
-    fn refreshAlertHistory(&mut self, search_text: QString) -> u64 {
+    fn refreshAlertHistory(&mut self, search_text: QString, start_time_sec: i64, end_time_sec: i64) -> u64 {
         let Some(backend) = self.backend.as_mut() else {
             return 0;
         };
 
-        let end_time = match SystemTime::now().duration_since(SystemTime::UNIX_EPOCH) {
-            Ok(duration) => duration.as_secs() as i64,
-            Err(_) => {
-                ::log::error!("Time calculation error");
-                return 0;
-            }
+        let (start_time, end_time) = if start_time_sec <= end_time_sec {
+            (start_time_sec, end_time_sec)
+        }
+        else {
+            (end_time_sec, start_time_sec)
         };
-        // Covers everything stored. lmserver narrows it to the last 24 hours without an active license.
-        let start_time = end_time - 90 * 24 * 60 * 60;
 
         match backend.get_alerts("", "", &search_text.to_string(), start_time, end_time) {
             Ok(invocation_id) => {

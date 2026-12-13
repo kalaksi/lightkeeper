@@ -15,6 +15,7 @@ import "Button"
 import "Dialog"
 import "StyleOverride" as StyleOverride
 import "js/Parse.js" as Parse
+import "js/Utils.js" as Utils
 
 
 Item {
@@ -294,14 +295,44 @@ Item {
                         }
                     }
 
-                    TextField {
-                        id: historySearchField
+                    ColumnLayout {
                         Layout.fillWidth: true
                         visible: LK.config.showCharts
-                        placeholderText: "by host or monitor..."
-                        placeholderTextColor: Theme.textColorDark
+                        spacing: Theme.spacingTight
 
-                        onTextChanged: historySearchDebounce.restart()
+                        StyleOverride.TextField {
+                            id: historySearchField
+                            Layout.fillWidth: true
+                            placeholderText: "by host or monitor..."
+                            placeholderTextColor: Theme.textColorDark
+
+                            onTextChanged: historySearchDebounce.restart()
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: Theme.spacingTight
+
+                            DateTimeField {
+                                id: historyStartTime
+                                Layout.fillWidth: true
+                                placeholderText: "From"
+                                placeholderTextColor: Theme.textColorDark
+                                text: root.defaultHistoryStartText()
+                                onAccepted: historySearchDebounce.restart()
+                                onPicked: historySearchDebounce.restart()
+                            }
+
+                            DateTimeField {
+                                id: historyEndTime
+                                Layout.fillWidth: true
+                                placeholderText: "To"
+                                placeholderTextColor: Theme.textColorDark
+                                text: "now"
+                                onAccepted: historySearchDebounce.restart()
+                                onPicked: historySearchDebounce.restart()
+                            }
+                        }
                     }
 
                     Item {
@@ -479,6 +510,10 @@ Item {
         }
     }
 
+    function defaultHistoryStartText() {
+        return Utils.getLocalTimezoneISOString(Date.now() - 30 * 24 * 60 * 60 * 1000).replace("T", " ")
+    }
+
     function refreshHistory() {
         if (!LK.config.showCharts) {
             root.history = []
@@ -486,6 +521,15 @@ Item {
             return
         }
 
-        root.historyInvocationId = LK.metrics.refreshAlertHistory(historySearchField.text)
+        if (historyStartTime.text.trim() === "") {
+            historyStartTime.text = root.defaultHistoryStartText()
+        }
+        if (historyEndTime.text.trim() === "") {
+            historyEndTime.text = "now"
+        }
+
+        let startSec = Math.floor(historyStartTime.parseDateTime(historyStartTime.text).getTime() / 1000)
+        let endSec = Math.floor(historyEndTime.parseDateTime(historyEndTime.text).getTime() / 1000)
+        root.historyInvocationId = LK.metrics.refreshAlertHistory(historySearchField.text, startSec, endSec)
     }
 }
