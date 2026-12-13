@@ -636,8 +636,11 @@ ApplicationWindow {
 
     SnackbarContainer {
         id: snackbarContainer
+        // Above modal dialogs (Preferences etc.), which also live in Overlay.overlay.
+        parent: Overlay.overlay
         anchors.fill: parent
         anchors.margins: 20
+        z: 1000
     }
 
     AlertDrawer {
