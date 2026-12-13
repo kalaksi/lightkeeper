@@ -162,6 +162,7 @@ impl MetricsManager {
                 if retry_count > 0 {
                     return Err(LkError::from(error));
                 }
+
                 continue;
             }
 
@@ -173,6 +174,7 @@ impl MetricsManager {
                     let _ = std::fs::remove_file(&lmserver_path);
                     let _ = std::fs::remove_file(&signature_path);
                     let _ = std::fs::remove_file(&version_file_path);
+
                     if retry_count > 0 {
                         return Err(LkError::from(error));
                     }

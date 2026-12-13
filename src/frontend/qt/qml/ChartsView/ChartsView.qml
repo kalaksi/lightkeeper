@@ -30,6 +30,7 @@ Item {
     // host monitoring data arrives (common on first remote-core connect).
     property var _monitorsByCategory: ({})
     property bool _showEmptyCategories: true
+    property bool _metricsUnavailable: false
 
     property int _periodSeconds: 3 * 24 * 60 * 60
     // Requested / toolbar range. Charts keep the previous window until series data arrives.
@@ -84,6 +85,15 @@ Item {
         visible: root._categories.length === 0
         scale: 1.5
         text: "Loading..."
+    }
+
+    NormalText {
+        visible: root._metricsUnavailable && root._categories.length > 0
+        text: "Light Metrics Server is not ready"
+        color: Theme.textColorDark
+        anchors.centerIn: parent
+        anchors.verticalCenterOffset: -0.2 * parent.height
+        z: 1
     }
 
     ToolBar {
@@ -216,6 +226,7 @@ Item {
 
     ScrollView {
         id: rootScrollView
+        visible: !root._metricsUnavailable
         anchors.top: chartsToolBar.bottom
         anchors.topMargin: Theme.spacingNormal
         anchors.left: parent.left
@@ -292,6 +303,9 @@ Item {
                                             chart.monitoringData.monitor_id,
                                             root._chartStartTimeSec,
                                             root._chartEndTimeSec)
+                                        if (chart.invocationId === 0) {
+                                            root._metricsUnavailable = true
+                                        }
                                     }
                                 }
 
@@ -300,6 +314,7 @@ Item {
 
                                     function onDataReceived(invocationId, chartDataJson) {
                                         if (invocationId === chart.invocationId) {
+                                            root._metricsUnavailable = false
                                             let chartData = JSON.parse(chartDataJson)[chart.monitoringData.monitor_id]
                                             if (chartData === undefined || chartData.length === 0) {
                                                 return
@@ -449,6 +464,7 @@ Item {
         }
         root._periodOffset = newOffset
         root.applyChartRange()
+        root._metricsUnavailable = false
         root.refreshRequested()
     }
 
@@ -457,6 +473,7 @@ Item {
         root.applyChartRange()
         console.log("Refreshing charts for host: " + root.hostId)
         root.rebuildMonitors()
+        root._metricsUnavailable = false
         root.refreshRequested()
     }
 
