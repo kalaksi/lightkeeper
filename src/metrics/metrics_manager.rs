@@ -38,7 +38,7 @@ use crate::utils::lrl;
 const SERVICE_EXIT_WAIT_TIME: u64 = 2000;
 /// Extra wait after SIGTERM (flatpak-spawn needs time to forward it).
 const SERVICE_TERM_WAIT_TIME: u64 = 2000;
-const LMSERVER_VERSION: &str = "v0.4.7";
+const LMSERVER_VERSION: &str = "v0.5.0";
 /// Messages in both directions are prefixed with their length as a little-endian u32.
 const MAX_LMSERVER_MESSAGE_SIZE: usize = 16 * 1024 * 1024;
 /// Cap series size to about 2-3x a typical chart width in points.
