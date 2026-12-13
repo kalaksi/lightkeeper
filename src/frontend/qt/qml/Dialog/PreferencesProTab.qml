@@ -15,7 +15,6 @@ import "../js/Utils.js" as Utils
 ColumnLayout {
     id: root
     property string _savedKey: ""
-    readonly property bool _active: LK.metrics.licenseStatus === "valid"
     readonly property string _expiryDate: new Date(LK.metrics.licenseExpiry * 1000).toISOString().slice(0, 10)
     readonly property int _labelWidth: Math.max(statusLabel.implicitWidth, licenseKeyLabel.implicitWidth)
     readonly property int _labelGap: Theme.spacingLoose * 3
@@ -75,41 +74,23 @@ ColumnLayout {
         Button {
             id: activateButton
             text: "Activate"
-            enabled: licenseKeyField.text.trim() !== ""
+            // Empty field clears a saved key; otherwise set/replace the key.
+            enabled: licenseKeyField.text.trim() !== "" || root._savedKey !== ""
             Layout.preferredHeight: licenseKeyField.implicitHeight
             Layout.alignment: Qt.AlignVCenter
             onClicked: {
-                LK.config.showCharts = true
-                LK.config.setLicenseKey(licenseKeyField.text)
+                let key = licenseKeyField.text.trim()
+                if (key !== "") {
+                    LK.config.showCharts = true
+                }
+                LK.config.setLicenseKey(key)
                 LK.reload()
                 root.loadFromConfig()
             }
         }
-
-        Button {
-            visible: root._savedKey !== ""
-            text: "Remove"
-            Layout.preferredHeight: licenseKeyField.implicitHeight
-            Layout.alignment: Qt.AlignVCenter
-            onClicked: {
-                LK.config.setLicenseKey("")
-                LK.reload()
-                root.loadFromConfig()
-            }
-        }
-    }
-
-    NormalText {
-        visible: root._active
-        Layout.fillWidth: true
-        Layout.topMargin: Theme.spacingLoose
-        wrapMode: Text.WordWrap
-        horizontalAlignment: Text.AlignHCenter
-        text: "Thank you for supporting Lightkeeper!"
     }
 
     ProLicenseInfo {
-        showPurchase: !root._active
         Layout.fillWidth: true
         Layout.fillHeight: true
         Layout.topMargin: Theme.spacingLoose
