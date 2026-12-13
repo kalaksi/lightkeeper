@@ -9,9 +9,9 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 use std::{process, thread};
 
 use crate::configuration::Preferences;
@@ -43,6 +43,8 @@ const LMSERVER_VERSION: &str = "v0.5.0";
 const MAX_LMSERVER_MESSAGE_SIZE: usize = 16 * 1024 * 1024;
 /// Cap series size to about 2-3x a typical chart width in points.
 const CHART_MAX_POINTS_PER_SERIES: u32 = 600;
+/// After a failed start (e.g. offline download), wait before trying again on ingest/reconnect.
+const LMSERVER_START_RETRY_BACKOFF: Duration = Duration::from_secs(120);
 
 pub struct MetricsManager {
     process_handle: Option<process::Child>,
@@ -64,6 +66,10 @@ pub struct MetricsManager {
     license_status: Arc<Mutex<Option<(LicenseStatus, i64)>>>,
     /// Set by start_service() and cleared by stop(). Lost connections are only restored while enabled.
     enabled: bool,
+    /// True while a background lmserver download/verify is running.
+    lmserver_download_in_progress: Arc<AtomicBool>,
+    /// Earliest time to retry start after a failure. Cleared on success or when charts are re-enabled.
+    lmserver_retry_after: Arc<Mutex<Option<Instant>>>,
 }
 
 impl MetricsManager {
@@ -80,26 +86,75 @@ impl MetricsManager {
             lrl_fetch_generation: Arc::new(AtomicU64::new(0)),
             license_status: Arc::new(Mutex::new(None)),
             enabled: false,
+            lmserver_download_in_progress: Arc::new(AtomicBool::new(false)),
+            lmserver_retry_after: Arc::new(Mutex::new(None)),
         }
     }
 
-    /// Downloads (if needed) and verifies metrics server binary and then spawns a new process for it.
+    /// Ensures the binary is present (download runs in the background) and then spawns lmserver.
+    /// While downloading, returns Ok but stays not running. Callers see that as unavailable until a later start.
     pub fn start_service(&mut self) -> Result<(), LkError> {
         if self.is_running() {
             return Ok(());
         }
+        if self.lmserver_retry_after.lock().unwrap().is_some_and(|at| Instant::now() < at) {
+            return Err(LkError::other("Metrics server start is delayed after a recent failure."));
+        }
         self.enabled = true;
 
-        log::info!("Starting metrics server");
         let data_dir = file_handler::get_data_dir()?;
         let lmserver_path = data_dir.join("lmserver");
-        let signature_path = lmserver_path.with_extension("sig");
-        let socket_path = lmserver_path.with_extension("sock");
-        let version_file_path = lmserver_path.with_extension("version");
-
         // If data directory is missing, this is probably the first run, so create data directory.
         std::fs::create_dir_all(&data_dir)?;
         std::fs::set_permissions(&data_dir, std::fs::Permissions::from_mode(file_handler::DATA_DIR_MODE))?;
+
+        if Self::lmserver_update_needed(&lmserver_path)? {
+            if self.lmserver_download_in_progress.compare_exchange(
+                false, true, Ordering::SeqCst, Ordering::SeqCst
+            ).is_ok() {
+                log::info!("Downloading metrics server");
+                let lmserver_download_in_progress = self.lmserver_download_in_progress.clone();
+                let lmserver_retry_after = self.lmserver_retry_after.clone();
+                thread::spawn(move || {
+                    if let Err(error) = Self::download_and_verify() {
+                        log::error!(
+                            "Failed to download metrics server. Charts will not be available: {}",
+                            error
+                        );
+                        *lmserver_retry_after.lock().unwrap() = Some(Instant::now() + LMSERVER_START_RETRY_BACKOFF);
+                    }
+                    lmserver_download_in_progress.store(false, Ordering::SeqCst);
+                });
+            }
+            // Not running yet. Callers treat missing lmserver the same as any other unavailable state.
+            return Ok(());
+        }
+
+        log::info!("Starting metrics server");
+        self.spawn_and_attach()?;
+        *self.lmserver_retry_after.lock().unwrap() = None;
+        Ok(())
+    }
+
+    fn lmserver_update_needed(lmserver_path: &Path) -> Result<bool, LkError> {
+        let version_file_path = lmserver_path.with_extension("version");
+        match std::fs::metadata(&version_file_path) {
+            Err(_) => Ok(true),
+            Ok(_) => {
+                if std::fs::metadata(lmserver_path).is_err() {
+                    return Ok(true);
+                }
+                let version = std::fs::read_to_string(&version_file_path)?;
+                Ok(version.trim() != "dev" && version.trim() != LMSERVER_VERSION)
+            }
+        }
+    }
+
+    fn download_and_verify() -> Result<(), LkError> {
+        let data_dir = file_handler::get_data_dir()?;
+        let lmserver_path = data_dir.join("lmserver");
+        let signature_path = lmserver_path.with_extension("sig");
+        let version_file_path = lmserver_path.with_extension("version");
 
         // Sometimes there can be a one-time network problem.
         for retry_count in 0..2 {
@@ -107,7 +162,6 @@ impl MetricsManager {
                 if retry_count > 0 {
                     return Err(LkError::from(error));
                 }
-
                 continue;
             }
 
@@ -119,7 +173,6 @@ impl MetricsManager {
                     let _ = std::fs::remove_file(&lmserver_path);
                     let _ = std::fs::remove_file(&signature_path);
                     let _ = std::fs::remove_file(&version_file_path);
-
                     if retry_count > 0 {
                         return Err(LkError::from(error));
                     }
@@ -129,6 +182,13 @@ impl MetricsManager {
 
             break;
         }
+        Ok(())
+    }
+
+    fn spawn_and_attach(&mut self) -> Result<(), LkError> {
+        let data_dir = file_handler::get_data_dir()?;
+        let lmserver_path = data_dir.join("lmserver");
+        let socket_path = lmserver_path.with_extension("sock");
 
         if socket_path.exists() {
             log::debug!("Found existing socket file. Connecting to existing server.");
@@ -224,9 +284,11 @@ impl MetricsManager {
         if !preferences.show_charts {
             return self.stop();
         }
+        // Explicit enable clears backoff from a previous failed start (e.g. was offline).
+        *self.lmserver_retry_after.lock().unwrap() = None;
         // Set before starting so the first connection already sends the current key.
         self.set_license_key(&preferences.license_key)?;
-        if !self.enabled {
+        if !self.is_running() {
             self.start_service()?;
         }
         Ok(())
@@ -305,6 +367,11 @@ impl MetricsManager {
 
     /// Rejoins a dead request thread and re-attaches to lmserver, restarting it if needed.
     fn reconnect_client(&mut self) -> Result<(), LkError> {
+        // Download still running. Avoid teardown/restart noise on every ingest.
+        if self.lmserver_download_in_progress.load(Ordering::SeqCst) {
+            return Err(LkError::other("Metrics server download is still in progress."));
+        }
+
         self.cancel_lrl_fetch();
         self.request_sender = None;
         self.request_stream = None;
@@ -326,6 +393,7 @@ impl MetricsManager {
         }
 
         // Socket gone or stale (e.g. peer closed lmserver). Clear child handle and spawn again.
+        let had_process = self.process_handle.is_some();
         if let Some(mut process_handle) = self.process_handle.take() {
             Self::terminate_child(&mut process_handle);
             let _ = process_handle.wait();
@@ -334,7 +402,9 @@ impl MetricsManager {
             let _ = log_thread.join();
         }
 
-        log::warn!("Restarting metrics server after client disconnect");
+        if had_process {
+            log::warn!("Restarting metrics server after client disconnect");
+        }
         self.start_service()?;
         if !self.is_running() {
             return Err(LkError::other("Metrics are not available."));
