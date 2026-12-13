@@ -360,13 +360,10 @@ impl ConfigManagerModel {
 
     /// Desktop preferences are stored locally also when the configuration backend is a remote core.
     fn write_local_desktop_preferences(&mut self) {
-        let remote = self.is_remote_config_backend();
         let result = Configuration::read(&self.config_dir).and_then(|(mut local_config, _, _)| {
-            // Remote core forces internal text editor in-session, keep the user's local choice on disk.
-            if !remote {
-                local_config.preferences.text_editor = self.main_config.preferences.text_editor.clone();
-                local_config.preferences.secrets_backend = self.main_config.preferences.secrets_backend.clone();
-            }
+            // Launch prefs and secrets backend stay on the desktop; remote WriteConfig omits or overrides them.
+            local_config.preferences.text_editor = self.main_config.preferences.text_editor.clone();
+            local_config.preferences.secrets_backend = self.main_config.preferences.secrets_backend.clone();
             local_config.preferences.terminal = self.main_config.preferences.terminal.clone();
             local_config.preferences.terminal_args = self.main_config.preferences.terminal_args.clone();
             local_config.display_options.auto_expand_categories =
