@@ -266,6 +266,27 @@ fn protocol_major_newer_than_desktop(core_version: u16) -> bool {
     protocol_major(core_version) > PROTOCOL_MAJOR
 }
 
+fn unsupported_config_field_message(field: &str) -> String {
+    format!(
+        "Remote core does not support configuration field '{}'. Update lightkeeper-core and try again.",
+        field
+    )
+}
+
+/// Turns serde `unknown field` parse errors from WriteConfig into an upgrade hint.
+fn map_remote_config_write_error(error: LkError) -> LkError {
+    let message = error.to_string();
+    let Some(field_start) = message.find("unknown field `").map(|index| index + "unknown field `".len())
+    else {
+        return error;
+    };
+    let Some(field_len) = message[field_start..].find('`')
+    else {
+        return error;
+    };
+    LkError::other(unsupported_config_field_message(&message[field_start..field_start + field_len]))
+}
+
 /// Parses `uses <u16> (major.minor)` from core `UnsupportedVersion` error text.
 fn parse_core_protocol_from_unsupported_message(message: &str) -> Option<u16> {
     let marker = " uses ";
@@ -2124,7 +2145,9 @@ impl ConfigBackend for RemoteConfigBackend {
                 main_yml,
                 hosts_yml,
                 groups_yml,
-            })? {
+            })
+            .map_err(map_remote_config_write_error)?
+        {
             PendingRpcReply::WriteConfigOk => Ok(()),
             _ => Err(LkError::unexpected()),
         }

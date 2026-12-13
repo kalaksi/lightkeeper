@@ -1237,10 +1237,12 @@ impl ConfigManagerModel {
     fn setLicenseKey(&mut self, license_key: QString) {
         let license_key = license_key.to_string().split_whitespace().collect::<String>();
         if self.main_config.preferences.license_key != license_key {
+            let previous = self.main_config.preferences.license_key.clone();
             self.main_config.preferences.license_key = license_key;
             if let Err(error) = self.config_backend.as_mut().unwrap()
                 .update_config(self.main_config.clone(), self.hosts_config.clone(), self.groups_config.clone())
             {
+                self.main_config.preferences.license_key = previous;
                 self.error(QString::from(error.to_string()));
             }
         }
