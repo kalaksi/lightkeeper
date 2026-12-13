@@ -32,8 +32,11 @@ Item {
     property bool _showEmptyCategories: true
 
     property int _periodSeconds: 3 * 24 * 60 * 60
+    // Requested / toolbar range. Charts keep the previous window until series data arrives.
     property int _chartStartTimeSec: 0
     property int _chartEndTimeSec: 0
+    property int _displayStartTimeSec: 0
+    property int _displayEndTimeSec: 0
     // 0 = live window ending at now; higher = that many periods back.
     property int _periodOffset: 0
     readonly property string _chartRangeText: {
@@ -363,8 +366,8 @@ Item {
                                             showThresholdLines: LK.config.showChartThresholdLines
                                             warningLevel: chart.monitoringData.charts_warning_value
                                             criticalLevel: chart.monitoringData.charts_critical_value
-                                            timeMin: root._chartStartTimeSec * 1000
-                                            timeMax: root._chartEndTimeSec * 1000
+                                            timeMin: root._displayStartTimeSec * 1000
+                                            timeMax: root._displayEndTimeSec * 1000
                                         }
                                     }
                                 }
@@ -373,15 +376,23 @@ Item {
                                 // only runs on first paint (or when series count changes), and to avoid
                                 // the cost of destroying/recreating Chart.js canvases.
                                 function applySeriesData(nextDatas) {
+                                    let timeMin = root._chartStartTimeSec * 1000
+                                    let timeMax = root._chartEndTimeSec * 1000
                                     if (chart.chartDatas.length === nextDatas.length && nextDatas.length > 0) {
+                                        // Update each chart atomically so bound display times are not
+                                        // applied while the previous series is still attached.
                                         for (let i = 0; i < nextDatas.length; i++) {
                                             let lineChart = seriesRepeater.itemAt(i)
                                             if (lineChart !== null) {
                                                 lineChart.title = nextDatas[i].label
-                                                lineChart.chartData = nextDatas[i].data
+                                                lineChart.applyData(nextDatas[i].data, timeMin, timeMax)
                                             }
                                         }
+                                        root._displayStartTimeSec = root._chartStartTimeSec
+                                        root._displayEndTimeSec = root._chartEndTimeSec
                                     } else {
+                                        root._displayStartTimeSec = root._chartStartTimeSec
+                                        root._displayEndTimeSec = root._chartEndTimeSec
                                         chart.chartDatas = nextDatas
                                     }
                                 }
@@ -433,7 +444,7 @@ Item {
         let nowSec = Math.floor(Date.now() / 1000)
         let endSec = nowSec - newOffset * root._periodSeconds
         let startSec = endSec - root._periodSeconds
-        if (startSec < nowSec - root._freeViewMaxSeconds) {
+        if (startSec < nowSec - root._viewMaxSeconds) {
             return
         }
         root._periodOffset = newOffset

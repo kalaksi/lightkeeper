@@ -25,10 +25,24 @@ Item {
     property var _mainData: []
     // Chart.js often initializes during lazy-tab layout while width is still 0; rebuild once sized.
     property bool _laidOut: false
+    // Avoid intermediate empty frames when series and time window update together.
+    property bool _batchUpdating: false
 
-    onChartDataChanged: root._refreshSeries()
-    onTimeMinChanged: root._refreshSeries()
-    onTimeMaxChanged: root._refreshSeries()
+    onChartDataChanged: {
+        if (!root._batchUpdating) {
+            root._refreshSeries()
+        }
+    }
+    onTimeMinChanged: {
+        if (!root._batchUpdating) {
+            root._refreshSeries()
+        }
+    }
+    onTimeMaxChanged: {
+        if (!root._batchUpdating) {
+            root._refreshSeries()
+        }
+    }
     onWidthChanged: root._handleLayoutReady()
     onHeightChanged: root._handleLayoutReady()
 
@@ -44,6 +58,17 @@ Item {
         chart.jsChart = undefined
         root._refreshSeries()
         chart.requestPaint()
+    }
+
+    // Apply points and axis window in one refresh so history navigation does not
+    // briefly clip the previous series to the next period (empty / flat line).
+    function applyData(data, newTimeMin, newTimeMax) {
+        root._batchUpdating = true
+        root.chartData = data
+        root.timeMin = newTimeMin
+        root.timeMax = newTimeMax
+        root._batchUpdating = false
+        root._refreshSeries()
     }
 
     function _refreshSeries() {
