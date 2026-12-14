@@ -15,6 +15,8 @@ use crate::module::*;
 use crate::module::connection::*;
 use crate::utils::string_validation::is_alphanumeric_with;
 
+// Practically only used by docker/podman image modules (registry API, digest header, token scope).
+// Rewrite before adopting for unrelated JWT/HTTP callers.
 #[connection_module(
     name="http-jwt",
     version="0.0.1",
@@ -87,11 +89,12 @@ impl ConnectionModule for HttpJwt {
 
 impl HttpJwt {
     fn send_request(&self, method: &str, url: &str, headers: &[(&str, &str)], data: &str) -> Result<ResponseMessage, LkError> {
-        let domain = url.split("/").nth(2).unwrap_or_default();
+        // Registry tokens are repository-scoped; key by host + repo when the URL is a registry v2 path.
+        let cache_key = Self::token_cache_key(url);
 
         for _ in 0..2 {
             let token = JWT_TOKENS.lock().map_err(|_| LkError::other("Failed to lock JWT tokens."))?
-                                  .get(domain).cloned();
+                                  .get(&cache_key).cloned();
 
             let response = match method {
                 "HEAD" => {
@@ -142,7 +145,12 @@ impl HttpJwt {
                 let response_string = response.body_mut().read_to_string()?;
                 return Ok(ResponseMessage::new_success(response_string));
             }
-            if status != 401 {
+
+            let has_bearer_challenge = response.headers().get("WWW-Authenticate")
+                .and_then(|value| value.to_str().ok())
+                .is_some_and(|value| value.to_lowercase().starts_with("bearer "));
+            // Some registries answer insufficient scope with 403 + challenge instead of 401.
+            if status != 401 && !(status == 403 && has_bearer_challenge) {
                 // Keep the response available to callers (e.g. rate limits / missing tags).
                 let response_string = response.body_mut().read_to_string().unwrap_or_default();
                 return Ok(ResponseMessage::new(response_string, status as i32));
@@ -158,7 +166,7 @@ impl HttpJwt {
             let jwt_response: JwtResponse = serde_json::from_str(&auth_response_string)
                 .map_err(|_| LkError::other("JWT authentication response is invalid."))?;
 
-            log::debug!("JWT authentication successful for {}", domain);
+            log::debug!("JWT authentication successful for {}", cache_key);
 
             let mut jwt_tokens = JWT_TOKENS.lock().map_err(|_| LkError::other("Failed to lock JWT tokens."))?;
 
@@ -167,10 +175,28 @@ impl HttpJwt {
                 jwt_tokens.clear();
             }
 
-            jwt_tokens.insert(domain.to_string(), jwt_response.token);
+            jwt_tokens.insert(cache_key.clone(), jwt_response.token);
         }
 
         Err(LkError::other("JWT authentication failed."))
+    }
+
+    /// `host/repo` for registry API URLs, otherwise just the host.
+    fn token_cache_key(url: &str) -> String {
+        let host = url.split('/').nth(2).unwrap_or_default();
+        let Some((_, after_v2)) = url.split_once("/v2/")
+        else {
+            return host.to_string();
+        };
+        let repo = after_v2
+            .split_once("/manifests/")
+            .or_else(|| after_v2.split_once("/blobs/"))
+            .or_else(|| after_v2.split_once("/tags/"))
+            .map(|(repository, _)| repository);
+        match repo {
+            Some(repository) if !repository.is_empty() => format!("{}/{}", host, repository),
+            _ => host.to_string(),
+        }
     }
 
     fn parse_message(message: &str) -> (&str, &str, Vec<(&str, &str)>, &str) {
