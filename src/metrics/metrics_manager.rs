@@ -9,7 +9,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 use std::{process, thread};
@@ -46,6 +46,16 @@ const CHART_MAX_POINTS_PER_SERIES: u32 = 600;
 /// After a failed start (e.g. offline download), wait before trying again on ingest/reconnect.
 const LMSERVER_START_RETRY_BACKOFF: Duration = Duration::from_secs(120);
 
+/// Prep/start lifecycle for lmserver. Client attachment is still tracked via `request_sender`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LmserverState {
+    Idle,
+    Downloading,
+    /// Download finished; owner thread should spawn/attach on the next request.
+    StartPending,
+    Backoff(Instant),
+}
+
 pub struct MetricsManager {
     process_handle: Option<process::Child>,
     log_thread: Option<thread::JoinHandle<()>>,
@@ -66,10 +76,8 @@ pub struct MetricsManager {
     license_status: Arc<Mutex<Option<(LicenseStatus, i64)>>>,
     /// Set by start_service() and cleared by stop(). Lost connections are only restored while enabled.
     enabled: bool,
-    /// True while a background lmserver download/verify is running.
-    lmserver_download_in_progress: Arc<AtomicBool>,
-    /// Earliest time to retry start after a failure. Cleared on success or when charts are re-enabled.
-    lmserver_retry_after: Arc<Mutex<Option<Instant>>>,
+    /// Shared with the download thread; Idle / Downloading / StartPending / Backoff.
+    lmserver_state: Arc<Mutex<LmserverState>>,
 }
 
 impl MetricsManager {
@@ -86,8 +94,7 @@ impl MetricsManager {
             lrl_fetch_generation: Arc::new(AtomicU64::new(0)),
             license_status: Arc::new(Mutex::new(None)),
             enabled: false,
-            lmserver_download_in_progress: Arc::new(AtomicBool::new(false)),
-            lmserver_retry_after: Arc::new(Mutex::new(None)),
+            lmserver_state: Arc::new(Mutex::new(LmserverState::Idle)),
         }
     }
 
@@ -97,10 +104,22 @@ impl MetricsManager {
         if self.is_running() {
             return Ok(());
         }
-        if self.lmserver_retry_after.lock().unwrap().is_some_and(|at| Instant::now() < at) {
-            return Err(LkError::other("Metrics server start is delayed after a recent failure."));
-        }
+
+        // Set before any early return so re-enable during an in-flight download still arms StartPending.
         self.enabled = true;
+
+        {
+            let state = *self.lmserver_state.lock().unwrap();
+            match state {
+                LmserverState::Downloading => return Ok(()),
+                LmserverState::Backoff(retry_after) if Instant::now() < retry_after => {
+                    return Err(LkError::other(
+                        "Metrics server start is delayed after a recent failure.",
+                    ));
+                }
+                _ => {}
+            }
+        }
 
         let data_dir = file_handler::get_data_dir()?;
         let lmserver_path = data_dir.join("lmserver");
@@ -109,30 +128,37 @@ impl MetricsManager {
         std::fs::set_permissions(&data_dir, std::fs::Permissions::from_mode(file_handler::DATA_DIR_MODE))?;
 
         if Self::lmserver_update_needed(&lmserver_path)? {
-            if self.lmserver_download_in_progress.compare_exchange(
-                false, true, Ordering::SeqCst, Ordering::SeqCst
-            ).is_ok() {
-                log::info!("Downloading metrics server");
-                let lmserver_download_in_progress = self.lmserver_download_in_progress.clone();
-                let lmserver_retry_after = self.lmserver_retry_after.clone();
-                thread::spawn(move || {
-                    if let Err(error) = Self::download_and_verify() {
+            // Drop any pre-update server so we do not keep using it after the binary is replaced.
+            self.take_down_existing_lmserver();
+            *self.lmserver_state.lock().unwrap() = LmserverState::Downloading;
+            log::info!("Downloading metrics server");
+            let lmserver_state = self.lmserver_state.clone();
+            thread::spawn(move || {
+                match Self::download_and_verify() {
+                    Err(error) => {
                         log::error!(
                             "Failed to download metrics server. Charts will not be available: {}",
                             error
                         );
-                        *lmserver_retry_after.lock().unwrap() = Some(Instant::now() + LMSERVER_START_RETRY_BACKOFF);
+                        *lmserver_state.lock().unwrap() =
+                            LmserverState::Backoff(Instant::now() + LMSERVER_START_RETRY_BACKOFF);
                     }
-                    lmserver_download_in_progress.store(false, Ordering::SeqCst);
-                });
-            }
+                    Ok(()) => {
+                        // Owner thread starts/attaches on the next send_request so the child is tracked.
+                        *lmserver_state.lock().unwrap() = LmserverState::StartPending;
+                    }
+                }
+            });
             // Not running yet. Callers treat missing lmserver the same as any other unavailable state.
             return Ok(());
         }
 
+        // After a version bump download, never attach to a leftover pre-update process.
+        let replace_existing =
+            *self.lmserver_state.lock().unwrap() == LmserverState::StartPending;
         log::info!("Starting metrics server");
-        self.spawn_and_attach()?;
-        *self.lmserver_retry_after.lock().unwrap() = None;
+        self.spawn_and_attach(replace_existing)?;
+        *self.lmserver_state.lock().unwrap() = LmserverState::Idle;
         Ok(())
     }
 
@@ -187,12 +213,33 @@ impl MetricsManager {
         Ok(())
     }
 
-    fn spawn_and_attach(&mut self) -> Result<(), LkError> {
+    /// Stops a tracked lmserver child and removes the socket so a new binary can bind.
+    fn take_down_existing_lmserver(&mut self) {
+        if let Some(mut process_handle) = self.process_handle.take() {
+            Self::terminate_child(&mut process_handle);
+            let _ = process_handle.wait();
+        }
+        if let Some(log_thread) = self.log_thread.take() {
+            let _ = log_thread.join();
+        }
+        if let Ok(data_dir) = file_handler::get_data_dir() {
+            let socket_path = data_dir.join("lmserver.sock");
+            if socket_path.exists() {
+                log::info!("Removing existing metrics server socket for update");
+                let _ = std::fs::remove_file(&socket_path);
+            }
+        }
+    }
+
+    fn spawn_and_attach(&mut self, replace_existing: bool) -> Result<(), LkError> {
         let data_dir = file_handler::get_data_dir()?;
         let lmserver_path = data_dir.join("lmserver");
         let socket_path = lmserver_path.with_extension("sock");
 
-        if socket_path.exists() {
+        if replace_existing {
+            self.take_down_existing_lmserver();
+        }
+        else if socket_path.exists() {
             log::debug!("Found existing socket file. Connecting to existing server.");
 
             if let Err(_error) = self.attach_client(&socket_path) {
@@ -287,7 +334,12 @@ impl MetricsManager {
             return self.stop();
         }
         // Explicit enable clears backoff from a previous failed start (e.g. was offline).
-        *self.lmserver_retry_after.lock().unwrap() = None;
+        {
+            let mut state = self.lmserver_state.lock().unwrap();
+            if matches!(*state, LmserverState::Backoff(_)) {
+                *state = LmserverState::Idle;
+            }
+        }
         // Set before starting so the first connection already sends the current key.
         self.set_license_key(&preferences.license_key)?;
         if !self.is_running() {
@@ -370,7 +422,7 @@ impl MetricsManager {
     /// Rejoins a dead request thread and re-attaches to lmserver, restarting it if needed.
     fn reconnect_client(&mut self) -> Result<(), LkError> {
         // Download still running. Avoid teardown/restart noise on every ingest.
-        if self.lmserver_download_in_progress.load(Ordering::SeqCst) {
+        if *self.lmserver_state.lock().unwrap() == LmserverState::Downloading {
             return Err(LkError::other("Metrics server download is still in progress."));
         }
 
@@ -481,6 +533,12 @@ impl MetricsManager {
             return Ok(());
         }
         self.enabled = false;
+        {
+            let mut state = self.lmserver_state.lock().unwrap();
+            if *state != LmserverState::Downloading {
+                *state = LmserverState::Idle;
+            }
+        }
         self.cancel_lrl_fetch();
         *self.license_status.lock().unwrap() = None;
         // Prefer a clean Exit write. Only shutdown the socket if that does not stop the process
@@ -744,6 +802,17 @@ impl MetricsManager {
 
         if !self.enabled {
             return Err(LkError::other("Metrics are not available."));
+        }
+
+        // Download finished: start on this thread so process_handle stays tracked, then retry once.
+        if *self.lmserver_state.lock().unwrap() == LmserverState::StartPending && !self.is_running() {
+            self.start_service()?;
+            if let Some(request_sender) = self.request_sender.as_ref() {
+                request_sender
+                    .send(failed_request)
+                    .map_err(|error| LkError::other(format!("Failed to send request: {}", error)))?;
+                return Ok(invocation_id);
+            }
         }
 
         // Request thread exited after a stream error; reconnect client only and retry once.
