@@ -23,7 +23,7 @@ use crate::secrets_manager::SecretStoreStatus;
 /// Major 0 keeps the historical encoding: the u16 value is the minor (19, 20, ...).
 /// Major >= 1 uses `(major << 8) | minor`.
 pub const PROTOCOL_MAJOR: u8 = 0;
-pub const PROTOCOL_MINOR: u8 = 24;
+pub const PROTOCOL_MINOR: u8 = 25;
 /// Oldest major-0 minor the desktop still speaks when downgrading to older cores.
 pub const PROTOCOL_MINOR_MIN: u8 = 19;
 pub const PROTOCOL_VERSION: u16 = protocol_version(PROTOCOL_MAJOR, PROTOCOL_MINOR);
@@ -31,6 +31,8 @@ pub const PROTOCOL_VERSION: u16 = protocol_version(PROTOCOL_MAJOR, PROTOCOL_MINO
 pub const SESSION_ACCESS_MINOR: u8 = 20;
 /// Minor that speaks `ServerMessage::LicenseStatus`.
 pub const LICENSE_STATUS_MINOR: u8 = 24;
+/// Minor that speaks `ServerMessage::Notification`.
+pub const NOTIFICATION_MINOR: u8 = 25;
 pub const MAX_FRAME_SIZE: usize = 16 * 1024 * 1024;
 
 pub const fn protocol_version(major: u8, minor: u8) -> u16 {
@@ -415,6 +417,11 @@ pub enum ServerMessage {
     LicenseStatus {
         status: LicenseStatus,
         expiry: i64,
+    },
+    /// Desktop notification fan-out (`NOTIFICATION_MINOR`+). Append-only so older minors keep prior discriminants.
+    Notification {
+        title: String,
+        body: String,
     },
 }
 

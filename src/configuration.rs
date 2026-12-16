@@ -124,6 +124,45 @@ impl Preferences {
     }
 }
 
+#[derive(Serialize, Debug, Deserialize, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct NotificationPreferences {
+    /// Master switch. Off by default; service thread starts only when enabled with a destination.
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub tray: bool,
+    #[serde(default)]
+    pub webhook_url: String,
+    #[serde(default)]
+    pub webhook_secret: String,
+    /// Minimum `to_level` that triggers a notification (Criticality name). Default Warning.
+    #[serde(default = "NotificationPreferences::default_min_criticality")]
+    pub min_criticality: String,
+}
+
+impl NotificationPreferences {
+    fn default_min_criticality() -> String {
+        String::from("Warning")
+    }
+
+    pub fn should_run(&self) -> bool {
+        self.enabled && (self.tray || !self.webhook_url.is_empty())
+    }
+}
+
+impl Default for NotificationPreferences {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            tray: false,
+            webhook_url: String::new(),
+            webhook_secret: String::new(),
+            min_criticality: Self::default_min_criticality(),
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize, Default, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct Groups {
@@ -290,8 +329,11 @@ pub struct Preferences {
     pub secrets_backend: String,
     #[serde(default = "DisplayOptions::default_to_true")]
     pub close_to_tray: bool,
-    #[serde(default = "DisplayOptions::default_to_true")]
+    /// Obsolete for UI; mirrored from `notifications.tray` when saving. Kept for older configs.
+    #[serde(default)]
     pub show_monitor_notifications: bool,
+    #[serde(default)]
+    pub notifications: NotificationPreferences,
     #[serde(default)]
     pub show_charts: bool,
     #[serde(default = "DisplayOptions::default_to_true")]

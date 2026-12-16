@@ -21,6 +21,14 @@ preferences:
   secrets_backend: "keyring"
   # Optional. Downloads the proprietary Light Metrics Server binary when enabled.
   show_charts: false
+  # Outbound notifications (tray / webhook). Off by default; service starts only when enabled
+  # with at least one destination.
+  notifications:
+    enabled: false
+    tray: false
+    webhook_url: ""
+    webhook_secret: ""
+    min_criticality: "Warning"
 
 # Status-bar news feed (RSS/Atom). Configure from the status bar news menu.
 news:

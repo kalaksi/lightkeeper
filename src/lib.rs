@@ -30,6 +30,8 @@ pub mod enums;
 pub mod frontend;
 pub mod metrics;
 #[cfg(any(feature = "gui", feature = "core"))]
+pub mod notification_service;
+#[cfg(any(feature = "gui", feature = "core"))]
 pub mod news;
 pub mod file_handler;
 pub mod remote_core;
@@ -168,6 +170,7 @@ fn apply_soft_config_update(
     preferences.refresh_hosts_on_start = previous_preferences.refresh_hosts_on_start;
     preferences.close_to_tray = previous_preferences.close_to_tray;
     preferences.show_monitor_notifications = previous_preferences.show_monitor_notifications;
+    preferences.notifications = previous_preferences.notifications.clone();
     preferences.show_charts = previous_preferences.show_charts;
     preferences.license_key = previous_preferences.license_key.clone();
     preferences.show_chart_threshold_lines = previous_preferences.show_chart_threshold_lines;

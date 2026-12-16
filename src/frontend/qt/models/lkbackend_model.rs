@@ -4,7 +4,7 @@
  */
 
 extern crate qmetaobject;
-use std::{cell::Cell, cell::RefCell, path::PathBuf, rc::Rc, sync::mpsc, sync::Arc, thread};
+use std::{cell::Cell, cell::RefCell, path::PathBuf, rc::Rc, sync::mpsc, sync::Arc, sync::Mutex, thread};
 
 use qmetaobject::*;
 
@@ -19,6 +19,7 @@ use crate::{
     frontend::{DisplayData, HostDisplayData, UIUpdate},
     module::command::CommandResult,
     metrics,
+    notification_service::NotificationService,
     remote_core::protocol::PROTOCOL_VERSION,
     secrets_manager::{self, SecretStore},
     CoreComponents,
@@ -100,6 +101,10 @@ pub struct LkBackend {
     timersChanged: qt_signal!(hosts_secs_left: u64, certs_secs_left: u64),
     /// Config helper should re-pull `getConfigHelperModules` (session ready or groups changed).
     configHelperChanged: qt_signal!(),
+    /// Tray notification from NotificationService (local or remote core).
+    notificationReceived: qt_signal!(title: QString, body: QString),
+
+    getNotificationLastFailure: qt_method!(fn(&self) -> QString),
 
     //
     // Private properties
@@ -112,6 +117,8 @@ pub struct LkBackend {
     /// Local-mode managers. Shared with LocalCommandBackend; unused while using remote core.
     core: Option<Rc<RefCell<CoreComponents>>>,
     secret_store: Option<Arc<dyn SecretStore>>,
+    /// Local-mode notification delivery. Stopped while using remote core (core owns its own service).
+    notifications: Option<Arc<Mutex<NotificationService>>>,
     /// Last config applied to local managers (for soft reload), like CoreRuntime::applied_config.
     applied_config: (Configuration, configuration::Hosts),
     skip_connection_processing: bool,
@@ -147,6 +154,7 @@ impl LkBackend {
         restart_local: Rc<Cell<bool>>,
     ) -> LkBackend {
         let applied_config = (config_model.main_config_ref().clone(), config_model.hosts_config().clone());
+        let notifications = Arc::new(Mutex::new(NotificationService::new(update_sender_prototype.clone())));
         LkBackend {
             hosts: RefCell::new(host_data_model),
             command: RefCell::new(command_model),
@@ -158,12 +166,23 @@ impl LkBackend {
             update_receiver_thread: None,
             core: Some(core),
             secret_store: Some(secret_store),
+            notifications: Some(notifications),
             applied_config,
             skip_connection_processing,
             skip_core_auto_connect,
             auto_connect_handled: skip_core_auto_connect,
             restart_local,
             ..Default::default()
+        }
+    }
+
+    fn getNotificationLastFailure(&self) -> QString {
+        let Some(notifications) = &self.notifications else {
+            return QString::from("");
+        };
+        match notifications.lock().unwrap().last_failure() {
+            Some(failure) => QString::from(format!("{}: {}", failure.destination, failure.message)),
+            None => QString::from(""),
         }
     }
 
@@ -179,7 +198,19 @@ impl LkBackend {
         let process_host_update = qmetaobject::queued_callback(move |new_data: HostDisplayData| {
             if let Some(self_pinned) = self_ptr.as_pinned() {
                 self_pinned.borrow().metrics.borrow_mut().ingest_host_update(&new_data);
+                if !self_pinned.borrow().using_remote {
+                    if let Some(notifications) = &self_pinned.borrow().notifications {
+                        notifications.lock().unwrap().ingest_host_update(&new_data);
+                    }
+                }
                 self_pinned.borrow().hosts.borrow_mut().process_update(new_data);
+            }
+        });
+
+        let self_ptr = QPointer::from(&*self);
+        let process_notification = qmetaobject::queued_callback(move |(title, body): (String, String)| {
+            if let Some(self_pinned) = self_ptr.as_pinned() {
+                self_pinned.borrow().notificationReceived(QString::from(title), QString::from(body));
             }
         });
 
@@ -255,6 +286,7 @@ impl LkBackend {
                             UIUpdate::Chart(metrics) => process_chart_update(metrics),
                             UIUpdate::LicenseStatus(status, expiry) => process_license_status((status, expiry)),
                             UIUpdate::NewsUpdated => process_news_update(()),
+                            UIUpdate::Notification { title, body } => process_notification((title, body)),
                             UIUpdate::CommandResult(invocation_id, command_result) => {
                                 process_command_result((invocation_id, command_result))
                             }
@@ -281,6 +313,9 @@ impl LkBackend {
 
         self.update_receiver_thread = Some(thread);
         self.metrics.borrow_mut().apply_preferences(&self.applied_config.0.preferences);
+        if let Some(notifications) = &self.notifications {
+            notifications.lock().unwrap().apply_preferences(&self.applied_config.0.preferences);
+        }
         self.configHelperChanged();
     }
 
@@ -338,6 +373,9 @@ impl LkBackend {
                     ::log::error!("Error stopping metrics server: {}", error);
                 }
             });
+        }
+        if let Some(notifications) = &self.notifications {
+            notifications.lock().unwrap().stop();
         }
         self.sync_models_from_config();
     }
@@ -992,6 +1030,9 @@ impl LkBackend {
         self.metrics.borrow_mut().set_display_options(main_config.display_options.clone());
         // Local counterpart of the metrics preference apply in CoreRuntime::apply_config().
         self.metrics.borrow_mut().apply_preferences(&main_config.preferences);
+        if let Some(notifications) = &self.notifications {
+            notifications.lock().unwrap().apply_preferences(&main_config.preferences);
+        }
         self.news.borrow().replace_config_from_main(main_config.news.clone());
         self.applied_config = (main_config, hosts_config);
         reset_hosts.unwrap_or_default()
@@ -1017,6 +1058,9 @@ impl LkBackend {
         }
         else {
             self.command.borrow_mut().stop();
+        }
+        if let Some(notifications) = &self.notifications {
+            notifications.lock().unwrap().stop();
         }
         self.metrics.borrow_mut().stop();
         self.news.borrow_mut().stop();

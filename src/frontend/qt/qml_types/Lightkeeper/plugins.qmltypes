@@ -756,6 +756,7 @@ Module {
             Parameter { name: "group_name"; type: "string" }
             type: "QStringList"
         }
+        Method { name: "getNotificationLastFailure"; type: "string" }
 
         Signal {
             name: "reloaded"
@@ -765,6 +766,11 @@ Module {
         Signal { name: "crashed" }
         Signal { name: "coreConnectionChanged" }
         Signal { name: "configHelperChanged" }
+        Signal {
+            name: "notificationReceived"
+            Parameter { name: "title"; type: "string" }
+            Parameter { name: "body"; type: "string" }
+        }
         Signal {
             name: "coreDialogOpFinished"
             Parameter { name: "operation"; type: "string" }

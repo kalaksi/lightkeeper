@@ -58,6 +58,11 @@ pub enum UIUpdate {
     },
     /// Status-bar news feed items were refreshed.
     NewsUpdated,
+    /// Desktop tray bubble from NotificationService (GUI displays; does not re-enter the service).
+    Notification {
+        title: String,
+        body: String,
+    },
     CoreConnectionChanged(),
     FatalError(),
     Stop(),

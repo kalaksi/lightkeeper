@@ -27,7 +27,10 @@ fn wait_for_connect_reply(stream: &mut UnixStream) -> ServerMessage {
     loop {
         match read_message::<ServerMessage, _>(stream).unwrap() {
             message @ ServerMessage::Connect { .. } => return message,
-            ServerMessage::InitialState(_) | ServerMessage::Timers { .. } | ServerMessage::HostUpdate(_) => {}
+            ServerMessage::InitialState(_)
+            | ServerMessage::Timers { .. }
+            | ServerMessage::HostUpdate(_)
+            | ServerMessage::Notification { .. } => {}
             other => panic!("unexpected before Connect: {:?}", std::mem::discriminant(&other)),
         }
     }
@@ -40,6 +43,7 @@ fn wait_for_server_message(stream: &mut UnixStream) -> ServerMessage {
             ServerMessage::InitialState(_)
             | ServerMessage::Timers { .. }
             | ServerMessage::HostUpdate(_)
+            | ServerMessage::Notification { .. }
             | ServerMessage::Connect { .. } => {}
             message => return message,
         }

@@ -32,6 +32,7 @@ use crate::metrics::MetricsManager;
 use crate::module::monitoring::DataPoint;
 use crate::module::PlatformInfo;
 use crate::module::{ModuleAccess, ModuleSpecification, ModuleType};
+use crate::notification_service::NotificationService;
 use crate::secrets_manager::SecretStore;
 use crate::Configuration;
 use crate::CoreComponents;
@@ -47,6 +48,7 @@ pub struct CoreRuntime {
     pub mcp_policy: McpPolicy,
     /// Kept for the runtime's lifetime so the ingest observer always targets the same instance.
     metrics_manager: Arc<Mutex<MetricsManager>>,
+    notification_service: Arc<Mutex<NotificationService>>,
     /// TODO: fan out to multiple session sinks in session registry.
     session_update_sink: Arc<Mutex<Option<mpsc::Sender<frontend::UIUpdate>>>>,
 }
@@ -103,8 +105,9 @@ impl CoreRuntime {
             }
         });
 
-        let metrics_manager = MetricsManager::new(update_bus_tx, main_config.preferences.license_key.clone());
+        let metrics_manager = MetricsManager::new(update_bus_tx.clone(), main_config.preferences.license_key.clone());
         let metrics_manager = Arc::new(Mutex::new(metrics_manager));
+        let notification_service = Arc::new(Mutex::new(NotificationService::new(update_bus_tx)));
 
         let mut runtime = CoreRuntime {
             core,
@@ -113,13 +116,20 @@ impl CoreRuntime {
             applied_config: (main_config.clone(), hosts_config.clone()),
             mcp_policy: McpPolicy::default(),
             metrics_manager,
+            notification_service,
             session_update_sink,
         };
         runtime.rebuild_mcp_policy();
         runtime.attach_metrics_ingest();
+        runtime.attach_notification_ingest();
         if let Err(error) = runtime.metrics_manager.lock().unwrap().apply_preferences(&main_config.preferences) {
             log::error!("Failed to start metrics server. Charts will not be available: {}", error);
         }
+        runtime
+            .notification_service
+            .lock()
+            .unwrap()
+            .apply_preferences(&main_config.preferences);
 
         Ok(runtime)
     }
@@ -369,6 +379,21 @@ impl CoreRuntime {
         });
     }
 
+    /// Attach notification ingest once. Events are dropped while the notification service is stopped.
+    fn attach_notification_ingest(&mut self) {
+        let notification_service = self.notification_service.clone();
+        let (sender, receiver) = mpsc::channel();
+        self.core.host_manager.borrow_mut().add_observer(sender);
+
+        thread::spawn(move || {
+            while let Ok(update) = receiver.recv() {
+                if let frontend::UIUpdate::Host(display_data) = update {
+                    notification_service.lock().unwrap().ingest_host_update(&display_data);
+                }
+            }
+        });
+    }
+
     /// Applies config against the last applied one (see CoreComponents::apply_config()) and aligns metrics.
     /// `force_reconfigure` skips the in-place attempt (e.g. when secrets changed but config didn't).
     /// Returns None if applied in place, otherwise host IDs whose state was reset.
@@ -398,6 +423,10 @@ impl CoreRuntime {
         if let Err(error) = self.metrics_manager.lock().unwrap().apply_preferences(&main_config.preferences) {
             log::error!("Failed to refresh metrics after config update: {}", error);
         }
+        self.notification_service
+            .lock()
+            .unwrap()
+            .apply_preferences(&main_config.preferences);
         reset_hosts
     }
 
@@ -407,6 +436,7 @@ impl CoreRuntime {
 
     pub fn stop(&mut self) {
         self.clear_session_update_sender();
+        self.notification_service.lock().unwrap().stop();
         self.core.command_handler.stop();
         self.core.monitor_manager.stop();
         self.core.host_manager.borrow_mut().stop();
@@ -419,6 +449,7 @@ impl Drop for CoreRuntime {
         if let Err(error) = self.metrics_manager.lock().unwrap().stop() {
             log::error!("Error stopping metrics server: {}", error);
         }
+        self.notification_service.lock().unwrap().stop();
         self.stop();
     }
 }

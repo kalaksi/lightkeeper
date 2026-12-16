@@ -197,6 +197,10 @@ ApplicationWindow {
             root.menuBar.nextAutoRefreshIn = hostsSecsLeft
         }
 
+        function onNotificationReceived(title, body) {
+            tray.showMessage(title, body)
+        }
+
         function onReloaded(error, resetHosts) {
             hostTableModel.displayData = LK.hosts.getDisplayData()
             root.menuBar.autoRefreshInterval = LK.config.getPreferences().autoRefreshInterval
@@ -244,11 +248,7 @@ ApplicationWindow {
         }
 
         function onMonitorStateChanged(hostId, monitorId, newCriticality) {
-            if (LK.config.getPreferences().showMonitorNotifications === true && ["Warning", "Error", "Critical"].includes(newCriticality)) {
-                let title = hostId
-                let message = `Monitor "${monitorId}" is now at level "${newCriticality}"`
-                tray.showMessage(title, message)
-            }
+            // Tray alerts come from NotificationService via LK.notificationReceived.
 
             // TODO: disabled because a bit buggy
             // hostTable.highlightMonitor(hostId, monitorId, newCriticality)

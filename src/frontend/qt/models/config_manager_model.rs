@@ -425,7 +425,25 @@ impl ConfigManagerModel {
             .into(),
         );
         preferences.insert("closeToTray".into(), self.main_config.preferences.close_to_tray.into());
-        preferences.insert("showMonitorNotifications".into(), self.main_config.preferences.show_monitor_notifications.into());
+        preferences.insert(
+            "notificationsEnabled".into(),
+            self.main_config.preferences.notifications.enabled.into(),
+        );
+        preferences.insert("notificationsTray".into(), self.main_config.preferences.notifications.tray.into());
+        preferences.insert(
+            "notificationsWebhookUrl".into(),
+            QString::from(self.main_config.preferences.notifications.webhook_url.clone()).into(),
+        );
+        preferences.insert(
+            "notificationsWebhookSecret".into(),
+            QString::from(self.main_config.preferences.notifications.webhook_secret.clone()).into(),
+        );
+        preferences.insert(
+            "notificationsMinCriticality".into(),
+            QString::from(self.main_config.preferences.notifications.min_criticality.clone()).into(),
+        );
+        // Mirrored for older UI paths; tray is controlled by notifications.tray.
+        preferences.insert("showMonitorNotifications".into(), self.main_config.preferences.notifications.tray.into());
 
         preferences.insert("showStatusBar".into(), self.main_config.display_options.show_status_bar.into());
         preferences.insert("showCharts".into(), self.main_config.preferences.show_charts.into());
@@ -469,7 +487,29 @@ impl ConfigManagerModel {
         }
         self.apply_preference_restrictions();
         self.main_config.preferences.close_to_tray = preferences.value("closeToTray".into(), true.into()).to_bool();
-        self.main_config.preferences.show_monitor_notifications = preferences.value("showMonitorNotifications".into(), true.into()).to_bool();
+        self.main_config.preferences.notifications.enabled =
+            preferences.value("notificationsEnabled".into(), false.into()).to_bool();
+        self.main_config.preferences.notifications.tray =
+            preferences.value("notificationsTray".into(), false.into()).to_bool();
+        self.main_config.preferences.notifications.webhook_url = preferences
+            .value("notificationsWebhookUrl".into(), QString::from("").into())
+            .to_qbytearray()
+            .to_string();
+        self.main_config.preferences.notifications.webhook_secret = preferences
+            .value("notificationsWebhookSecret".into(), QString::from("").into())
+            .to_qbytearray()
+            .to_string();
+        let min_criticality = preferences
+            .value("notificationsMinCriticality".into(), QString::from("Warning").into())
+            .to_qbytearray()
+            .to_string();
+        self.main_config.preferences.notifications.min_criticality = if min_criticality.is_empty() {
+            String::from("Warning")
+        }
+        else {
+            min_criticality
+        };
+        self.main_config.preferences.show_monitor_notifications = self.main_config.preferences.notifications.tray;
         let show_charts = preferences.value("showCharts".into(), false.into()).to_bool();
         if self.main_config.preferences.show_charts != show_charts {
             self.main_config.preferences.show_charts = show_charts;

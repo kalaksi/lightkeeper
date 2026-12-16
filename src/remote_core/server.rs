@@ -28,6 +28,7 @@ use crate::remote_core::protocol::{
     SecretStoreAction,
     ServerMessage,
     LICENSE_STATUS_MINOR,
+    NOTIFICATION_MINOR,
     PROTOCOL_VERSION,
     SESSION_ACCESS_MINOR,
 };
@@ -391,6 +392,11 @@ fn dispatch_update(runtime: &CoreRuntime, registry: &mut SessionRegistry, update
                 };
                 if matches!(&message, ServerMessage::LicenseStatus { .. })
                     && protocol_minor(registered.negotiated_version) < LICENSE_STATUS_MINOR
+                {
+                    continue;
+                }
+                if matches!(&message, ServerMessage::Notification { .. })
+                    && protocol_minor(registered.negotiated_version) < NOTIFICATION_MINOR
                 {
                     continue;
                 }

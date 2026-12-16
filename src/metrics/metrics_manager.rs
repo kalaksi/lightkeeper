@@ -113,9 +113,7 @@ impl MetricsManager {
             match state {
                 LmserverState::Downloading => return Ok(()),
                 LmserverState::Backoff(retry_after) if Instant::now() < retry_after => {
-                    return Err(LkError::other(
-                        "Metrics server start is delayed after a recent failure.",
-                    ));
+                    return Err(LkError::other("Metrics server start is delayed after a recent failure."));
                 }
                 _ => {}
             }
@@ -136,12 +134,8 @@ impl MetricsManager {
             thread::spawn(move || {
                 match Self::download_and_verify() {
                     Err(error) => {
-                        log::error!(
-                            "Failed to download metrics server. Charts will not be available: {}",
-                            error
-                        );
-                        *lmserver_state.lock().unwrap() =
-                            LmserverState::Backoff(Instant::now() + LMSERVER_START_RETRY_BACKOFF);
+                        log::error!("Failed to download metrics server. Charts will not be available: {}", error);
+                        *lmserver_state.lock().unwrap() = LmserverState::Backoff(Instant::now() + LMSERVER_START_RETRY_BACKOFF);
                     }
                     Ok(()) => {
                         // Owner thread starts/attaches on the next send_request so the child is tracked.
@@ -154,8 +148,7 @@ impl MetricsManager {
         }
 
         // After a version bump download, never attach to a leftover pre-update process.
-        let replace_existing =
-            *self.lmserver_state.lock().unwrap() == LmserverState::StartPending;
+        let replace_existing = *self.lmserver_state.lock().unwrap() == LmserverState::StartPending;
         log::info!("Starting metrics server");
         self.spawn_and_attach(replace_existing)?;
         *self.lmserver_state.lock().unwrap() = LmserverState::Idle;
