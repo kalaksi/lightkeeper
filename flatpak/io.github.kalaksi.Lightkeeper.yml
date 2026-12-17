@@ -93,8 +93,8 @@ modules:
     buildsystem: simple
     sources:
       - type: archive
-        url: https://github.com/kalaksi/lightkeeper/archive/refs/tags/v0.55.0.tar.gz
-        sha256: a6a69c96d0a62f618506ea068541ebac9fe918484ca9bfb277defb0f3d253993
+        url: https://github.com/kalaksi/lightkeeper/archive/refs/tags/v0.56.0.tar.gz
+        sha256: 1b59db5c65c2876087da5ce4b454de26dc13890c739d206ca841644a0af382ff
       - "cargo-sources.json"
     build-options:
       append-path: /usr/lib/sdk/rust-stable/bin
