@@ -44,6 +44,20 @@
   </screenshots>
   <launchable type="desktop-id">io.github.kalaksi.Lightkeeper.desktop</launchable>
   <releases>
+    <release version="0.56.0" date="2026-12-17">
+      <description>
+        <ul>
+          <li>Add Lightkeeper Pro dialog, preferences tab, and license handling</li>
+          <li>New lmserver v0.5.0 with chart and startup optimizations</li>
+          <li>Fix charts flickering and show error when charts are unavailable</li>
+          <li>Add date range selectors to alert history</li>
+          <li>Improve Docker image update checks</li>
+          <li>Add docker-compose-set-image-tag command</li>
+          <li>Improve remote core upgrade, reconnect, and error handling</li>
+          <li>Optimize and improve http-jwt with headers, soft errors, and shared tokens</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.55.0" date="2026-12-05">
       <description>
         <ul>
