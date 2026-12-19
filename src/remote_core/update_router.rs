@@ -16,9 +16,9 @@ pub const MCP_COMMAND_MESSAGE_MAX_BYTES: usize = 64 * 1024;
 /// Which connected clients should receive a UI update.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum UpdateRecipients {
-    /// Host state, timers, scheduled monitors, fatal errors.
+    /// Host state, timers, monitor results, fatal errors.
     All,
-    /// Command / refresh / chart / confirmation tied to an owned invocation.
+    /// Command / chart / confirmation tied to an owned invocation.
     Owner(u64),
     /// No wire message (local-only UIUpdate variants, or private with no owner).
     None,
@@ -49,12 +49,6 @@ pub fn update_recipients(
                 match invocation_ownership.get(invocation_id).copied() {
                     Some(client_id) => UpdateRecipients::Owner(client_id),
                     None => UpdateRecipients::None,
-                }
-            }
-            else if let Some((invocation_id, _)) = data.new_monitoring_data.as_ref().filter(|(id, _)| *id != 0) {
-                match invocation_ownership.get(invocation_id).copied() {
-                    Some(client_id) => UpdateRecipients::Owner(client_id),
-                    None => UpdateRecipients::All,
                 }
             }
             else {
