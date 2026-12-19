@@ -36,6 +36,8 @@ pub struct DisplayOptions {
 
     /// For monitors that produce a group of values.
     pub use_multivalue: bool,
+    /// Multivalue monitors: alert, notify and acknowledge on the parent data point instead of individual rows.
+    pub use_alert_grouping: bool,
     /// Don't include in the host table status summary.
     pub use_without_summary: bool,
     /// Extension modules: hide this monitor id from summary and category details.
@@ -79,6 +81,11 @@ pub struct DisplayOptions {
 }
 
 impl DisplayOptions {
+    /// Alerts, notifications and history are per row only for multivalue monitors without alert grouping.
+    pub fn use_alert_rows(&self) -> bool {
+        self.use_multivalue && !self.use_alert_grouping
+    }
+
     pub fn validate(&self) -> Result<(), String> {
         if self.display_style == DisplayStyle::Icon && self.display_icon.is_empty() {
             return Err(String::from("Icon display style requires display_icon to be set."));

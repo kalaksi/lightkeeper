@@ -22,10 +22,10 @@ use crate::secrets_manager::SecretStoreStatus;
 /// Protocol semver on the wire as a single `u16` (major + minor, no patch).
 /// Major 0 keeps the historical encoding: the u16 value is the minor (19, 20, ...).
 /// Major >= 1 uses `(major << 8) | minor`.
-pub const PROTOCOL_MAJOR: u8 = 0;
-pub const PROTOCOL_MINOR: u8 = 25;
-/// Oldest major-0 minor the desktop still speaks when downgrading to older cores.
-pub const PROTOCOL_MINOR_MIN: u8 = 19;
+pub const PROTOCOL_MAJOR: u8 = 1;
+pub const PROTOCOL_MINOR: u8 = 0;
+/// Oldest `PROTOCOL_MAJOR` minor the desktop still speaks when downgrading to older cores.
+pub const PROTOCOL_MINOR_MIN: u8 = 0;
 pub const PROTOCOL_VERSION: u16 = protocol_version(PROTOCOL_MAJOR, PROTOCOL_MINOR);
 /// Minor that speaks `SessionAccess` / `ReadOnly` (append-only wire additions).
 pub const SESSION_ACCESS_MINOR: u8 = 20;

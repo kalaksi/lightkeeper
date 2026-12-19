@@ -83,3 +83,40 @@ fn collect_alert_leaves_counts_only_not_ok_and_acked() {
     assert_eq!(leaves[0].entry_id, "myapp/worker");
     assert_eq!(leaves[0].criticality, Criticality::Error);
 }
+
+#[test]
+fn collect_alert_leaves_groups_multivalue_to_root() {
+    let mut root = DataPoint::empty();
+    root.multivalue = vec![
+        DataPoint::labeled_value_with_level("openssl".into(), "3.0.1".into(), Criticality::Warning),
+        DataPoint::labeled_value(String::from("curl"), String::from("8.0.0")),
+    ];
+    root.update_criticality_from_children();
+    root.value = String::from("2 updates");
+
+    let leaves = root.collect_alert_leaves(false, "Packages");
+    assert_eq!(leaves.len(), 1);
+    assert_eq!(leaves[0].entry_id, "*");
+    assert_eq!(leaves[0].label, "Packages");
+    assert_eq!(leaves[0].value, "2 updates");
+    assert_eq!(leaves[0].criticality, Criticality::Warning);
+}
+
+#[test]
+fn apply_acknowledged_entries_root_id_acknowledges_multivalue_root_only() {
+    let mut root = DataPoint::empty();
+    root.multivalue = vec![
+        DataPoint::labeled_value_with_level("openssl".into(), "3.0.1".into(), Criticality::Warning),
+        DataPoint::labeled_value(String::from("curl"), String::from("8.0.0")),
+    ];
+    root.update_criticality_from_children();
+
+    root.apply_acknowledged_entries(&HashSet::from([String::from("*")]));
+    assert!(root.acknowledged);
+    assert!(root.multivalue.iter().all(|child| !child.acknowledged));
+    assert_eq!(root.criticality, Criticality::Warning);
+
+    let leaves = root.collect_alert_leaves(false, "Packages");
+    assert_eq!(leaves.len(), 1);
+    assert!(leaves[0].acknowledged);
+}

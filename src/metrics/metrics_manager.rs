@@ -647,7 +647,7 @@ impl MetricsManager {
                 &monitoring_data.monitor_id,
                 previous,
                 current,
-                monitoring_data.display_options.use_multivalue,
+                monitoring_data.display_options.use_alert_rows(),
                 &monitoring_data.display_options.display_text,
             ) {
                 log::error!("Error inserting alert history: {}", error);
@@ -681,7 +681,7 @@ impl MetricsManager {
         monitor_id: &str,
         previous: Option<&DataPoint>,
         current: &DataPoint,
-        use_multivalue: bool,
+        use_alert_rows: bool,
         root_label: &str,
     ) -> Result<(), LkError> {
         let time_sec = SystemTime::now()
@@ -689,7 +689,7 @@ impl MetricsManager {
             .map_err(|_| LkError::other("Time calculation error"))?
             .as_secs() as i64;
 
-        let events = DataPoint::criticality_transitions(previous, current, use_multivalue, root_label)
+        let events = DataPoint::criticality_transitions(previous, current, use_alert_rows, root_label)
             .into_iter()
             .map(|transition| lmserver::AlertEvent {
                 time: time_sec,

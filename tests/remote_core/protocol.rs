@@ -6,7 +6,7 @@
 use lightkeeper::remote_core::protocol::{
     is_compatible_client, is_compatible_server, protocol_major, protocol_minor, protocol_version,
     read_message, write_message, ClientMessage, ServerMessage, MAX_FRAME_SIZE, PROTOCOL_MAJOR,
-    PROTOCOL_MINOR, PROTOCOL_MINOR_MIN, PROTOCOL_VERSION,
+    PROTOCOL_MINOR, PROTOCOL_VERSION,
 };
 
 #[test]
@@ -27,10 +27,11 @@ fn protocol_compatibility_allows_older_same_major_clients() {
     assert!(is_compatible_client(20, 20));
     assert!(!is_compatible_client(21, 20));
     assert!(!is_compatible_client(256, 20));
-    assert!(is_compatible_server(19, 20, PROTOCOL_MINOR_MIN));
-    assert!(is_compatible_server(20, 20, PROTOCOL_MINOR_MIN));
-    assert!(!is_compatible_server(18, 20, PROTOCOL_MINOR_MIN));
-    assert!(!is_compatible_server(21, 20, PROTOCOL_MINOR_MIN));
+    assert!(!is_compatible_client(26, 256));
+    assert!(is_compatible_server(19, 20, 19));
+    assert!(is_compatible_server(20, 20, 19));
+    assert!(!is_compatible_server(18, 20, 19));
+    assert!(!is_compatible_server(21, 20, 19));
 }
 
 #[test]

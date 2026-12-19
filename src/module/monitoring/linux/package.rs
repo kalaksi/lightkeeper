@@ -42,6 +42,7 @@ impl MonitoringModule for Package {
             display_text: String::from("Packages"),
             category: String::from("packages"),
             use_multivalue: true,
+            use_alert_grouping: true,
             ..Default::default()
         }
     }
@@ -117,6 +118,10 @@ impl MonitoringModule for Package {
         }
 
         result.update_criticality_from_children();
+        let count = result.multivalue.len();
+        if count > 0 {
+            result.value = if count == 1 { String::from("1 update") } else { format!("{} updates", count) };
+        }
         Ok(result)
     }
 
@@ -176,6 +181,10 @@ impl MonitoringModule for Package {
         }
 
         result.update_criticality_from_children();
+        let count = result.multivalue.len();
+        if count > 0 {
+            result.value = if count == 1 { String::from("1 update") } else { format!("{} updates", count) };
+        }
         Ok(result)
     }
 }

@@ -115,7 +115,7 @@ impl NotificationService {
         let transitions = DataPoint::criticality_transitions(
             previous,
             current,
-            monitoring_data.display_options.use_multivalue,
+            monitoring_data.display_options.use_alert_rows(),
             &monitoring_data.display_options.display_text,
         );
 

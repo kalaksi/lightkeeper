@@ -12,7 +12,7 @@ use std::time::Duration;
 use lightkeeper::configuration::Configuration;
 use lightkeeper::remote_core::protocol::{
     protocol_version, read_message, write_message, ClientMessage, RemoteErrorCode, ServerMessage,
-    PROTOCOL_MAJOR, PROTOCOL_MINOR_MIN, PROTOCOL_VERSION,
+    PROTOCOL_MAJOR, PROTOCOL_VERSION,
 };
 use lightkeeper::remote_core::server::{self, CoreListener};
 use lightkeeper::remote_core::session_role::SessionRole;
@@ -165,10 +165,10 @@ fn failed_handshake_releases_session_claim() {
 }
 
 #[test]
-fn older_same_major_client_is_accepted() {
+fn older_major_client_is_rejected() {
     let _ = env_logger::Builder::from_default_env().is_test(true).try_init();
 
-    let socket_dir = crate::unique_target_dir("core-handshake-older-minor");
+    let socket_dir = crate::unique_target_dir("core-handshake-older-major");
     let socket_path = socket_dir.join("core.sock");
     let listener = CoreListener::bind(socket_path.clone()).unwrap();
 
@@ -178,8 +178,7 @@ fn older_same_major_client_is_accepted() {
     let (main_config, hosts, _groups) = Configuration::read(&config_dir_str).unwrap();
     let mut runtime = crate::test_core_runtime(&main_config, &hosts, config_dir_str);
 
-    let older = protocol_version(PROTOCOL_MAJOR, PROTOCOL_MINOR_MIN);
-    assert_ne!(older, PROTOCOL_VERSION);
+    let older = protocol_version(PROTOCOL_MAJOR - 1, 26);
 
     let connect_path = socket_path.clone();
     let client = thread::spawn(move || {
@@ -194,13 +193,11 @@ fn older_same_major_client_is_accepted() {
         .unwrap();
 
         match read_message::<ServerMessage, _>(&mut stream).unwrap() {
-            ServerMessage::Connect { protocol_version, .. } => {
-                assert_eq!(protocol_version, older, "core should negotiate the client dialect");
+            ServerMessage::Error { code, .. } => {
+                assert_eq!(code, RemoteErrorCode::UnsupportedVersion);
             }
-            _ => panic!("expected Connect"),
+            _ => panic!("expected UnsupportedVersion"),
         }
-
-        write_message(&mut stream, &ClientMessage::Disconnect).unwrap();
     });
 
     let incoming = listener.recv().unwrap().unwrap();

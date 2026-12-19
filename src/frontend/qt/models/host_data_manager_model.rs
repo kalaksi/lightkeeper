@@ -314,7 +314,7 @@ impl HostDataManagerModel {
                 };
 
                 for leaf in last.collect_alert_leaves(
-                    monitor_data.display_options.use_multivalue,
+                    monitor_data.display_options.use_alert_rows(),
                     &monitor_data.display_options.display_text,
                 ) {
                     alerts.push(MonitorAlert {
@@ -638,7 +638,7 @@ impl HostDataManagerModel {
                 };
 
                 for leaf in last.collect_alert_leaves(
-                    monitor_data.display_options.use_multivalue,
+                    monitor_data.display_options.use_alert_rows(),
                     &monitor_data.display_options.display_text,
                 ) {
                     if leaf.acknowledged {

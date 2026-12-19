@@ -136,7 +136,7 @@ impl DataPoint {
         }
     }
 
-    /// Sentinel used when acknowledging a non-multivalue monitor (the monitor itself).
+    /// Sentinel used when acknowledging a non-multivalue or alert-grouped monitor (the monitor itself).
     pub const ROOT_ENTRY_ID: &'static str = "*";
 
     pub fn apply_acknowledged_entries(&mut self, acknowledged: &HashSet<String>) {
@@ -149,11 +149,12 @@ impl DataPoint {
 
         Self::apply_acknowledged_entries_recursive(self, acknowledged, None);
         self.recalculate_criticality_from_children();
+        self.acknowledged = acknowledged.contains(Self::ROOT_ENTRY_ID);
     }
 
-    pub fn collect_alert_leaves(&self, use_multivalue: bool, root_label: &str) -> Vec<AlertLeaf> {
+    pub fn collect_alert_leaves(&self, use_alert_rows: bool, root_label: &str) -> Vec<AlertLeaf> {
         let mut leaves = Vec::new();
-        if !use_multivalue {
+        if !use_alert_rows {
             if Self::is_alert_leaf(self) {
                 leaves.push(AlertLeaf {
                     entry_id: Self::ROOT_ENTRY_ID.to_string(),
@@ -171,9 +172,9 @@ impl DataPoint {
     }
 
     /// Leaf criticalities used to detect alert history transitions.
-    pub fn collect_leaf_states(&self, use_multivalue: bool, root_label: &str) -> Vec<LeafState> {
+    pub fn collect_leaf_states(&self, use_alert_rows: bool, root_label: &str) -> Vec<LeafState> {
         let mut leaves = Vec::new();
-        if !use_multivalue {
+        if !use_alert_rows {
             if self.criticality != Criticality::Ignore {
                 leaves.push(LeafState {
                     entry_id: Self::ROOT_ENTRY_ID.to_string(),
@@ -192,13 +193,13 @@ impl DataPoint {
     pub fn criticality_transitions(
         previous: Option<&DataPoint>,
         current: &DataPoint,
-        use_multivalue: bool,
+        use_alert_rows: bool,
         root_label: &str,
     ) -> Vec<CriticalityTransition> {
         let previous_states = previous
-            .map(|point| point.collect_leaf_states(use_multivalue, root_label))
+            .map(|point| point.collect_leaf_states(use_alert_rows, root_label))
             .unwrap_or_default();
-        let current_states = current.collect_leaf_states(use_multivalue, root_label);
+        let current_states = current.collect_leaf_states(use_alert_rows, root_label);
 
         let mut previous_by_id: HashMap<String, LeafState> = previous_states
             .into_iter()
