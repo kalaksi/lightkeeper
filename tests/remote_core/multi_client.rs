@@ -50,10 +50,9 @@ fn handshake_client(client: &mut UnixStream) -> bool {
         },
     )
     .unwrap();
-    assert!(matches!(wait_for_connect_reply(client), ServerMessage::Connect { .. }));
-    match wait_for_server_message(client) {
-        ServerMessage::SessionAccess { writable } => writable,
-        other => panic!("expected SessionAccess, got {:?}", std::mem::discriminant(&other)),
+    match wait_for_connect_reply(client) {
+        ServerMessage::Connect { writable, .. } => writable,
+        other => panic!("expected Connect, got {:?}", std::mem::discriminant(&other)),
     }
 }
 

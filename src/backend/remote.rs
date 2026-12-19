@@ -300,7 +300,7 @@ fn perform_handshake(
     writer: &mut CoreClientStream,
     reader: &mut CoreClientStream,
     requested_version: u16,
-) -> Result<(SecretStoreStatus, u16), HandshakeError> {
+) -> Result<(SecretStoreStatus, u16, bool), HandshakeError> {
     write_message(writer, &ClientMessage::Connect { protocol_version: requested_version }).map_err(|error| error.to_string())?;
 
     loop {
@@ -308,6 +308,7 @@ fn perform_handshake(
             Ok(ServerMessage::Connect {
                 protocol_version: server_version,
                 secret_store_status,
+                writable,
             }) => {
                 if !is_compatible_server(server_version, PROTOCOL_VERSION, PROTOCOL_MINOR_MIN) {
                     let gui_outdated = protocol_major_newer_than_desktop(server_version);
@@ -324,7 +325,7 @@ fn perform_handshake(
                         gui_outdated,
                     });
                 }
-                return Ok((secret_store_status, server_version));
+                return Ok((secret_store_status, server_version, writable));
             }
             Ok(ServerMessage::Error { code, message, .. }) => {
                 let gui_outdated = code == RemoteErrorCode::UnsupportedVersion
@@ -787,7 +788,7 @@ impl RemoteCoreClient {
             }
 
             match handshake_result {
-                Ok((_secret_store_status, negotiated_version)) => {
+                Ok((_secret_store_status, negotiated_version, _writable)) => {
                     self.set_connection_state(CoreConnectionState::Disconnected);
                     return Ok(negotiated_version);
                 }
@@ -870,11 +871,10 @@ impl RemoteCoreClient {
         }
 
         match perform_handshake(&mut stream, &mut reader, protocol_version) {
-            Ok((secret_store_status, _negotiated_version)) => {
+            Ok((secret_store_status, _negotiated_version, writable)) => {
                 let mut status = self.status.lock().unwrap();
                 status.secret_store_status = Some(secret_store_status);
-                // Assume writable until SessionAccess arrives.
-                status.writable = true;
+                status.writable = writable;
             }
             Err(error) => return Err(self.set_handshake_failed(error)),
         }
@@ -994,12 +994,6 @@ impl RemoteCoreClient {
                 match message {
                     ServerMessage::Connect { protocol_version, .. } => {
                         ::log::warn!("Ignoring unexpected Connect after handshake (protocol {})", protocol_version,);
-                    }
-                    ServerMessage::SessionAccess { writable } => {
-                        if let Ok(mut status) = status.lock() {
-                            status.writable = writable;
-                        }
-                        let _ = frontend_update_sender.send(frontend::UIUpdate::CoreConnectionChanged());
                     }
                     ServerMessage::ExecuteCommand { request_id, invocation_id } => {
                         deliver_response(&pending_rpc, request_id, PendingRpcKind::ExecuteCommand, || {

@@ -58,11 +58,7 @@ fn handshake_gui(client: &mut UnixStream) {
         },
     )
     .unwrap();
-    assert!(matches!(wait_for_connect_reply(client), ServerMessage::Connect { .. }));
-    match wait_for_server_message(client) {
-        ServerMessage::SessionAccess { writable: true } => {}
-        other => panic!("expected writable SessionAccess, got {:?}", std::mem::discriminant(&other)),
-    }
+    assert!(matches!(wait_for_connect_reply(client), ServerMessage::Connect { writable: true, .. }));
 }
 
 fn handshake_mcp(client: &mut UnixStream) {
@@ -73,7 +69,7 @@ fn handshake_mcp(client: &mut UnixStream) {
         },
     )
     .unwrap();
-    assert!(matches!(wait_for_connect_reply(client), ServerMessage::Connect { .. }));
+    assert!(matches!(wait_for_connect_reply(client), ServerMessage::Connect { writable: false, .. }));
 }
 
 fn disconnect_drain(client: &mut UnixStream) {

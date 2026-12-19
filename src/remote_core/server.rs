@@ -302,10 +302,8 @@ fn admit_connected_client(
     session.send_message(&ServerMessage::Connect {
         protocol_version: negotiated_version,
         secret_store_status: runtime.secret_store.status()?,
+        writable,
     })?;
-    if role == SessionRole::Full {
-        session.send_message(&ServerMessage::SessionAccess { writable })?;
-    }
 
     // MCP uses GetMcpCapabilities instead of GUI InitialState/Timers, but still joins the
     // registry update fan-out for HostUpdate / Chart completions after execute and refresh.

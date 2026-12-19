@@ -278,10 +278,11 @@ pub enum ClientMessage {
 
 #[derive(Clone, Serialize, Deserialize)]
 pub enum ServerMessage {
-    // TODO(next major): fold SessionAccess.writable into Connect (field add breaks minor compat).
     Connect {
         protocol_version: u16,
         secret_store_status: SecretStoreStatus,
+        /// First GUI is writable; later GUIs are read-only observers.
+        writable: bool,
     },
     ExecuteCommand {
         request_id: u64,
@@ -391,11 +392,6 @@ pub enum ServerMessage {
     FileTransferPlanResult {
         request_id: u64,
         plan: FileTransferPlan,
-    },
-    /// First GUI is writable; later GUIs are read-only observers.
-    /// Separate from Connect for historical reasons; drop after next major folds it in.
-    SessionAccess {
-        writable: bool,
     },
     McpCapabilities {
         request_id: u64,
