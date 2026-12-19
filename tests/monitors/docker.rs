@@ -434,19 +434,67 @@ r#"[{
     let host_display = display_data.hosts.get(TEST_HOST_ID).unwrap();
     let parent_data = host_display.host_state.monitor_data.get(&parent_id).unwrap();
     let extension_data = host_display.host_state.monitor_data.get(&extension_id).unwrap();
+    assert!(host_display.host_state.monitor_invocations.is_empty());
     assert_eq!(parent_data.values.back().unwrap().multivalue[0].label, "refresh-service:latest");
     assert_eq!(extension_data.values.back().unwrap().multivalue[0].value, "Up-to-date");
 
+    let mut http = StubHttp::default();
+    http.add_response(
+        "https://registry-1.docker.io/v2/library/refresh-service/manifests/latest",
+        "sha256:remotedigest",
+        0,
+    );
     let invocation_ids = harness.monitor_manager.refresh_monitors_by_id(&host_id, &extension_id);
     assert_eq!(invocation_ids.len(), 1);
+    harness.wait_for_completion();
+    std::thread::sleep(std::time::Duration::from_millis(1000));
+    let display_data = harness.host_manager.borrow().get_display_data();
+    let host_display = display_data.hosts.get(TEST_HOST_ID).unwrap();
+    assert!(host_display.host_state.monitor_invocations.is_empty());
+    assert_eq!(
+        host_display.host_state.monitor_data.get(&extension_id).unwrap().values.back().unwrap().multivalue[0].value,
+        "Outdated"
+    );
 
-    let allowed = BTreeSet::from([parent_id, extension_id.clone()]);
+    http.add_response(
+        "https://registry-1.docker.io/v2/library/refresh-service/manifests/latest",
+        "sha256:localdigest",
+        0,
+    );
+    let allowed = BTreeSet::from([parent_id.clone(), extension_id.clone()]);
     let invocation_ids = harness.monitor_manager.refresh_monitors_filtered(TEST_HOST_ID, Some(&allowed));
     assert_eq!(invocation_ids.len(), 1);
+    harness.wait_for_completion();
+    std::thread::sleep(std::time::Duration::from_millis(1000));
+    let display_data = harness.host_manager.borrow().get_display_data();
+    let host_display = display_data.hosts.get(TEST_HOST_ID).unwrap();
+    assert!(host_display.host_state.monitor_invocations.is_empty());
+    assert_eq!(
+        host_display.host_state.monitor_data.get(&parent_id).unwrap().values.back().unwrap().multivalue[0].label,
+        "refresh-service:latest"
+    );
+    assert_eq!(
+        host_display.host_state.monitor_data.get(&extension_id).unwrap().values.back().unwrap().multivalue[0].value,
+        "Up-to-date"
+    );
 
-    let allowed = BTreeSet::from([extension_id]);
+    http.add_response(
+        "https://registry-1.docker.io/v2/library/refresh-service/manifests/latest",
+        "sha256:remotedigest",
+        0,
+    );
+    let allowed = BTreeSet::from([extension_id.clone()]);
     let invocation_ids = harness.monitor_manager.refresh_monitors_filtered(TEST_HOST_ID, Some(&allowed));
     assert_eq!(invocation_ids.len(), 1);
+    harness.wait_for_completion();
+    std::thread::sleep(std::time::Duration::from_millis(1000));
+    let display_data = harness.host_manager.borrow().get_display_data();
+    let host_display = display_data.hosts.get(TEST_HOST_ID).unwrap();
+    assert!(host_display.host_state.monitor_invocations.is_empty());
+    assert_eq!(
+        host_display.host_state.monitor_data.get(&extension_id).unwrap().values.back().unwrap().multivalue[0].value,
+        "Outdated"
+    );
 }
 
 #[test]
