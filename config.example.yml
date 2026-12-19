@@ -21,8 +21,7 @@ preferences:
   secrets_backend: "keyring"
   # Optional. Downloads the proprietary Light Metrics Server binary when enabled.
   show_charts: false
-  # Notifications (tray / webhook). On by default; service starts when enabled
-  # with at least one destination.
+  # Outbound notifications (webhook). Tray is a local GUI setting.
   notifications:
     enabled: true
     tray: true

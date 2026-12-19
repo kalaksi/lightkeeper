@@ -198,7 +198,9 @@ ApplicationWindow {
         }
 
         function onNotificationReceived(title, body) {
-            tray.showMessage(title, body)
+            if (LK.config.getPreferences().notificationsTray === true) {
+                tray.showMessage(title, body)
+            }
         }
 
         function onReloaded(error, resetHosts) {

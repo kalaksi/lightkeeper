@@ -70,14 +70,7 @@ impl NotificationService {
 
     pub fn apply_preferences(&mut self, preferences: &Preferences) {
         let settings = preferences.notifications.clone();
-        let should_run = settings.should_run();
         let settings_changed = settings != self.settings;
-
-        if !should_run {
-            self.stop();
-            self.settings = settings;
-            return;
-        }
 
         if self.event_sender.is_some() && !settings_changed {
             return;
@@ -173,13 +166,11 @@ impl NotificationService {
                 ServiceMessage::Stop => break,
                 ServiceMessage::Event(event) => {
                     let (title, body) = format_notification(&event);
-                    if settings.tray {
-                        let _ = tray_sender.send(UIUpdate::Notification {
-                            title: title.clone(),
-                            body: body.clone(),
-                        });
-                    }
-                    if settings.webhook_enabled && !settings.webhook_url.is_empty() {
+                    let _ = tray_sender.send(UIUpdate::Notification {
+                        title: title.clone(),
+                        body: body.clone(),
+                    });
+                    if settings.outbound_enabled() {
                         deliver_webhook(
                             &agent,
                             &settings,

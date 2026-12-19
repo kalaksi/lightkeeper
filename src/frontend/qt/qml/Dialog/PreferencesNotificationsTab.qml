@@ -71,7 +71,7 @@ Item {
 
                 Label {
                     width: parent.width
-                    text: "Enable notifications"
+                    text: "Enable outbound notifications"
                 }
             }
 
@@ -85,7 +85,6 @@ Item {
 
         RowLayout {
             Layout.fillWidth: true
-            enabled: root.notificationsOn
 
             Column {
                 Layout.fillWidth: true
@@ -114,7 +113,6 @@ Item {
 
         RowLayout {
             Layout.fillWidth: true
-            enabled: root.notificationsOn
 
             Column {
                 Layout.fillWidth: true

@@ -259,7 +259,7 @@ impl ConfigManagerModel {
     }
 
     /// Desktop-only settings always come from the local config: launch prefs (so a remote core can't
-    /// make the desktop run arbitrary commands), status-bar news, and GUI display tweaks.
+    /// make the desktop run arbitrary commands), status-bar news, tray notifications, and GUI display tweaks.
     fn with_local_desktop_preferences(&self, mut main_config: Configuration) -> Configuration {
         match Configuration::read(&self.config_dir) {
             Ok((local_config, _, _)) => {
@@ -271,6 +271,8 @@ impl ConfigManagerModel {
                     preferences.secrets_backend = Self::sanitize_local_secrets_backend(
                         &local_config.preferences.secrets_backend,
                     );
+                    preferences.notifications.tray = local_config.preferences.notifications.tray;
+                    preferences.show_monitor_notifications = local_config.preferences.notifications.tray;
                 }
                 main_config.display_options.auto_expand_categories =
                     local_config.display_options.auto_expand_categories;
@@ -283,6 +285,8 @@ impl ConfigManagerModel {
                 preferences.terminal = configuration::INTERNAL.to_string();
                 preferences.terminal_args = Vec::new();
                 preferences.secrets_backend = configuration::Preferences::default_secrets_backend();
+                preferences.notifications.tray = true;
+                preferences.show_monitor_notifications = true;
                 main_config.display_options.auto_expand_categories = Vec::new();
                 // News is desktop-only; never keep a remote core's news settings.
                 main_config.news = configuration::NewsConfig::default();
@@ -366,6 +370,8 @@ impl ConfigManagerModel {
             local_config.preferences.secrets_backend = self.main_config.preferences.secrets_backend.clone();
             local_config.preferences.terminal = self.main_config.preferences.terminal.clone();
             local_config.preferences.terminal_args = self.main_config.preferences.terminal_args.clone();
+            local_config.preferences.notifications.tray = self.main_config.preferences.notifications.tray;
+            local_config.preferences.show_monitor_notifications = self.main_config.preferences.notifications.tray;
             local_config.display_options.auto_expand_categories =
                 self.main_config.display_options.auto_expand_categories.clone();
             Configuration::write_main_config(&self.config_dir, &local_config)

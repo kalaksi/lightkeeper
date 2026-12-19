@@ -127,9 +127,10 @@ impl Preferences {
 #[derive(Serialize, Debug, Deserialize, Clone, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct NotificationPreferences {
-    /// Master switch. On by default; service thread starts only when enabled with a destination.
+    /// Outbound master switch. On by default. Desktop tray is a GUI-local setting.
     #[serde(default = "DisplayOptions::default_to_true")]
     pub enabled: bool,
+    /// Desktop tray notification. Stored in the local GUI config; core ignores this.
     #[serde(default = "DisplayOptions::default_to_true")]
     pub tray: bool,
     #[serde(default)]
@@ -148,8 +149,8 @@ impl NotificationPreferences {
         String::from("Warning")
     }
 
-    pub fn should_run(&self) -> bool {
-        self.enabled && (self.tray || (self.webhook_enabled && !self.webhook_url.is_empty()))
+    pub fn outbound_enabled(&self) -> bool {
+        self.enabled && self.webhook_enabled && !self.webhook_url.is_empty()
     }
 }
 
@@ -645,7 +646,8 @@ impl Configuration {
 
         let mut main_config = serde_yaml::from_str::<Configuration>(config_contents.as_str())
             .map_err(|error| io::Error::new(io::ErrorKind::Other, error.to_string()))?;
-        Self::migrate_legacy_notification_preferences(config_contents.as_str(), &mut main_config);
+        let migrated_notifications =
+            Self::migrate_legacy_notification_preferences(config_contents.as_str(), &mut main_config);
 
         // Display options like chart_categories are app defaults and omitted from config files.
         Self::apply_builtin_display_options(&mut main_config);
@@ -660,16 +662,20 @@ impl Configuration {
         let mut all_groups = serde_yaml::from_str::<Groups>(groups_contents.as_str())
             .map_err(|error| io::Error::new(io::ErrorKind::Other, error.to_string()))?;
 
-        if Self::is_schema_outdated(main_config.schema_version) {
+        let schema_outdated = Self::is_schema_outdated(main_config.schema_version);
+        if schema_outdated {
             Self::upgrade_schema(&mut main_config, &mut all_groups);
-
+        }
+        if migrated_notifications || schema_outdated {
             // If writes fail, log errors but continue with the in-memory upgrade.
             let config_dir_string = config_dir.to_string_lossy().into_owned();
             if let Err(error) = Self::write_main_config(&config_dir_string, &main_config) {
                 log::error!("Failed to write main configuration after schema upgrade: {}", error);
             }
-            if let Err(error) = Self::write_groups_config(&config_dir_string, &all_groups) {
-                log::error!("Failed to write groups configuration after schema upgrade: {}", error);
+            if schema_outdated {
+                if let Err(error) = Self::write_groups_config(&config_dir_string, &all_groups) {
+                    log::error!("Failed to write groups configuration after schema upgrade: {}", error);
+                }
             }
         }
 
@@ -899,9 +905,9 @@ impl Configuration {
     /// Pre-v1 configs stored tray alerts in `show_monitor_notifications` and had no `notifications` block.
     /// Older notification configs used a non-empty webhook URL as the enable switch.
     #[cfg(any(feature = "gui", feature = "core"))]
-    fn migrate_legacy_notification_preferences(config_contents: &str, main_config: &mut Configuration) {
+    fn migrate_legacy_notification_preferences(config_contents: &str, main_config: &mut Configuration) -> bool {
         let Ok(root) = serde_yaml::from_str::<serde_yaml::Value>(config_contents) else {
-            return;
+            return false;
         };
         let notifications = root
             .get("preferences")
@@ -909,14 +915,16 @@ impl Configuration {
         if notifications.is_none() {
             main_config.preferences.notifications.enabled = true;
             main_config.preferences.notifications.tray = main_config.preferences.show_monitor_notifications;
-            return;
+            return true;
         }
         let has_webhook_enabled = notifications
             .and_then(|settings| settings.get("webhook_enabled"))
             .is_some();
         if !has_webhook_enabled && !main_config.preferences.notifications.webhook_url.is_empty() {
             main_config.preferences.notifications.webhook_enabled = true;
+            return true;
         }
+        false
     }
 
     /// Rewrites `[host]:22` entries in known_hosts to plain `host` format
