@@ -444,7 +444,6 @@ impl CommandHandler {
 
         let (address, ssh, agent_public_key_path, identity_agent) = self.remote_shell_ssh_plan(&host)?;
         Ok(RemoteShellPlan {
-            local_on_core: false,
             address,
             ssh,
             agent_public_key_path,
@@ -468,7 +467,6 @@ impl CommandHandler {
         remote_command.push(remote_file_path.to_string());
 
         Ok(RemoteShellPlan {
-            local_on_core: false,
             address,
             ssh,
             agent_public_key_path,
@@ -1068,10 +1066,6 @@ impl CommandHandler {
 /// Assembles an interactive shell/editor command from plan data. Always uses desktop-owned `ssh`;
 /// the plan only supplies connection data and remote argv.
 pub fn shell_command_from_plan(plan: &RemoteShellPlan) -> Result<ShellCommand, LkError> {
-    if plan.local_on_core {
-        return Err(LkError::other("Local-on-core shell plans are not supported"));
-    }
-
     // ssh takes the host as its own argv; bare or bracketed IPv6 are both fine.
     let address_ok =
         string_validation::is_hostname(&plan.address) || string_validation::is_ip_address(&plan.address);

@@ -42,7 +42,7 @@ pub struct CoreConnectionStatus {
     /// Received in handshake and secret store action results.
     pub secret_store_status: Option<SecretStoreStatus>,
     /// False when this desktop is a read-only observer on a multi-client core.
-    /// Defaults to true until `SessionAccess` says otherwise (or on older cores).
+    /// Defaults to true until `SessionAccess` says otherwise.
     pub writable: bool,
 }
 

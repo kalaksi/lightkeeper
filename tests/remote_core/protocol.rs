@@ -293,7 +293,6 @@ fn remote_shell_plan_result_server_roundtrip() {
     let message = ServerMessage::RemoteShellPlanResult {
         request_id: 4,
         plan: RemoteShellPlan {
-            local_on_core: false,
             address: String::from("127.0.0.1"),
             ssh: RsyncSsh::new(&HashMap::new()),
             agent_public_key_path: None,

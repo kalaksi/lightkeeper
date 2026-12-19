@@ -99,7 +99,6 @@ fn desktop_rsync_rejects_malicious_plan() {
 
 fn shell_plan() -> RemoteShellPlan {
     RemoteShellPlan {
-        local_on_core: false,
         address: String::from("host"),
         ssh: RsyncSsh {
             username: String::from("user"),
@@ -130,10 +129,6 @@ fn desktop_shell_rejects_malicious_plan() {
 
     let mut plan = shell_plan();
     plan.ssh.username = String::from("--option");
-    assert!(build_desktop_shell_command(&profile, &plan).is_err());
-
-    let mut plan = shell_plan();
-    plan.local_on_core = true;
     assert!(build_desktop_shell_command(&profile, &plan).is_err());
 }
 

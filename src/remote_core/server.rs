@@ -27,10 +27,7 @@ use crate::remote_core::protocol::{
     RemoteErrorCode,
     SecretStoreAction,
     ServerMessage,
-    LICENSE_STATUS_MINOR,
-    NOTIFICATION_MINOR,
     PROTOCOL_VERSION,
-    SESSION_ACCESS_MINOR,
 };
 use crate::remote_core::runtime::CoreRuntime;
 use crate::remote_core::session::RemoteSession;
@@ -51,11 +48,6 @@ use crate::remote_core::update_router::{
     UpdateRecipients,
 };
 use crate::secrets_manager::{self, SecretStoreStatus};
-
-/// Minor that introduced `GetMcpCapabilities` (kept if `PROTOCOL_MINOR` moves on).
-const GET_MCP_CAPABILITIES_MINOR: u8 = 20;
-/// Minor that introduced `GetMcpHostStatus`.
-const GET_MCP_HOST_STATUS_MINOR: u8 = 21;
 
 pub struct IncomingClient {
     pub stream: UnixStream,
@@ -311,7 +303,7 @@ fn admit_connected_client(
         protocol_version: negotiated_version,
         secret_store_status: runtime.secret_store.status()?,
     })?;
-    if role == SessionRole::Full && protocol_minor(negotiated_version) >= SESSION_ACCESS_MINOR {
+    if role == SessionRole::Full {
         session.send_message(&ServerMessage::SessionAccess { writable })?;
     }
 
@@ -323,9 +315,7 @@ fn admit_connected_client(
         let (hosts_secs_left, certs_secs_left) = runtime.core.monitor_manager.timers_secs_left();
         session.send_message(&ServerMessage::Timers { hosts_secs_left, certs_secs_left })?;
         if let Some((status, expiry)) = runtime.license_status() {
-            if protocol_minor(negotiated_version) >= LICENSE_STATUS_MINOR {
-                session.send_message(&ServerMessage::LicenseStatus { status, expiry })?;
-            }
+            session.send_message(&ServerMessage::LicenseStatus { status, expiry })?;
         }
     }
 
@@ -402,16 +392,6 @@ fn dispatch_update(runtime: &CoreRuntime, registry: &mut SessionRegistry, update
                 else {
                     continue;
                 };
-                if matches!(&message, ServerMessage::LicenseStatus { .. })
-                    && protocol_minor(registered.negotiated_version) < LICENSE_STATUS_MINOR
-                {
-                    continue;
-                }
-                if matches!(&message, ServerMessage::Notification { .. })
-                    && protocol_minor(registered.negotiated_version) < NOTIFICATION_MINOR
-                {
-                    continue;
-                }
                 if matches!(&message, ServerMessage::Error { .. }) {
                     log::error!("Stopping client sessions after a fatal core error");
                 }
@@ -575,7 +555,7 @@ fn handle_one_client_message(
     client_id: u64,
     message: ClientMessage,
 ) -> Result<bool, LkError> {
-    let (writable, negotiated_version, role) = (registered.writable, registered.negotiated_version, registered.role);
+    let (writable, role) = (registered.writable, registered.role);
     let session = &mut registered.session;
     let mut authorized = authorize(runtime, role, client_id, writable, &registry.invocation_ownership, &message);
     if authorized.is_ok() && role == SessionRole::Mcp && mcp_rate_limited(&mut registered.recent_actions, &message) {
@@ -585,17 +565,11 @@ fn handle_one_client_message(
         });
     }
     if let Err(denial) = authorized {
-        let code = if denial.code == RemoteErrorCode::ReadOnly && protocol_minor(negotiated_version) < SESSION_ACCESS_MINOR {
-            RemoteErrorCode::InvalidRequest
-        }
-        else {
-            denial.code
-        };
         if let Some(request_id) = client_message_request_id(&message) {
-            session.send_request_error(request_id, code, denial.detail)?;
+            session.send_request_error(request_id, denial.code, denial.detail)?;
         }
         else {
-            session.send_error(code, denial.detail)?;
+            session.send_error(denial.code, denial.detail)?;
         }
         return Ok(true);
     }
@@ -1089,39 +1063,13 @@ fn handle_one_client_message(
             }
         },
         ClientMessage::GetMcpCapabilities { request_id } => {
-            if protocol_minor(negotiated_version) < GET_MCP_CAPABILITIES_MINOR {
-                session.send_request_error(
-                    request_id,
-                    RemoteErrorCode::InvalidRequest,
-                    format!(
-                        "GetMcpCapabilities requires protocol 0.{}; negotiated {}.{}",
-                        GET_MCP_CAPABILITIES_MINOR,
-                        protocol_major(negotiated_version),
-                        protocol_minor(negotiated_version),
-                    ),
-                )?;
-            }
-            else {
-                session.send_message(&ServerMessage::McpCapabilities {
-                    request_id,
-                    capabilities: runtime.mcp_capabilities(),
-                })?;
-            }
+            session.send_message(&ServerMessage::McpCapabilities {
+                request_id,
+                capabilities: runtime.mcp_capabilities(),
+            })?;
         }
         ClientMessage::GetMcpHostStatus { request_id, host_id } => {
-            if protocol_minor(negotiated_version) < GET_MCP_HOST_STATUS_MINOR {
-                session.send_request_error(
-                    request_id,
-                    RemoteErrorCode::InvalidRequest,
-                    format!(
-                        "GetMcpHostStatus requires protocol 0.{}; negotiated {}.{}",
-                        GET_MCP_HOST_STATUS_MINOR,
-                        protocol_major(negotiated_version),
-                        protocol_minor(negotiated_version),
-                    ),
-                )?;
-            }
-            else if let Some(status) = runtime.mcp_host_status(&host_id) {
+            if let Some(status) = runtime.mcp_host_status(&host_id) {
                 session.send_message(&ServerMessage::McpHostStatus { request_id, status })?;
             }
             else {

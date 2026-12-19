@@ -873,7 +873,7 @@ impl RemoteCoreClient {
             Ok((secret_store_status, _negotiated_version)) => {
                 let mut status = self.status.lock().unwrap();
                 status.secret_store_status = Some(secret_store_status);
-                // Assume writable until SessionAccess arrives (or on older cores without that message).
+                // Assume writable until SessionAccess arrives.
                 status.writable = true;
             }
             Err(error) => return Err(self.set_handshake_failed(error)),

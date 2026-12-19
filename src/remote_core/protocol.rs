@@ -27,12 +27,6 @@ pub const PROTOCOL_MINOR: u8 = 0;
 /// Oldest `PROTOCOL_MAJOR` minor the desktop still speaks when downgrading to older cores.
 pub const PROTOCOL_MINOR_MIN: u8 = 0;
 pub const PROTOCOL_VERSION: u16 = protocol_version(PROTOCOL_MAJOR, PROTOCOL_MINOR);
-/// Minor that speaks `SessionAccess` / `ReadOnly` (append-only wire additions).
-pub const SESSION_ACCESS_MINOR: u8 = 20;
-/// Minor that speaks `ServerMessage::LicenseStatus`.
-pub const LICENSE_STATUS_MINOR: u8 = 24;
-/// Minor that speaks `ServerMessage::Notification`.
-pub const NOTIFICATION_MINOR: u8 = 25;
 pub const MAX_FRAME_SIZE: usize = 16 * 1024 * 1024;
 
 pub const fn protocol_version(major: u8, minor: u8) -> u16 {
@@ -398,8 +392,8 @@ pub enum ServerMessage {
         request_id: u64,
         plan: FileTransferPlan,
     },
-    /// First GUI is writable; later GUIs are read-only observers (`SESSION_ACCESS_MINOR`+).
-    /// Separate from Connect so minor 19 stays wire-compatible; drop after next major folds it in.
+    /// First GUI is writable; later GUIs are read-only observers.
+    /// Separate from Connect for historical reasons; drop after next major folds it in.
     SessionAccess {
         writable: bool,
     },
@@ -413,12 +407,12 @@ pub enum ServerMessage {
     },
     /// Compact owned invocation result for MCP (GUI still uses `HostUpdate`; may migrate later).
     InvocationEvent(InvocationEvent),
-    /// License status and expiry as reported by lmserver (`LICENSE_STATUS_MINOR`+). Sent on connect and on change.
+    /// License status and expiry as reported by lmserver. Sent on connect and on change.
     LicenseStatus {
         status: LicenseStatus,
         expiry: i64,
     },
-    /// Desktop notification fan-out (`NOTIFICATION_MINOR`+). Append-only so older minors keep prior discriminants.
+    /// Desktop notification fan-out.
     Notification {
         title: String,
         body: String,
@@ -429,9 +423,6 @@ pub enum ServerMessage {
 /// Only plain data is sent so the desktop builds (and validates) all commands itself.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct RemoteShellPlan {
-    /// Kept for wire compatibility. Formerly ran `bash -c` on the core host; desktop now rejects plans setting it.
-    // TODO: remove when PROTOCOL_MINOR_MIN moves past 19.
-    pub local_on_core: bool,
     pub address: String,
     pub ssh: RsyncSsh,
     /// When set with no private key, desktop uses IdentitiesOnly + this agent public key path.
