@@ -153,6 +153,57 @@ fn gui_and_mcp_can_connect_together() {
 }
 
 #[test]
+fn two_mcp_clients_can_connect_together() {
+    let _ = env_logger::Builder::from_default_env().is_test(true).try_init();
+
+    let (mut runtime, host_id) = mcp_enabled_runtime("phase-b-two-mcp");
+    let (mut mcp_a, mcp_a_server) = UnixStream::pair().unwrap();
+    let (mut mcp_b, mcp_b_server) = UnixStream::pair().unwrap();
+
+    let client_thread = thread::spawn(move || {
+        handshake_mcp(&mut mcp_a);
+        handshake_mcp(&mut mcp_b);
+
+        write_message(&mut mcp_a, &ClientMessage::GetMcpCapabilities { request_id: 1 }).unwrap();
+        match wait_for_server_message(&mut mcp_a) {
+            ServerMessage::McpCapabilities {
+                request_id: 1,
+                capabilities,
+            } => {
+                assert!(capabilities.enabled);
+                assert!(capabilities.hosts.iter().any(|host| host.host_id == host_id));
+            }
+            other => panic!("expected McpCapabilities, got {:?}", std::mem::discriminant(&other)),
+        }
+
+        write_message(&mut mcp_b, &ClientMessage::GetMcpCapabilities { request_id: 2 }).unwrap();
+        match wait_for_server_message(&mut mcp_b) {
+            ServerMessage::McpCapabilities {
+                request_id: 2,
+                capabilities,
+            } => {
+                assert!(capabilities.enabled);
+                assert!(capabilities.hosts.iter().any(|host| host.host_id == host_id));
+            }
+            other => panic!("expected McpCapabilities, got {:?}", std::mem::discriminant(&other)),
+        }
+
+        disconnect_drain(&mut mcp_a);
+        disconnect_drain(&mut mcp_b);
+    });
+
+    run_clients_for_test_as(
+        &mut runtime,
+        vec![
+            (mcp_a_server, SessionRole::Mcp),
+            (mcp_b_server, SessionRole::Mcp),
+        ],
+    )
+    .unwrap();
+    client_thread.join().unwrap();
+}
+
+#[test]
 fn mcp_update_stream_skips_host_and_filters_invocation_events() {
     let (runtime, host_id) = mcp_enabled_runtime("phase-b-redact");
     let mut hosts = runtime.applied_config.1.clone();

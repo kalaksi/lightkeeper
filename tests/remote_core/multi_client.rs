@@ -177,11 +177,15 @@ fn client_past_limit_gets_busy() {
 fn gui_and_mcp_clients_use_separate_slot_limits() {
     let slots = lightkeeper::remote_core::session_registry::ClientSlots::new();
     assert!(slots.try_acquire(SessionRole::Full));
-    assert!(slots.try_acquire(SessionRole::Mcp));
+    for index in 0..lightkeeper::remote_core::session_registry::MAX_MCP_CLIENTS {
+        assert!(slots.try_acquire(SessionRole::Mcp));
+        assert_eq!(slots.active_count(SessionRole::Mcp), index + 1);
+    }
     assert_eq!(slots.active_count(SessionRole::Full), 1);
-    assert_eq!(slots.active_count(SessionRole::Mcp), 1);
-    // Only one MCP client is allowed.
+    // MCP clients past the cap are rejected without taking a GUI slot.
     assert!(!slots.try_acquire(SessionRole::Mcp));
     slots.release(SessionRole::Full);
-    slots.release(SessionRole::Mcp);
+    for _ in 0..lightkeeper::remote_core::session_registry::MAX_MCP_CLIENTS {
+        slots.release(SessionRole::Mcp);
+    }
 }

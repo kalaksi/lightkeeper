@@ -204,7 +204,7 @@ Host access can be limited to read-only operations or to specific modules per-ho
 
 MCP currently requires a running standalone `lightkeeper-core`, either on the same machine as the MCP client
 or on another host. The backend embedded in the desktop app does not expose `mcp.sock` yet.
-See [doc/lightkeeper-mcp.md](doc/lightkeeper-mcp.md) for setup.
+Core currently accepts up to 8 MCP clients at once. See [doc/lightkeeper-mcp.md](doc/lightkeeper-mcp.md) for setup.
 
 # Debug logging
 Log levels are controlled with environment variable `RUST_LOG`, so use `RUST_LOG=debug`.

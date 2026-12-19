@@ -13,7 +13,7 @@ use crate::remote_core::session::RemoteSession;
 use crate::remote_core::session_role::SessionRole;
 
 pub const MAX_GUI_CLIENTS: usize = 8;
-pub const MAX_MCP_CLIENTS: usize = 1;
+pub const MAX_MCP_CLIENTS: usize = 8;
 
 /// Per-role concurrent client counters (GUI and MCP do not share a limit).
 pub struct ClientSlots {
