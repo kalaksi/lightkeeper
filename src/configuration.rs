@@ -127,11 +127,13 @@ impl Preferences {
 #[derive(Serialize, Debug, Deserialize, Clone, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct NotificationPreferences {
-    /// Master switch. Off by default; service thread starts only when enabled with a destination.
-    #[serde(default)]
+    /// Master switch. On by default; service thread starts only when enabled with a destination.
+    #[serde(default = "DisplayOptions::default_to_true")]
     pub enabled: bool,
-    #[serde(default)]
+    #[serde(default = "DisplayOptions::default_to_true")]
     pub tray: bool,
+    #[serde(default)]
+    pub webhook_enabled: bool,
     #[serde(default)]
     pub webhook_url: String,
     #[serde(default)]
@@ -147,15 +149,16 @@ impl NotificationPreferences {
     }
 
     pub fn should_run(&self) -> bool {
-        self.enabled && (self.tray || !self.webhook_url.is_empty())
+        self.enabled && (self.tray || (self.webhook_enabled && !self.webhook_url.is_empty()))
     }
 }
 
 impl Default for NotificationPreferences {
     fn default() -> Self {
         Self {
-            enabled: false,
-            tray: false,
+            enabled: true,
+            tray: true,
+            webhook_enabled: false,
             webhook_url: String::new(),
             webhook_secret: String::new(),
             min_criticality: Self::default_min_criticality(),
@@ -330,7 +333,7 @@ pub struct Preferences {
     #[serde(default = "DisplayOptions::default_to_true")]
     pub close_to_tray: bool,
     /// Obsolete for UI; mirrored from `notifications.tray` when saving. Kept for older configs.
-    #[serde(default)]
+    #[serde(default = "DisplayOptions::default_to_true")]
     pub show_monitor_notifications: bool,
     #[serde(default)]
     pub notifications: NotificationPreferences,
@@ -642,6 +645,7 @@ impl Configuration {
 
         let mut main_config = serde_yaml::from_str::<Configuration>(config_contents.as_str())
             .map_err(|error| io::Error::new(io::ErrorKind::Other, error.to_string()))?;
+        Self::migrate_legacy_notification_preferences(config_contents.as_str(), &mut main_config);
 
         // Display options like chart_categories are app defaults and omitted from config files.
         Self::apply_builtin_display_options(&mut main_config);
@@ -890,6 +894,29 @@ impl Configuration {
         }
 
         result
+    }
+
+    /// Pre-v1 configs stored tray alerts in `show_monitor_notifications` and had no `notifications` block.
+    /// Older notification configs used a non-empty webhook URL as the enable switch.
+    #[cfg(any(feature = "gui", feature = "core"))]
+    fn migrate_legacy_notification_preferences(config_contents: &str, main_config: &mut Configuration) {
+        let Ok(root) = serde_yaml::from_str::<serde_yaml::Value>(config_contents) else {
+            return;
+        };
+        let notifications = root
+            .get("preferences")
+            .and_then(|preferences| preferences.get("notifications"));
+        if notifications.is_none() {
+            main_config.preferences.notifications.enabled = true;
+            main_config.preferences.notifications.tray = main_config.preferences.show_monitor_notifications;
+            return;
+        }
+        let has_webhook_enabled = notifications
+            .and_then(|settings| settings.get("webhook_enabled"))
+            .is_some();
+        if !has_webhook_enabled && !main_config.preferences.notifications.webhook_url.is_empty() {
+            main_config.preferences.notifications.webhook_enabled = true;
+        }
     }
 
     /// Rewrites `[host]:22` entries in known_hosts to plain `host` format

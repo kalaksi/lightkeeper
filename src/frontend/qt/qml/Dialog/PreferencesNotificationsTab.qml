@@ -17,23 +17,28 @@ import "../StyleOverride"
 Item {
     id: root
 
-    property bool enabledNotifications: false
-    property bool trayEnabled: false
+    property bool enabledNotifications: true
+    property bool trayEnabled: true
+    property bool webhookEnabled: false
     property string webhookUrl: ""
     property string webhookSecret: ""
     property string minCriticality: "Warning"
     property bool _loadingUi: false
+    readonly property bool notificationsOn: enableNotificationsBox.checkState === Qt.Checked
+    readonly property bool webhookEditable: root.notificationsOn && webhookEnableBox.checkState === Qt.Checked
 
     function loadFromConfig() {
         root._loadingUi = true
         let preferences = LK.config.getPreferences()
         root.enabledNotifications = !!preferences.notificationsEnabled
         root.trayEnabled = !!preferences.notificationsTray
+        root.webhookEnabled = !!preferences.notificationsWebhookEnabled
         root.webhookUrl = preferences.notificationsWebhookUrl || ""
         root.webhookSecret = preferences.notificationsWebhookSecret || ""
         root.minCriticality = preferences.notificationsMinCriticality || "Warning"
         enableNotificationsBox.checkState = root.enabledNotifications ? Qt.Checked : Qt.Unchecked
         trayBox.checkState = root.trayEnabled ? Qt.Checked : Qt.Unchecked
+        webhookEnableBox.checkState = root.webhookEnabled ? Qt.Checked : Qt.Unchecked
         webhookUrlField.text = root.webhookUrl
         webhookSecretField.text = root.webhookSecret
         let criticalityIndex = Math.max(0, minCriticalityCombo.indexOfValue(root.minCriticality))
@@ -46,6 +51,7 @@ Item {
     function applyToPreferences(preferences) {
         preferences.notificationsEnabled = enableNotificationsBox.checkState === Qt.Checked
         preferences.notificationsTray = trayBox.checkState === Qt.Checked
+        preferences.notificationsWebhookEnabled = webhookEnableBox.checkState === Qt.Checked
         preferences.notificationsWebhookUrl = webhookUrlField.text.trim()
         preferences.notificationsWebhookSecret = webhookSecretField.text
         preferences.notificationsMinCriticality = minCriticalityCombo.currentValue || "Warning"
@@ -67,13 +73,6 @@ Item {
                     width: parent.width
                     text: "Enable notifications"
                 }
-
-                SmallText {
-                    width: parent.width
-                    text: "Off by default. Starts the notification service when enabled with at least one destination."
-                    color: Theme.textColorDark
-                    wrapMode: Text.WordWrap
-                }
             }
 
             CheckBox {
@@ -86,7 +85,7 @@ Item {
 
         RowLayout {
             Layout.fillWidth: true
-            enabled: enableNotificationsBox.checkState === Qt.Checked
+            enabled: root.notificationsOn
 
             Column {
                 Layout.fillWidth: true
@@ -94,7 +93,7 @@ Item {
 
                 Label {
                     width: parent.width
-                    text: "Desktop tray"
+                    text: "Desktop tray notification"
                 }
 
                 SmallText {
@@ -115,7 +114,7 @@ Item {
 
         RowLayout {
             Layout.fillWidth: true
-            enabled: enableNotificationsBox.checkState === Qt.Checked
+            enabled: root.notificationsOn
 
             Column {
                 Layout.fillWidth: true
@@ -142,33 +141,44 @@ Item {
             }
         }
 
-        ColumnLayout {
+        RowLayout {
             Layout.fillWidth: true
-            enabled: enableNotificationsBox.checkState === Qt.Checked
-            spacing: Theme.spacingNormal
+            enabled: root.notificationsOn
 
-            Label {
+            Column {
                 Layout.fillWidth: true
-                text: "Webhook URL"
+                Layout.alignment: Qt.AlignVCenter
+
+                Label {
+                    width: parent.width
+                    text: "Webhook URL"
+                }
+
+                SmallText {
+                    width: parent.width
+                    text: "HTTPS endpoint for alert JSON (Slack/Discord Incoming Webhooks, Hookshot, n8n, custom bots)."
+                    color: Theme.textColorDark
+                    wrapMode: Text.WordWrap
+                }
             }
 
-            SmallText {
-                Layout.fillWidth: true
-                text: "HTTPS endpoint for alert JSON (Slack/Discord Incoming Webhooks, Hookshot, n8n, custom bots)."
-                color: Theme.textColorDark
-                wrapMode: Text.WordWrap
-            }
+            CheckBox {
+                id: webhookEnableBox
+                checkState: root.webhookEnabled ? Qt.Checked : Qt.Unchecked
 
-            TextField {
-                id: webhookUrlField
-                Layout.fillWidth: true
-                placeholderText: "https://example.com/hooks/..."
+                Layout.leftMargin: root.width * 0.30
             }
+        }
+
+        TextField {
+            id: webhookUrlField
+            Layout.fillWidth: true
+            readOnly: !root.webhookEditable
+            placeholderText: "https://example.com/hooks/..."
         }
 
         ColumnLayout {
             Layout.fillWidth: true
-            enabled: enableNotificationsBox.checkState === Qt.Checked
             spacing: Theme.spacingNormal
 
             Label {
@@ -186,6 +196,7 @@ Item {
             TextField {
                 id: webhookSecretField
                 Layout.fillWidth: true
+                readOnly: !root.webhookEditable
                 echoMode: TextInput.Password
                 placeholderText: "optional"
             }

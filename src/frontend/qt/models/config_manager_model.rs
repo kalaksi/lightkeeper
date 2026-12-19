@@ -431,6 +431,10 @@ impl ConfigManagerModel {
         );
         preferences.insert("notificationsTray".into(), self.main_config.preferences.notifications.tray.into());
         preferences.insert(
+            "notificationsWebhookEnabled".into(),
+            self.main_config.preferences.notifications.webhook_enabled.into(),
+        );
+        preferences.insert(
             "notificationsWebhookUrl".into(),
             QString::from(self.main_config.preferences.notifications.webhook_url.clone()).into(),
         );
@@ -488,9 +492,11 @@ impl ConfigManagerModel {
         self.apply_preference_restrictions();
         self.main_config.preferences.close_to_tray = preferences.value("closeToTray".into(), true.into()).to_bool();
         self.main_config.preferences.notifications.enabled =
-            preferences.value("notificationsEnabled".into(), false.into()).to_bool();
+            preferences.value("notificationsEnabled".into(), true.into()).to_bool();
         self.main_config.preferences.notifications.tray =
-            preferences.value("notificationsTray".into(), false.into()).to_bool();
+            preferences.value("notificationsTray".into(), true.into()).to_bool();
+        self.main_config.preferences.notifications.webhook_enabled =
+            preferences.value("notificationsWebhookEnabled".into(), false.into()).to_bool();
         self.main_config.preferences.notifications.webhook_url = preferences
             .value("notificationsWebhookUrl".into(), QString::from("").into())
             .to_qbytearray()

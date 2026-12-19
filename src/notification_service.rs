@@ -179,7 +179,7 @@ impl NotificationService {
                             body: body.clone(),
                         });
                     }
-                    if !settings.webhook_url.is_empty() {
+                    if settings.webhook_enabled && !settings.webhook_url.is_empty() {
                         deliver_webhook(
                             &agent,
                             &settings,
