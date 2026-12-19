@@ -41,7 +41,7 @@ pub struct CoreConnectionStatus {
     pub gui_outdated: bool,
     /// Received in handshake and secret store action results.
     pub secret_store_status: Option<SecretStoreStatus>,
-    /// False when this desktop is a read-only observer on a multi-client core.
+    /// False when this desktop is an observer on a multi-client core (query and refresh only).
     /// Set from the core's `Connect` reply.
     pub writable: bool,
 }

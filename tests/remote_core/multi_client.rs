@@ -81,7 +81,7 @@ fn two_clients_can_connect() {
 }
 
 #[test]
-fn read_only_client_cannot_mutate() {
+fn observer_client_can_refresh_but_cannot_mutate() {
     let _ = env_logger::Builder::from_default_env().is_test(true).try_init();
 
     let config_dir = crate::unique_target_dir("multi-client-readonly");
@@ -106,8 +106,23 @@ fn read_only_client_cannot_mutate() {
         )
         .unwrap();
         match wait_for_server_message(&mut client2) {
+            ServerMessage::Ack { request_id: 1 } => {}
+            other => panic!("expected Ack, got {:?}", std::mem::discriminant(&other)),
+        }
+
+        write_message(
+            &mut client2,
+            &ClientMessage::ExecuteCommand {
+                request_id: 2,
+                host_id: String::from("localhost"),
+                command_id: String::from("uptime"),
+                parameters: Vec::new(),
+            },
+        )
+        .unwrap();
+        match wait_for_server_message(&mut client2) {
             ServerMessage::Error {
-                request_id: Some(1),
+                request_id: Some(2),
                 code: RemoteErrorCode::ReadOnly,
                 ..
             } => {}
@@ -117,12 +132,12 @@ fn read_only_client_cannot_mutate() {
         write_message(
             &mut client2,
             &ClientMessage::GetConfig {
-                request_id: 2,
+                request_id: 3,
             },
         )
         .unwrap();
         match wait_for_server_message(&mut client2) {
-            ServerMessage::Config { request_id: 2, .. } => {}
+            ServerMessage::Config { request_id: 3, .. } => {}
             other => panic!("expected Config, got {:?}", std::mem::discriminant(&other)),
         }
 

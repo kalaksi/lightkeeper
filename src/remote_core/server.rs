@@ -635,7 +635,8 @@ fn handle_one_client_message(
             session.send_message(&ServerMessage::Ack { request_id })?;
         }
         ClientMessage::InterruptInvocation { request_id, invocation_id } => {
-            // Full: any invocation. MCP: only own (checked in authorize).
+            // Intentional: a writable GUI may interrupt any invocation, including another GUI or MCP session.
+            // MCP may only interrupt its own (checked in authorize).
             runtime.core.command_handler.interrupt_invocation(invocation_id);
             session.send_message(&ServerMessage::Ack { request_id })?;
         }

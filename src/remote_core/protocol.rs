@@ -281,7 +281,7 @@ pub enum ServerMessage {
     Connect {
         protocol_version: u16,
         secret_store_status: SecretStoreStatus,
-        /// First GUI is writable; later GUIs are read-only observers.
+        /// First GUI holds write access; later GUIs may observe and refresh.
         writable: bool,
     },
     ExecuteCommand {

@@ -17,7 +17,8 @@ pub struct AuthorizeDenial {
     pub detail: String,
 }
 
-/// Single entry point before dispatch. Full sessions use desktop writable; MCP uses policy.
+/// Single entry point before dispatch. Full sessions: observers may query and refresh; writes need writable.
+/// MCP uses policy.
 pub fn authorize(
     runtime: &CoreRuntime,
     role: SessionRole,
@@ -33,6 +34,8 @@ pub fn authorize(
 }
 
 fn authorize_full(writable: bool, message: &ClientMessage) -> Result<(), AuthorizeDenial> {
+    // Observer GUIs may query and refresh. Writes stay on the writable session.
+    // Intentional: a writable GUI may interrupt any invocation. Observer GUIs cannot interrupt.
     if !writable && client_message_is_mutating(message) {
         return Err(AuthorizeDenial {
             code: RemoteErrorCode::ReadOnly,
@@ -196,6 +199,12 @@ fn client_message_is_mutating(message: &ClientMessage) -> bool {
         | ClientMessage::GetAlerts { .. }
         | ClientMessage::GetMcpCapabilities { .. }
         | ClientMessage::GetMcpHostStatus { .. }
+        | ClientMessage::RefreshHostMonitors { .. }
+        | ClientMessage::RefreshPlatformInfo { .. }
+        | ClientMessage::RefreshPlatformInfoAll { .. }
+        | ClientMessage::RefreshMonitorsForCommand { .. }
+        | ClientMessage::RefreshMonitorsOfCategory { .. }
+        | ClientMessage::RefreshCertificateMonitors { .. }
         | ClientMessage::TerminalShellPlan { .. }
         | ClientMessage::RemoteEditorShellPlan { .. }
         | ClientMessage::FileTransferPlan { .. }
@@ -204,12 +213,6 @@ fn client_message_is_mutating(message: &ClientMessage) -> bool {
         | ClientMessage::VerifyHostKey { .. } => false,
         ClientMessage::ExecuteCommand { .. }
         | ClientMessage::InterruptInvocation { .. }
-        | ClientMessage::RefreshHostMonitors { .. }
-        | ClientMessage::RefreshPlatformInfo { .. }
-        | ClientMessage::RefreshPlatformInfoAll { .. }
-        | ClientMessage::RefreshMonitorsForCommand { .. }
-        | ClientMessage::RefreshMonitorsOfCategory { .. }
-        | ClientMessage::RefreshCertificateMonitors { .. }
         | ClientMessage::DownloadEditableFile { .. }
         | ClientMessage::WriteCachedFile { .. }
         | ClientMessage::RemoveCachedFile { .. }
