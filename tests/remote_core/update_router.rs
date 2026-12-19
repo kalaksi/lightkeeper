@@ -10,7 +10,10 @@ use lightkeeper::metrics::lmserver::LMSResponse;
 use lightkeeper::module::command::CommandResult;
 use lightkeeper::module::monitoring::MonitoringData;
 use lightkeeper::remote_core::update_router::{
-    client_should_receive, update_recipients, UpdateRecipients,
+    client_should_receive,
+    host_update_without_private_command_data,
+    update_recipients,
+    UpdateRecipients,
 };
 
 fn sample_monitoring_data() -> MonitoringData {
@@ -63,6 +66,24 @@ fn owned_monitor_update_is_shared() {
         ..HostDisplayData::default()
     });
     assert_eq!(update_recipients(&update, &ownership, &chart, Some(1)), UpdateRecipients::All);
+}
+
+#[test]
+fn observer_host_update_drops_private_command_fields() {
+    let mut data = HostDisplayData {
+        new_command_result: Some((42, CommandResult::default())),
+        confirmation_requests: vec![host_key_confirmation(42)],
+        ..HostDisplayData::default()
+    };
+    data.new_errors.push(lightkeeper::utils::ErrorMessage {
+        criticality: lightkeeper::enums::Criticality::Error,
+        message: String::from("secret output"),
+    });
+
+    let shared = host_update_without_private_command_data(data);
+    assert!(shared.new_command_result.is_none());
+    assert!(shared.confirmation_requests.is_empty());
+    assert!(shared.new_errors.is_empty());
 }
 
 #[test]

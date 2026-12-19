@@ -164,6 +164,7 @@ impl MonitorManager {
                 data_point: Some(DataPoint::pending()),
                 invocation_id: 0,
                 errors: Vec::new(),
+                complete_invocation: true,
             });
 
             // For platform info modules.
@@ -685,6 +686,7 @@ impl MonitorManager {
                 data_point: Some(DataPoint::pending()),
                 invocation_id,
                 errors: Vec::new(),
+                complete_invocation: true,
             }) {
                 log::error!("Failed to send state update: {}", error);
                 panic!("Failed to send state update: {}", error);
@@ -754,6 +756,7 @@ impl MonitorManager {
                 data_point: Some(DataPoint::pending()),
                 invocation_id: current_invocation_id,
                 errors: Vec::new(),
+                complete_invocation: true,
             });
 
             let messages = match get_monitor_connector_messages(&host, &monitor, &DataPoint::empty()) {
@@ -770,6 +773,7 @@ impl MonitorManager {
                             data_point: Some(DataPoint::not_available(&error.message)),
                             errors: Vec::new(),
                             invocation_id: current_invocation_id,
+                            complete_invocation: true,
                         });
                     }
                     else {
@@ -781,6 +785,7 @@ impl MonitorManager {
                             data_point: None,
                             errors: vec![error],
                             invocation_id: current_invocation_id,
+                            complete_invocation: true,
                         });
                     }
 
@@ -805,6 +810,7 @@ impl MonitorManager {
                             .set_source(monitor.get_module_spec().id),
                     ],
                     invocation_id: current_invocation_id,
+                    complete_invocation: true,
                 });
 
                 continue;
@@ -995,6 +1001,7 @@ impl MonitorManager {
                                     data_point: new_data_point,
                                     errors: errors,
                                     invocation_id: response.invocation_id,
+                                    complete_invocation: true,
                                 }) {
                                     log::error!("Failed to send state update: {}", error);
                                     panic!("Failed to send state update: {}", error);
@@ -1013,6 +1020,7 @@ impl MonitorManager {
                                     data_point: Some(DataPoint::not_available(&error1.message)),
                                     errors: Vec::new(),
                                     invocation_id: response.invocation_id,
+                                    complete_invocation: true,
                                 }) {
                                     log::error!("Failed to send state update: {}", error2);
                                     panic!("Failed to send state update: {}", error2);
@@ -1028,6 +1036,7 @@ impl MonitorManager {
                                     data_point: None,
                                     errors: vec![error1],
                                     invocation_id: response.invocation_id,
+                                    complete_invocation: true,
                                 }) {
                                     log::error!("Failed to send state update: {}", error2);
                                     panic!("Failed to send state update: {}", error2);
@@ -1071,6 +1080,11 @@ impl MonitorManager {
                             host
                         });
 
+                    // Sent after the extension result; keep the invocation open until the parent datapoint is stored.
+                    let base_monitor = monitor.get_metadata_self().parent_module
+                        .and_then(|parent| monitors.get(&response.host.name)?.get(&parent.id));
+                    let parent_follows = base_monitor.is_some() && parent_datapoint.is_some();
+
                     if let Err(error) = state_update_sender.send(StateUpdateMessage::Monitor {
                         host_name: response.host.name.clone(),
                         display_options: monitor.get_display_options(),
@@ -1078,14 +1092,12 @@ impl MonitorManager {
                         data_point: new_data_point,
                         errors: errors,
                         invocation_id: response.invocation_id,
+                        complete_invocation: !parent_follows,
                     }) {
                         log::error!("Failed to send state update: {}", error);
                         panic!("Failed to send state update: {}", error);
                     }
 
-                    // Sent after the extension result so the invocation completes with the extension data.
-                    let base_monitor = monitor.get_metadata_self().parent_module
-                        .and_then(|parent| monitors.get(&response.host.name)?.get(&parent.id));
                     if let Some((base_monitor, base_data_point)) = base_monitor.zip(parent_datapoint) {
                         if let Err(error) = state_update_sender.send(StateUpdateMessage::Monitor {
                             host_name: response.host.name.clone(),
@@ -1094,6 +1106,7 @@ impl MonitorManager {
                             data_point: Some(base_data_point),
                             errors: Vec::new(),
                             invocation_id: response.invocation_id,
+                            complete_invocation: true,
                         }) {
                             log::error!("Failed to send state update: {}", error);
                             panic!("Failed to send state update: {}", error);

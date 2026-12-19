@@ -53,6 +53,7 @@ fn monitor_update(
         module_spec: ModuleSpecification::monitor(MONITOR_ID, "0.0.1"),
         data_point,
         errors,
+        complete_invocation: true,
     }
 }
 
@@ -120,6 +121,52 @@ fn monitor_error_only_clears_invocation() {
     assert_eq!(errored.new_errors.len(), 1);
     assert!(errored.new_errors[0].message.contains("boom"));
     assert!(errored.new_monitoring_data.is_none());
+
+    host_manager.stop();
+}
+
+#[test]
+fn extension_result_keeps_invocation_until_parent_is_stored() {
+    let (mut host_manager, state_sender, ui_receiver) = setup();
+
+    state_sender.send(monitor_update(0, Some(DataPoint::pending()), Vec::new())).unwrap();
+    let _ = next_host_update(&ui_receiver);
+
+    state_sender.send(monitor_update(7, Some(DataPoint::pending()), Vec::new())).unwrap();
+    let pending = next_host_update(&ui_receiver);
+    assert!(pending.host_state.monitor_invocations.contains_key(&7));
+
+    let extension_result = DataPoint::value_with_level(String::from("extension"), Criticality::Normal);
+    state_sender
+        .send(StateUpdateMessage::Monitor {
+            invocation_id: 7,
+            host_name: HOST_ID.to_string(),
+            display_options: DisplayOptions {
+                category: String::from("test"),
+                display_text: String::from("Test extension"),
+                ..Default::default()
+            },
+            module_spec: ModuleSpecification::monitor(MONITOR_ID, "0.0.1"),
+            data_point: Some(extension_result),
+            errors: Vec::new(),
+            complete_invocation: false,
+        })
+        .unwrap();
+    let extension = next_host_update(&ui_receiver);
+    assert!(extension.host_state.monitor_invocations.contains_key(&7));
+    assert_eq!(
+        extension.host_state.monitor_data[MONITOR_ID].values.back().unwrap().value,
+        "extension"
+    );
+
+    let parent_result = DataPoint::value_with_level(String::from("parent"), Criticality::Normal);
+    state_sender.send(monitor_update(7, Some(parent_result), Vec::new())).unwrap();
+    let completed = next_host_update(&ui_receiver);
+    assert!(completed.host_state.monitor_invocations.is_empty());
+    assert_eq!(
+        completed.host_state.monitor_data[MONITOR_ID].values.back().unwrap().value,
+        "parent"
+    );
 
     host_manager.stop();
 }

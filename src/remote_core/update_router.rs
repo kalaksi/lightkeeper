@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 
-use crate::frontend::{InvocationEvent, UIUpdate};
+use crate::frontend::{HostDisplayData, InvocationEvent, UIUpdate};
 use crate::remote_core::protocol::{RemoteErrorCode, ServerMessage};
 use crate::remote_core::runtime::CoreRuntime;
 use crate::remote_core::session_role::SessionRole;
@@ -22,6 +22,14 @@ pub enum UpdateRecipients {
     Owner(u64),
     /// No wire message (local-only UIUpdate variants, or private with no owner).
     None,
+}
+
+/// Host snapshot for clients that must not receive another session's command output.
+pub fn host_update_without_private_command_data(mut data: HostDisplayData) -> HostDisplayData {
+    data.new_command_result = None;
+    data.new_errors.clear();
+    data.confirmation_requests.clear();
+    data
 }
 
 /// Maps an update to recipients. Invocation ids and chart ids use separate ownership maps.

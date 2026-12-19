@@ -44,7 +44,12 @@ use crate::remote_core::session_registry::{
 };
 use crate::remote_core::session_role::{client_message_request_id, SessionRole};
 use crate::remote_core::socket;
-use crate::remote_core::update_router::{server_message_for_session, update_recipients, UpdateRecipients};
+use crate::remote_core::update_router::{
+    host_update_without_private_command_data,
+    server_message_for_session,
+    update_recipients,
+    UpdateRecipients,
+};
 use crate::secrets_manager::{self, SecretStoreStatus};
 
 /// Minor that introduced `GetMcpCapabilities` (kept if `PROTOCOL_MINOR` moves on).
@@ -376,6 +381,13 @@ fn forget_delivered_ownership(registry: &mut SessionRegistry, update: &UIUpdate)
 }
 
 fn dispatch_update(runtime: &CoreRuntime, registry: &mut SessionRegistry, update: UIUpdate) -> Result<(), LkError> {
+    // Command output stays owner-only, but other GUIs still need the cleared pending command state.
+    if let UIUpdate::Host(data) = &update {
+        if data.new_command_result.is_some() {
+            return dispatch_command_result_update(runtime, registry, data.clone());
+        }
+    }
+
     let recipients = update_recipients(
         &update,
         &registry.invocation_ownership,
@@ -432,6 +444,50 @@ fn dispatch_update(runtime: &CoreRuntime, registry: &mut SessionRegistry, update
         }
         UpdateRecipients::None => {}
     }
+    Ok(())
+}
+
+fn dispatch_command_result_update(
+    runtime: &CoreRuntime,
+    registry: &SessionRegistry,
+    data: crate::frontend::HostDisplayData,
+) -> Result<(), LkError> {
+    let invocation_id = data.new_command_result.as_ref().map(|(id, _)| *id).unwrap_or(0);
+    let owner_id = registry.invocation_ownership.get(&invocation_id).copied().or_else(|| {
+        if data.confirmation_requests.is_empty() {
+            None
+        }
+        else {
+            registry.writable_client_id()
+        }
+    });
+
+    if let Some(owner_id) = owner_id {
+        if let Some(role) = registry.get(owner_id).map(|registered| registered.role) {
+            if let Some(message) = server_message_for_session(runtime, role, UIUpdate::Host(data.clone())) {
+                if let Some(registered) = registry.get(owner_id) {
+                    if registered.session.send_update(message).is_err() {
+                        let _ = registered.shutdown_stream.shutdown(Shutdown::Both);
+                    }
+                }
+            }
+        }
+    }
+
+    let shared = UIUpdate::Host(host_update_without_private_command_data(data));
+    for (client_id, registered) in registry.sessions() {
+        if Some(*client_id) == owner_id {
+            continue;
+        }
+        let Some(message) = server_message_for_session(runtime, registered.role, shared.clone())
+        else {
+            continue;
+        };
+        if registered.session.send_update(message).is_err() {
+            let _ = registered.shutdown_stream.shutdown(Shutdown::Both);
+        }
+    }
+
     Ok(())
 }
 

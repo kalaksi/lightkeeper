@@ -282,6 +282,7 @@ impl HostManager {
                         module_spec,
                         data_point,
                         errors,
+                        complete_invocation,
                     } => {
                         let mut host_states = hosts.lock().unwrap();
                         let Some(host_state) = host_states.hosts.get_mut(&host_name) else {
@@ -346,8 +347,11 @@ impl HostManager {
                                 }
                                 else {
                                     // Same as GUI: real datapoint clears the pending invocation.
-                                    host_state.monitor_invocations.remove(&invocation_id);
-                                    completed_invocation_id = Some(invocation_id);
+                                    // Extension results can keep the shared invocation open until the parent is stored.
+                                    if complete_invocation {
+                                        host_state.monitor_invocations.remove(&invocation_id);
+                                        completed_invocation_id = Some(invocation_id);
+                                    }
 
                                     // Monitoring data for platform info providers / internal modules won't exist
                                     // in `monitor_data`.
@@ -370,7 +374,7 @@ impl HostManager {
                                 }
                             }
                         }
-                        else {
+                        else if complete_invocation {
                             // Error-only update; still need to remove invocation data.
                             host_state.monitor_invocations.remove(&invocation_id);
                             if invocation_id != 0 {
@@ -718,6 +722,8 @@ pub enum StateUpdateMessage {
         module_spec: ModuleSpecification,
         data_point: Option<DataPoint>,
         errors: Vec<LkError>,
+        /// False while an extension result is stored and the parent datapoint is still pending.
+        complete_invocation: bool,
     },
     Command {
         /// Unique invocation ID. Used as an identifier for asynchronously executed requests and received results.
