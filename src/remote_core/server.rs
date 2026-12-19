@@ -614,13 +614,11 @@ fn handle_one_client_message(
         ClientMessage::RefreshHostMonitors { request_id, host_id } => {
             let mut invocation_ids = Vec::new();
             if role == SessionRole::Mcp {
-                let monitor_ids = runtime
+                let allowed = runtime
                     .mcp_effective_for_host(&host_id)
-                    .map(|effective| effective.monitors.iter().cloned().collect::<Vec<_>>())
+                    .map(|effective| effective.monitors.clone())
                     .unwrap_or_default();
-                for monitor_id in &monitor_ids {
-                    invocation_ids.extend(runtime.core.monitor_manager.refresh_monitors_by_id(&host_id, monitor_id));
-                }
+                invocation_ids = runtime.core.monitor_manager.refresh_monitors_filtered(&host_id, Some(&allowed));
             }
             else {
                 for category in runtime.core.monitor_manager.get_all_host_categories(&host_id) {
@@ -676,10 +674,11 @@ fn handle_one_client_message(
                         .map(|ids| ids.contains(&command.display_options.parent_id))
                         .unwrap_or(true)
                     {
-                        runtime
-                            .core
-                            .monitor_manager
-                            .refresh_monitors_by_id(&host_id, &command.display_options.parent_id)
+                        runtime.core.monitor_manager.refresh_monitors_by_id_filtered(
+                            &host_id,
+                            &command.display_options.parent_id,
+                            allowed_monitors.as_ref(),
+                        )
                     }
                     else {
                         Vec::new()

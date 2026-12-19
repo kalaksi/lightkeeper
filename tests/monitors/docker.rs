@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use lightkeeper::module::*;
 use lightkeeper::module::connection::ResponseMessage;
@@ -343,6 +343,110 @@ r#"[{
     assert_eq!(latest_datapoint.multivalue[0].label, "outdated-service:latest");
     assert_eq!(latest_datapoint.multivalue[0].value, "Outdated");
     assert!(latest_datapoint.multivalue[0].criticality >= Criticality::Warning);
+}
+
+#[test]
+fn test_image_updates_refresh_by_id_runs_extension() {
+    StubHttp::clear_responses();
+    let _connector = StubHttp::new(
+        "https://registry-1.docker.io/v2/library/refresh-service/manifests/latest",
+        "sha256:localdigest",
+    );
+
+    let mut host_settings = configuration::HostSettings::default();
+    host_settings.address = "127.0.0.1".to_string();
+    host_settings.effective.host_settings = vec![lightkeeper::HostSetting::UseSudo];
+
+    host_settings.effective.monitors.insert(
+        docker::Images::get_metadata().module_spec.id.clone(),
+        configuration::MonitorConfig {
+            version: "0.0.1".to_string(),
+            ..Default::default()
+        }
+    );
+
+    host_settings.effective.monitors.insert(
+        docker::ImageUpdates::get_metadata().module_spec.id.clone(),
+        configuration::MonitorConfig {
+            version: "0.0.1".to_string(),
+            settings: BTreeMap::from([(String::from("refresh_interval"), String::from("0"))]),
+            ..Default::default()
+        }
+    );
+
+    host_settings.effective.connectors.insert(
+        StubSsh2::get_metadata().module_spec.id.clone(),
+        configuration::ConnectorConfig::default()
+    );
+
+    let mut http_jwt_metadata = StubHttp::get_metadata();
+    http_jwt_metadata.module_spec = ModuleSpecification::connector("http-jwt", "0.0.1");
+    host_settings.effective.connectors.insert(
+        http_jwt_metadata.module_spec.id.clone(),
+        configuration::ConnectorConfig::default()
+    );
+
+    let hosts_config = configuration::Hosts {
+        hosts: BTreeMap::from([(TEST_HOST_ID.to_string(), host_settings)]),
+        predefined_platforms: BTreeMap::from([(TEST_HOST_ID.to_string(), PlatformInfo::linux(Flavor::Debian, "12.0"))]),
+        ..Default::default()
+    };
+
+    let module_factory = ModuleFactory::new_with(
+        vec![
+            (StubSsh2::get_metadata(), |_settings: &HashMap<String, String>| {
+                let mut ssh = StubSsh2::default();
+                ssh.add_response(r#"'sudo' 'curl' '-q' '-s' '--unix-socket' '/var/run/docker.sock' 'http://localhost/images/json'"#,
+r#"[{
+  "Id": "sha256:abc123",
+  "Created": 1700000000,
+  "RepoTags": ["refresh-service:latest"],
+  "RepoDigests": ["refresh-service@sha256:localdigest"],
+  "Size": 100000000
+}]"#, 0);
+                Box::new(ssh) as connection::Connector
+            }),
+            (http_jwt_metadata.clone(), |_settings: &HashMap<String, String>| {
+                StubHttp::new(
+                    "https://registry-1.docker.io/v2/library/refresh-service/manifests/latest",
+                    "sha256:localdigest",
+                )
+            }),
+        ],
+        vec![
+            (docker::Images::get_metadata(), docker::Images::new_monitoring_module),
+            (docker::ImageUpdates::get_metadata(), docker::ImageUpdates::new_monitoring_module),
+        ],
+        vec![]
+    );
+
+    let mut harness = MonitorTestHarness::new(hosts_config, module_factory);
+    let parent_id = docker::Images::get_metadata().module_spec.id.clone();
+    let extension_id = docker::ImageUpdates::get_metadata().module_spec.id.clone();
+    let host_id = TEST_HOST_ID.to_string();
+
+    let invocation_ids = harness.monitor_manager.refresh_monitors_by_id(&host_id, &parent_id);
+    assert_eq!(invocation_ids.len(), 1);
+    harness.wait_for_completion();
+    std::thread::sleep(std::time::Duration::from_millis(1000));
+
+    let display_data = harness.host_manager.borrow().get_display_data();
+    let host_display = display_data.hosts.get(TEST_HOST_ID).unwrap();
+    let parent_data = host_display.host_state.monitor_data.get(&parent_id).unwrap();
+    let extension_data = host_display.host_state.monitor_data.get(&extension_id).unwrap();
+    assert_eq!(parent_data.values.back().unwrap().multivalue[0].label, "refresh-service:latest");
+    assert_eq!(extension_data.values.back().unwrap().multivalue[0].value, "Up-to-date");
+
+    let invocation_ids = harness.monitor_manager.refresh_monitors_by_id(&host_id, &extension_id);
+    assert_eq!(invocation_ids.len(), 1);
+
+    let allowed = BTreeSet::from([parent_id, extension_id.clone()]);
+    let invocation_ids = harness.monitor_manager.refresh_monitors_filtered(TEST_HOST_ID, Some(&allowed));
+    assert_eq!(invocation_ids.len(), 1);
+
+    let allowed = BTreeSet::from([extension_id]);
+    let invocation_ids = harness.monitor_manager.refresh_monitors_filtered(TEST_HOST_ID, Some(&allowed));
+    assert_eq!(invocation_ids.len(), 1);
 }
 
 #[test]

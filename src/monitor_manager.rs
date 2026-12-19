@@ -5,7 +5,7 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::sync::mpsc;
@@ -271,7 +271,7 @@ impl MonitorManager {
         &mut self,
         host_id: &str,
         category: &str,
-        allowed: Option<&std::collections::BTreeSet<String>>,
+        allowed: Option<&BTreeSet<String>>,
     ) -> Vec<u64> {
         let Some(host) = self.host_manager.borrow().try_get_host(host_id) else {
             log::error!("Host '{}' not found", host_id);
@@ -297,12 +297,51 @@ impl MonitorManager {
             })
             .collect();
 
-        self.refresh_monitors(host, monitors_by_category)
+        self.refresh_monitors(host, Self::include_refresh_dependencies(host_monitors, monitors_by_category, allowed))
+    }
+
+    /// Refresh allowed host monitors together so extension modules receive their parent result.
+    /// Returns the invocation IDs of the refresh operations.
+    pub fn refresh_monitors_filtered(&mut self, host_id: &str, allowed: Option<&BTreeSet<String>>) -> Vec<u64> {
+        let Some(host) = self.host_manager.borrow().try_get_host(host_id) else {
+            log::error!("Host '{}' not found", host_id);
+            return Vec::new();
+        };
+        let Ok(monitors) = self.monitors.lock() else {
+            self.send_state_update(StateUpdateMessage::fatal_error());
+            return Vec::new();
+        };
+
+        let Some(host_monitors) = monitors.get(host_id) else {
+            log::error!("Invalid host: {}", host_id);
+            return Vec::new();
+        };
+
+        let selected = host_monitors
+            .iter()
+            .filter(|(_, monitor)| {
+                allowed
+                    .map(|ids| ids.contains(&monitor.get_module_spec().id))
+                    .unwrap_or(true)
+            })
+            .collect();
+
+        self.refresh_monitors(host, Self::include_refresh_dependencies(host_monitors, selected, allowed))
     }
 
     /// Refresh by monitor ID.
     /// Returns the invocation IDs of the refresh operations.
     pub fn refresh_monitors_by_id(&mut self, host_id: &String, monitor_id: &String) -> Vec<u64> {
+        self.refresh_monitors_by_id_filtered(host_id, monitor_id, None)
+    }
+
+    /// Like `refresh_monitors_by_id`, optionally limited to `allowed` monitor module ids.
+    pub fn refresh_monitors_by_id_filtered(
+        &mut self,
+        host_id: &String,
+        monitor_id: &String,
+        allowed: Option<&BTreeSet<String>>,
+    ) -> Vec<u64> {
         let Some(host) = self.host_manager.borrow().try_get_host(host_id) else {
             log::error!("Host '{}' not found", host_id);
             return Vec::new();
@@ -322,7 +361,7 @@ impl MonitorManager {
             .filter(|(_, monitor)| &monitor.get_module_spec().id == monitor_id)
             .collect();
 
-        self.refresh_monitors(host, monitor)
+        self.refresh_monitors(host, Self::include_refresh_dependencies(host_monitors, monitor, allowed))
     }
 
     /// Seconds until the next hosts / certificate timer triggers. 0 means due (or inactive).
@@ -543,6 +582,48 @@ impl MonitorManager {
             return;
         };
         senders.retain(|sender| sender.send(update.clone()).is_ok());
+    }
+
+    /// Keep parent and extension monitors in the same refresh set. Parent modules are included even when
+    /// they are outside `allowed`, because an allowed extension cannot run without the parent datapoint.
+    fn include_refresh_dependencies<'a>(
+        host_monitors: &'a HashMap<String, Monitor>,
+        mut selected: HashMap<&'a String, &'a Monitor>,
+        allowed: Option<&BTreeSet<String>>,
+    ) -> HashMap<&'a String, &'a Monitor> {
+        let mut pending_ids = selected.keys().map(|monitor_id| (*monitor_id).clone()).collect::<Vec<_>>();
+        while let Some(monitor_id) = pending_ids.pop() {
+            let Some(monitor) = host_monitors.get(&monitor_id) else {
+                continue;
+            };
+            let Some(parent_spec) = monitor.get_metadata_self().parent_module else {
+                continue;
+            };
+            if let Some((parent_id, parent)) = host_monitors.get_key_value(&parent_spec.id) {
+                if selected.insert(parent_id, parent).is_none() {
+                    pending_ids.push(parent_id.clone());
+                }
+            }
+        }
+
+        let base_specs = selected
+            .values()
+            .filter(|monitor| monitor.get_metadata_self().parent_module.is_none())
+            .map(|monitor| monitor.get_module_spec())
+            .collect::<Vec<_>>();
+
+        for (monitor_id, monitor) in host_monitors {
+            let Some(parent_spec) = monitor.get_metadata_self().parent_module else {
+                continue;
+            };
+            if base_specs.iter().any(|base_spec| *base_spec == parent_spec)
+                && allowed.map(|ids| ids.contains(monitor_id)).unwrap_or(true)
+            {
+                selected.insert(monitor_id, monitor);
+            }
+        }
+
+        selected
     }
 
     fn refresh_monitors(&self, host: Host, monitors: HashMap<&String, &Monitor>) -> Vec<u64> {
