@@ -77,8 +77,11 @@ Dialog {
 
             OverlayImage {
                 anchors.centerIn: parent
-                width: Math.floor(parent.height * 0.6)
-                height: width + 2
+                // Glyph is square but the SVG viewBox is 320x512, so keep that aspect ratio.
+                width: 10
+                height: 16
+                sourceSize.width: width
+                sourceSize.height: height
                 source: "qrc:/main/images/button/close"
                 color: Theme.iconColor
                 scale: closeMouseArea.pressed ? 0.75 : 1.0
