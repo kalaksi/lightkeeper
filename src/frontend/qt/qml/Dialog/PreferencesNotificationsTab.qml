@@ -172,7 +172,7 @@ Item {
                 TextField {
                     id: webhookUrlField
                     Layout.fillWidth: true
-                    readOnly: !root.webhookEditable
+                    enabled: root.webhookEditable
                     placeholderText: "https://example.invalid/hooks/..."
                 }
 
@@ -191,7 +191,7 @@ Item {
                 TextField {
                     id: webhookSecretField
                     Layout.fillWidth: true
-                    readOnly: !root.webhookEditable
+                    enabled: root.webhookEditable
                     echoMode: TextInput.Password
                     placeholderText: "optional"
                 }
@@ -229,7 +229,7 @@ Item {
                 TextField {
                     id: slackMattermostUrlField
                     Layout.fillWidth: true
-                    readOnly: !root.slackMattermostEditable
+                    enabled: root.slackMattermostEditable
                     placeholderText: "https://hooks.slack.com/services/... or https://mattermost.example.invalid/hooks/..."
                 }
             }
@@ -266,7 +266,7 @@ Item {
                 TextField {
                     id: discordUrlField
                     Layout.fillWidth: true
-                    readOnly: !root.discordEditable
+                    enabled: root.discordEditable
                     placeholderText: "https://discord.com/api/webhooks/..."
                 }
             }
@@ -308,7 +308,7 @@ Item {
                 TextField {
                     id: matrixHomeserverField
                     Layout.fillWidth: true
-                    readOnly: !root.matrixEditable
+                    enabled: root.matrixEditable
                     placeholderText: "https://matrix.example.invalid"
                 }
 
@@ -320,7 +320,7 @@ Item {
                 TextField {
                     id: matrixAccessTokenField
                     Layout.fillWidth: true
-                    readOnly: !root.matrixEditable
+                    enabled: root.matrixEditable
                     echoMode: TextInput.Password
                     placeholderText: "access token"
                 }
@@ -333,7 +333,7 @@ Item {
                 TextField {
                     id: matrixRoomIdField
                     Layout.fillWidth: true
-                    readOnly: !root.matrixEditable
+                    enabled: root.matrixEditable
                     placeholderText: "!roomid:example.invalid"
                 }
             }
