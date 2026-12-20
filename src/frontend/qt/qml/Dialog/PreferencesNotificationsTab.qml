@@ -305,7 +305,7 @@ Item {
                     SmallText {
                         Layout.fillWidth: true
                         Layout.alignment: Qt.AlignVCenter
-                        text: "Homeserver URL, access token, and room id. The account must already be in the room."
+                        text: "Homeserver domain or URL, access token, and room id. The account must already be in the room."
                         color: Theme.textColorDark
                         wrapMode: Text.WordWrap
                     }
@@ -330,7 +330,7 @@ Item {
                     id: matrixHomeserverField
                     Layout.fillWidth: true
                     enabled: root.matrixEditable
-                    placeholderText: "https://matrix.example.invalid"
+                    placeholderText: "example.invalid or https://matrix.example.invalid"
                 }
 
                 Label {
