@@ -21,12 +21,20 @@ LightkeeperDialog {
     implicitHeight: 700
     standardButtons: Dialog.Close
 
+    // ScrollView doesn't have boundsBehavior so this is the workaround.
+    Binding {
+        target: scrollView.contentItem
+        property: "boundsBehavior"
+        value: Flickable.StopAtBounds
+    }
+
     contentItem: ScrollView {
         id: scrollView
         anchors.margins: Theme.marginDialog
         anchors.topMargin: Theme.marginDialogTop
         anchors.bottomMargin: Theme.marginDialogBottom
         anchors.fill: parent
+        ScrollBar.vertical.policy: ScrollBar.AlwaysOn
 
         ColumnLayout {
             id: rootColumn

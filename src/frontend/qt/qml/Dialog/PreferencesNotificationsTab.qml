@@ -60,11 +60,19 @@ Item {
         return preferences
     }
 
+    // ScrollView doesn't have boundsBehavior so this is the workaround.
+    Binding {
+        target: scroll.contentItem
+        property: "boundsBehavior"
+        value: Flickable.StopAtBounds
+    }
+
     ScrollView {
         id: scroll
         anchors.fill: parent
         clip: true
         contentWidth: availableWidth
+        ScrollBar.vertical.policy: ScrollBar.AlwaysOn
 
         ColumnLayout {
             width: scroll.availableWidth - Theme.marginScrollbar

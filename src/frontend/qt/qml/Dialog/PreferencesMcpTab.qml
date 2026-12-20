@@ -476,7 +476,7 @@ Item {
                         clip: true
                         boundsBehavior: Flickable.StopAtBounds
                         ScrollBar.vertical: ScrollBar {
-                            policy: ScrollBar.AsNeeded
+                            policy: ScrollBar.AlwaysOn
                             fadeWhenIdle: false
                         }
                         model: ListModel {

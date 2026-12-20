@@ -23,6 +23,13 @@ LightkeeperDialog {
 
     onOpened: configText.text = LK.config.getMcpClientConfig()
 
+    // ScrollView doesn't have boundsBehavior so this is the workaround.
+    Binding {
+        target: scrollView.contentItem
+        property: "boundsBehavior"
+        value: Flickable.StopAtBounds
+    }
+
     contentItem: ColumnLayout {
         anchors.fill: parent
         anchors.margins: Theme.marginDialog
@@ -31,8 +38,10 @@ LightkeeperDialog {
         spacing: Theme.spacingNormal
 
         ScrollView {
+            id: scrollView
             Layout.fillWidth: true
             Layout.fillHeight: true
+            ScrollBar.vertical.policy: ScrollBar.AlwaysOn
 
             TextArea {
                 id: configText

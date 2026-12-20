@@ -140,6 +140,7 @@ LightkeeperDialog {
             Layout.fillHeight: true
             contentWidth: availableWidth
             clip: true
+            ScrollBar.vertical.policy: ScrollBar.AlwaysOn
 
             ColumnLayout {
                 width: scrollView.availableWidth - Theme.marginScrollbar
