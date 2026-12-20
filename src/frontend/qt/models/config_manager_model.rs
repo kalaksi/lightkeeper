@@ -449,6 +449,38 @@ impl ConfigManagerModel {
             QString::from(self.main_config.preferences.notifications.webhook_secret.clone()).into(),
         );
         preferences.insert(
+            "notificationsSlackMattermostEnabled".into(),
+            self.main_config.preferences.notifications.slack_mattermost_enabled.into(),
+        );
+        preferences.insert(
+            "notificationsSlackMattermostUrl".into(),
+            QString::from(self.main_config.preferences.notifications.slack_mattermost_url.clone()).into(),
+        );
+        preferences.insert(
+            "notificationsDiscordEnabled".into(),
+            self.main_config.preferences.notifications.discord_enabled.into(),
+        );
+        preferences.insert(
+            "notificationsDiscordUrl".into(),
+            QString::from(self.main_config.preferences.notifications.discord_url.clone()).into(),
+        );
+        preferences.insert(
+            "notificationsMatrixEnabled".into(),
+            self.main_config.preferences.notifications.matrix_enabled.into(),
+        );
+        preferences.insert(
+            "notificationsMatrixHomeserver".into(),
+            QString::from(self.main_config.preferences.notifications.matrix_homeserver.clone()).into(),
+        );
+        preferences.insert(
+            "notificationsMatrixAccessToken".into(),
+            QString::from(self.main_config.preferences.notifications.matrix_access_token.clone()).into(),
+        );
+        preferences.insert(
+            "notificationsMatrixRoomId".into(),
+            QString::from(self.main_config.preferences.notifications.matrix_room_id.clone()).into(),
+        );
+        preferences.insert(
             "notificationsMinCriticality".into(),
             QString::from(self.main_config.preferences.notifications.min_criticality.clone()).into(),
         );
@@ -509,6 +541,32 @@ impl ConfigManagerModel {
             .to_string();
         self.main_config.preferences.notifications.webhook_secret = preferences
             .value("notificationsWebhookSecret".into(), QString::from("").into())
+            .to_qbytearray()
+            .to_string();
+        self.main_config.preferences.notifications.slack_mattermost_enabled =
+            preferences.value("notificationsSlackMattermostEnabled".into(), false.into()).to_bool();
+        self.main_config.preferences.notifications.slack_mattermost_url = preferences
+            .value("notificationsSlackMattermostUrl".into(), QString::from("").into())
+            .to_qbytearray()
+            .to_string();
+        self.main_config.preferences.notifications.discord_enabled =
+            preferences.value("notificationsDiscordEnabled".into(), false.into()).to_bool();
+        self.main_config.preferences.notifications.discord_url = preferences
+            .value("notificationsDiscordUrl".into(), QString::from("").into())
+            .to_qbytearray()
+            .to_string();
+        self.main_config.preferences.notifications.matrix_enabled =
+            preferences.value("notificationsMatrixEnabled".into(), false.into()).to_bool();
+        self.main_config.preferences.notifications.matrix_homeserver = preferences
+            .value("notificationsMatrixHomeserver".into(), QString::from("").into())
+            .to_qbytearray()
+            .to_string();
+        self.main_config.preferences.notifications.matrix_access_token = preferences
+            .value("notificationsMatrixAccessToken".into(), QString::from("").into())
+            .to_qbytearray()
+            .to_string();
+        self.main_config.preferences.notifications.matrix_room_id = preferences
+            .value("notificationsMatrixRoomId".into(), QString::from("").into())
             .to_qbytearray()
             .to_string();
         let min_criticality = preferences

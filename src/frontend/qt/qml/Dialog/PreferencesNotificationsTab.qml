@@ -17,200 +17,376 @@ import "../StyleOverride"
 Item {
     id: root
 
-    property bool enabledNotifications: true
-    property bool trayEnabled: true
-    property bool webhookEnabled: false
-    property string webhookUrl: ""
-    property string webhookSecret: ""
-    property string minCriticality: "Warning"
-    property bool _loadingUi: false
-    readonly property bool notificationsOn: enableNotificationsBox.checkState === Qt.Checked
-    readonly property bool webhookEditable: root.notificationsOn && webhookEnableBox.checkState === Qt.Checked
+    readonly property bool notificationsOn: enableNotificationsBox.checked
+    readonly property bool webhookEditable: root.notificationsOn && webhookEnableBox.checked
+    readonly property bool slackMattermostEditable: root.notificationsOn && slackMattermostEnableBox.checked
+    readonly property bool discordEditable: root.notificationsOn && discordEnableBox.checked
+    readonly property bool matrixEditable: root.notificationsOn && matrixEnableBox.checked
 
     function loadFromConfig() {
-        root._loadingUi = true
         let preferences = LK.config.getPreferences()
-        root.enabledNotifications = !!preferences.notificationsEnabled
-        root.trayEnabled = !!preferences.notificationsTray
-        root.webhookEnabled = !!preferences.notificationsWebhookEnabled
-        root.webhookUrl = preferences.notificationsWebhookUrl || ""
-        root.webhookSecret = preferences.notificationsWebhookSecret || ""
-        root.minCriticality = preferences.notificationsMinCriticality || "Warning"
-        enableNotificationsBox.checkState = root.enabledNotifications ? Qt.Checked : Qt.Unchecked
-        trayBox.checkState = root.trayEnabled ? Qt.Checked : Qt.Unchecked
-        webhookEnableBox.checkState = root.webhookEnabled ? Qt.Checked : Qt.Unchecked
-        webhookUrlField.text = root.webhookUrl
-        webhookSecretField.text = root.webhookSecret
-        let criticalityIndex = Math.max(0, minCriticalityCombo.indexOfValue(root.minCriticality))
-        minCriticalityCombo.currentIndex = criticalityIndex
+        enableNotificationsBox.checked = !!preferences.notificationsEnabled
+        trayBox.checked = !!preferences.notificationsTray
+        webhookEnableBox.checked = !!preferences.notificationsWebhookEnabled
+        webhookUrlField.text = preferences.notificationsWebhookUrl || ""
+        webhookSecretField.text = preferences.notificationsWebhookSecret || ""
+        slackMattermostEnableBox.checked = !!preferences.notificationsSlackMattermostEnabled
+        slackMattermostUrlField.text = preferences.notificationsSlackMattermostUrl || ""
+        discordEnableBox.checked = !!preferences.notificationsDiscordEnabled
+        discordUrlField.text = preferences.notificationsDiscordUrl || ""
+        matrixEnableBox.checked = !!preferences.notificationsMatrixEnabled
+        matrixHomeserverField.text = preferences.notificationsMatrixHomeserver || ""
+        matrixAccessTokenField.text = preferences.notificationsMatrixAccessToken || ""
+        matrixRoomIdField.text = preferences.notificationsMatrixRoomId || ""
+        let minCriticality = preferences.notificationsMinCriticality || "Warning"
+        minCriticalityCombo.currentIndex = Math.max(0, minCriticalityCombo.indexOfValue(minCriticality))
         let failure = LK.getNotificationLastFailure()
         lastFailureText.text = failure ? ("Last delivery failure: " + failure) : ""
-        root._loadingUi = false
     }
 
     function applyToPreferences(preferences) {
-        preferences.notificationsEnabled = enableNotificationsBox.checkState === Qt.Checked
-        preferences.notificationsTray = trayBox.checkState === Qt.Checked
-        preferences.notificationsWebhookEnabled = webhookEnableBox.checkState === Qt.Checked
+        preferences.notificationsEnabled = enableNotificationsBox.checked
+        preferences.notificationsTray = trayBox.checked
+        preferences.notificationsWebhookEnabled = webhookEnableBox.checked
         preferences.notificationsWebhookUrl = webhookUrlField.text.trim()
         preferences.notificationsWebhookSecret = webhookSecretField.text
+        preferences.notificationsSlackMattermostEnabled = slackMattermostEnableBox.checked
+        preferences.notificationsSlackMattermostUrl = slackMattermostUrlField.text.trim()
+        preferences.notificationsDiscordEnabled = discordEnableBox.checked
+        preferences.notificationsDiscordUrl = discordUrlField.text.trim()
+        preferences.notificationsMatrixEnabled = matrixEnableBox.checked
+        preferences.notificationsMatrixHomeserver = matrixHomeserverField.text.trim()
+        preferences.notificationsMatrixAccessToken = matrixAccessTokenField.text
+        preferences.notificationsMatrixRoomId = matrixRoomIdField.text.trim()
         preferences.notificationsMinCriticality = minCriticalityCombo.currentValue || "Warning"
         return preferences
     }
 
-    ColumnLayout {
+    ScrollView {
+        id: scroll
         anchors.fill: parent
-        spacing: Theme.spacingLoose
-
-        RowLayout {
-            Layout.fillWidth: true
-
-            Column {
-                Layout.fillWidth: true
-                Layout.alignment: Qt.AlignVCenter
-
-                Label {
-                    width: parent.width
-                    text: "Enable outbound notifications"
-                }
-            }
-
-            CheckBox {
-                id: enableNotificationsBox
-                checkState: root.enabledNotifications ? Qt.Checked : Qt.Unchecked
-
-                Layout.leftMargin: root.width * 0.30
-            }
-        }
-
-        RowLayout {
-            Layout.fillWidth: true
-
-            Column {
-                Layout.fillWidth: true
-                Layout.alignment: Qt.AlignVCenter
-
-                Label {
-                    width: parent.width
-                    text: "Desktop tray notification"
-                }
-
-                SmallText {
-                    width: parent.width
-                    text: "Show a system tray notification when a monitor reaches the minimum criticality."
-                    color: Theme.textColorDark
-                    wrapMode: Text.WordWrap
-                }
-            }
-
-            CheckBox {
-                id: trayBox
-                checkState: root.trayEnabled ? Qt.Checked : Qt.Unchecked
-
-                Layout.leftMargin: root.width * 0.30
-            }
-        }
-
-        RowLayout {
-            Layout.fillWidth: true
-
-            Column {
-                Layout.fillWidth: true
-                Layout.alignment: Qt.AlignVCenter
-
-                Label {
-                    width: parent.width
-                    text: "Minimum criticality"
-                }
-
-                SmallText {
-                    width: parent.width
-                    text: "Only notify when the new level is at least this high."
-                    color: Theme.textColorDark
-                    wrapMode: Text.WordWrap
-                }
-            }
-
-            ComboBox {
-                id: minCriticalityCombo
-                model: ["Warning", "Error", "Critical"]
-                Layout.preferredWidth: 160
-                Layout.leftMargin: root.width * 0.30
-            }
-        }
-
-        RowLayout {
-            Layout.fillWidth: true
-            enabled: root.notificationsOn
-
-            Column {
-                Layout.fillWidth: true
-                Layout.alignment: Qt.AlignVCenter
-
-                Label {
-                    width: parent.width
-                    text: "Webhook URL"
-                }
-
-                SmallText {
-                    width: parent.width
-                    text: "HTTPS endpoint for alert JSON (Slack/Discord Incoming Webhooks, Hookshot, n8n, custom bots)."
-                    color: Theme.textColorDark
-                    wrapMode: Text.WordWrap
-                }
-            }
-
-            CheckBox {
-                id: webhookEnableBox
-                checkState: root.webhookEnabled ? Qt.Checked : Qt.Unchecked
-
-                Layout.leftMargin: root.width * 0.30
-            }
-        }
-
-        TextField {
-            id: webhookUrlField
-            Layout.fillWidth: true
-            readOnly: !root.webhookEditable
-            placeholderText: "https://example.com/hooks/..."
-        }
+        clip: true
+        contentWidth: availableWidth
 
         ColumnLayout {
-            Layout.fillWidth: true
-            spacing: Theme.spacingNormal
+            width: scroll.availableWidth - Theme.marginScrollbar
+            spacing: Theme.spacingLoose
 
-            Label {
+            RowLayout {
                 Layout.fillWidth: true
-                text: "Webhook secret (optional)"
+
+                Column {
+                    Layout.fillWidth: true
+                    Layout.alignment: Qt.AlignVCenter
+
+                    Label {
+                        width: parent.width
+                        text: "Enable notifications"
+                    }
+                }
+
+                CheckBox {
+                    id: enableNotificationsBox
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+
+                Column {
+                    Layout.fillWidth: true
+                    Layout.alignment: Qt.AlignVCenter
+
+                    Label {
+                        width: parent.width
+                        text: "Desktop tray notification"
+                    }
+
+                    SmallText {
+                        width: parent.width
+                        text: "Show a system tray notification when a monitor reaches the minimum criticality."
+                        color: Theme.textColorDark
+                        wrapMode: Text.WordWrap
+                    }
+                }
+
+                CheckBox {
+                    id: trayBox
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+
+                Column {
+                    Layout.fillWidth: true
+                    Layout.alignment: Qt.AlignVCenter
+
+                    Label {
+                        width: parent.width
+                        text: "Minimum criticality"
+                    }
+
+                    SmallText {
+                        width: parent.width
+                        text: "Only notify when the new level is at least this high."
+                        color: Theme.textColorDark
+                        wrapMode: Text.WordWrap
+                    }
+                }
+
+                ComboBox {
+                    id: minCriticalityCombo
+                    model: ["Warning", "Error", "Critical"]
+                    Layout.preferredWidth: 160
+                }
+            }
+
+            SectionFrame {
+                title: "Webhook"
+                Layout.fillWidth: true
+                Layout.topMargin: Theme.spacingNormal
+                enabled: root.notificationsOn
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: Theme.spacingNormal
+
+                    SmallText {
+                        Layout.fillWidth: true
+                        Layout.alignment: Qt.AlignVCenter
+                        text: "HTTPS endpoint for Lightkeeper alert JSON (Hookshot, n8n, custom bots)."
+                        color: Theme.textColorDark
+                        wrapMode: Text.WordWrap
+                    }
+
+                    Label {
+                        text: "Enabled"
+                        Layout.alignment: Qt.AlignVCenter
+                    }
+
+                    CheckBox {
+                        id: webhookEnableBox
+                        Layout.alignment: Qt.AlignVCenter
+                    }
+                }
+
+                TextField {
+                    id: webhookUrlField
+                    Layout.fillWidth: true
+                    readOnly: !root.webhookEditable
+                    placeholderText: "https://example.invalid/hooks/..."
+                }
+
+                Label {
+                    Layout.fillWidth: true
+                    text: "Webhook secret (optional)"
+                }
+
+                SmallText {
+                    Layout.fillWidth: true
+                    text: "When set, requests include an HMAC-SHA256 hex digest in the X-Lightkeeper-Signature header."
+                    color: Theme.textColorDark
+                    wrapMode: Text.WordWrap
+                }
+
+                TextField {
+                    id: webhookSecretField
+                    Layout.fillWidth: true
+                    readOnly: !root.webhookEditable
+                    echoMode: TextInput.Password
+                    placeholderText: "optional"
+                }
+            }
+
+            SectionFrame {
+                title: "Slack / Mattermost"
+                Layout.fillWidth: true
+                Layout.topMargin: Theme.spacingNormal
+                enabled: root.notificationsOn
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: Theme.spacingNormal
+
+                    SmallText {
+                        Layout.fillWidth: true
+                        Layout.alignment: Qt.AlignVCenter
+                        text: "Incoming Webhook URL for Slack or Mattermost."
+                        color: Theme.textColorDark
+                        wrapMode: Text.WordWrap
+                    }
+
+                    Label {
+                        text: "Enabled"
+                        Layout.alignment: Qt.AlignVCenter
+                    }
+
+                    CheckBox {
+                        id: slackMattermostEnableBox
+                        Layout.alignment: Qt.AlignVCenter
+                    }
+                }
+
+                TextField {
+                    id: slackMattermostUrlField
+                    Layout.fillWidth: true
+                    readOnly: !root.slackMattermostEditable
+                    placeholderText: "https://hooks.slack.com/services/... or https://mattermost.example.invalid/hooks/..."
+                }
+            }
+
+            SectionFrame {
+                title: "Discord"
+                Layout.fillWidth: true
+                Layout.topMargin: Theme.spacingNormal
+                enabled: root.notificationsOn
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: Theme.spacingNormal
+
+                    SmallText {
+                        Layout.fillWidth: true
+                        Layout.alignment: Qt.AlignVCenter
+                        text: "Incoming Webhook URL for Discord."
+                        color: Theme.textColorDark
+                        wrapMode: Text.WordWrap
+                    }
+
+                    Label {
+                        text: "Enabled"
+                        Layout.alignment: Qt.AlignVCenter
+                    }
+
+                    CheckBox {
+                        id: discordEnableBox
+                        Layout.alignment: Qt.AlignVCenter
+                    }
+                }
+
+                TextField {
+                    id: discordUrlField
+                    Layout.fillWidth: true
+                    readOnly: !root.discordEditable
+                    placeholderText: "https://discord.com/api/webhooks/..."
+                }
+            }
+
+            SectionFrame {
+                title: "Matrix"
+                Layout.fillWidth: true
+                Layout.topMargin: Theme.spacingNormal
+                enabled: root.notificationsOn
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: Theme.spacingNormal
+
+                    SmallText {
+                        Layout.fillWidth: true
+                        Layout.alignment: Qt.AlignVCenter
+                        text: "Homeserver URL, access token, and room id. The account must already be in the room."
+                        color: Theme.textColorDark
+                        wrapMode: Text.WordWrap
+                    }
+
+                    Label {
+                        text: "Enabled"
+                        Layout.alignment: Qt.AlignVCenter
+                    }
+
+                    CheckBox {
+                        id: matrixEnableBox
+                        Layout.alignment: Qt.AlignVCenter
+                    }
+                }
+
+                Label {
+                    Layout.fillWidth: true
+                    text: "Homeserver"
+                }
+
+                TextField {
+                    id: matrixHomeserverField
+                    Layout.fillWidth: true
+                    readOnly: !root.matrixEditable
+                    placeholderText: "https://matrix.example.invalid"
+                }
+
+                Label {
+                    Layout.fillWidth: true
+                    text: "Access token"
+                }
+
+                TextField {
+                    id: matrixAccessTokenField
+                    Layout.fillWidth: true
+                    readOnly: !root.matrixEditable
+                    echoMode: TextInput.Password
+                    placeholderText: "access token"
+                }
+
+                Label {
+                    Layout.fillWidth: true
+                    text: "Room id"
+                }
+
+                TextField {
+                    id: matrixRoomIdField
+                    Layout.fillWidth: true
+                    readOnly: !root.matrixEditable
+                    placeholderText: "!roomid:example.invalid"
+                }
             }
 
             SmallText {
+                id: lastFailureText
                 Layout.fillWidth: true
-                text: "When set, requests include an HMAC-SHA256 hex digest in the X-Lightkeeper-Signature header."
-                color: Theme.textColorDark
+                visible: text.length > 0
+                color: Theme.colorForCriticality("Error")
                 wrapMode: Text.WordWrap
+                text: ""
             }
+        }
+    }
 
-            TextField {
-                id: webhookSecretField
-                Layout.fillWidth: true
-                readOnly: !root.webhookEditable
-                echoMode: TextInput.Password
-                placeholderText: "optional"
+    component SectionFrame: Item {
+        id: frame
+        property string title: ""
+        default property alias contents: sectionColumn.data
+
+        implicitHeight: sectionColumn.implicitHeight + 2 * Theme.spacingNormal + sectionTitle.height / 2
+
+        Rectangle {
+            anchors.fill: parent
+            color: Theme.backgroundColor
+            border.color: Theme.borderColor
+            border.width: 1
+        }
+
+        Label {
+            id: sectionTitle
+            z: 1
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.top: parent.top
+            anchors.topMargin: -height / 2
+            padding: Theme.spacingTight
+            text: frame.title
+
+            background: Rectangle {
+                color: Theme.backgroundColor
             }
         }
 
-        SmallText {
-            id: lastFailureText
-            Layout.fillWidth: true
-            visible: text.length > 0
-            color: Theme.colorForCriticality("Error")
-            wrapMode: Text.WordWrap
-            text: ""
-        }
-
-        Item {
-            Layout.fillHeight: true
+        ColumnLayout {
+            id: sectionColumn
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.margins: Theme.spacingNormal
+            anchors.topMargin: Theme.spacingLoose
+            spacing: Theme.spacingNormal
         }
     }
 }
