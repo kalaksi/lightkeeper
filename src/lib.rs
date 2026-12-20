@@ -30,6 +30,8 @@ pub mod enums;
 pub mod frontend;
 pub mod metrics;
 #[cfg(any(feature = "gui", feature = "core"))]
+mod notification_delivery;
+#[cfg(any(feature = "gui", feature = "core"))]
 pub mod notification_service;
 #[cfg(any(feature = "gui", feature = "core"))]
 pub mod news;

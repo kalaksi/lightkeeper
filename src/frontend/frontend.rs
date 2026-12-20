@@ -63,9 +63,19 @@ pub enum UIUpdate {
         title: String,
         body: String,
     },
+    /// Current outbound delivery failures, one entry per destination.
+    NotificationDeliveryFailures {
+        failures: Vec<NotificationDeliveryFailure>,
+    },
     CoreConnectionChanged(),
     FatalError(),
     Stop(),
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct NotificationDeliveryFailure {
+    pub destination: String,
+    pub message: String,
 }
 
 /// Compact invocation result both MCP and (later) GUI can consume without full `HostDisplayData`.

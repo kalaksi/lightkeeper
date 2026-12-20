@@ -45,6 +45,8 @@ pub struct LkBackend {
     pub config: qt_property!(RefCell<ConfigManagerModel>; CONST),
     pub metrics: qt_property!(RefCell<MetricsManagerModel>; CONST),
     pub news: qt_property!(RefCell<NewsManagerModel>; CONST),
+    /// Current outbound delivery failures, one "destination: message" line per destination.
+    notificationDeliveryFailures: qt_property!(QString; NOTIFY notificationDeliveryFailuresChanged),
 
     //
     // Slots
@@ -103,8 +105,7 @@ pub struct LkBackend {
     configHelperChanged: qt_signal!(),
     /// Tray notification from NotificationService (local or remote core).
     notificationReceived: qt_signal!(title: QString, body: QString),
-
-    getNotificationLastFailure: qt_method!(fn(&self) -> QString),
+    notificationDeliveryFailuresChanged: qt_signal!(),
 
     //
     // Private properties
@@ -176,16 +177,6 @@ impl LkBackend {
         }
     }
 
-    fn getNotificationLastFailure(&self) -> QString {
-        let Some(notifications) = &self.notifications else {
-            return QString::from("");
-        };
-        match notifications.lock().unwrap().last_failure() {
-            Some(failure) => QString::from(format!("{}: {}", failure.destination, failure.message)),
-            None => QString::from(""),
-        }
-    }
-
     fn receiveUpdates(&mut self) {
         // Shouldn't (and can't) be run more than once.
         let update_receiver = if let Some(receiver) = self.update_receiver.take() {
@@ -211,6 +202,14 @@ impl LkBackend {
         let process_notification = qmetaobject::queued_callback(move |(title, body): (String, String)| {
             if let Some(self_pinned) = self_ptr.as_pinned() {
                 self_pinned.borrow().notificationReceived(QString::from(title), QString::from(body));
+            }
+        });
+
+        let self_ptr = QPointer::from(&*self);
+        let process_notification_failures = qmetaobject::queued_callback(move |failures: String| {
+            if let Some(self_pinned) = self_ptr.as_pinned() {
+                self_pinned.borrow_mut().notificationDeliveryFailures = QString::from(failures);
+                self_pinned.borrow().notificationDeliveryFailuresChanged();
             }
         });
 
@@ -254,6 +253,9 @@ impl LkBackend {
         let self_ptr = QPointer::from(&*self);
         let handle_core_connection_change = qmetaobject::queued_callback(move |_| {
             if let Some(self_pinned) = self_ptr.as_pinned() {
+                // Failures belong to the previous core or local service. A new core session sends its own snapshot.
+                self_pinned.borrow_mut().notificationDeliveryFailures = QString::default();
+                self_pinned.borrow().notificationDeliveryFailuresChanged();
                 self_pinned.borrow().coreConnectionChanged();
                 self_pinned.borrow().configHelperChanged();
             }
@@ -287,6 +289,24 @@ impl LkBackend {
                             UIUpdate::LicenseStatus(status, expiry) => process_license_status((status, expiry)),
                             UIUpdate::NewsUpdated => process_news_update(()),
                             UIUpdate::Notification { title, body } => process_notification((title, body)),
+                            UIUpdate::NotificationDeliveryFailures { failures } => {
+                                process_notification_failures(
+                                    failures
+                                        .into_iter()
+                                        .map(|failure| {
+                                            let destination = match failure.destination.as_str() {
+                                                "webhook" => "Webhook URL",
+                                                "slack_mattermost" => "Slack / Mattermost URL",
+                                                "discord" => "Discord URL",
+                                                "matrix" => "Matrix",
+                                                other => other,
+                                            };
+                                            format!("{}: {}", destination, failure.message)
+                                        })
+                                        .collect::<Vec<_>>()
+                                        .join("\n"),
+                                )
+                            }
                             UIUpdate::CommandResult(invocation_id, command_result) => {
                                 process_command_result((invocation_id, command_result))
                             }

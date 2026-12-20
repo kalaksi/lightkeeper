@@ -1046,6 +1046,15 @@ impl RemoteCoreClient {
                             return;
                         }
                     }
+                    ServerMessage::NotificationDeliveryFailures { failures } => {
+                        if frontend_update_sender
+                            .send(frontend::UIUpdate::NotificationDeliveryFailures { failures })
+                            .is_err()
+                        {
+                            disconnect("Failed to deliver notification status", false);
+                            return;
+                        }
+                    }
                     ServerMessage::Timers { hosts_secs_left, certs_secs_left } => {
                         // Positive countdown means the timer loop is alive; (0, 0) is due or disabled.
                         expect_keepalive = hosts_secs_left > 0 || certs_secs_left > 0;

@@ -315,6 +315,9 @@ fn admit_connected_client(
         if let Some((status, expiry)) = runtime.license_status() {
             session.send_message(&ServerMessage::LicenseStatus { status, expiry })?;
         }
+        session.send_message(&ServerMessage::NotificationDeliveryFailures {
+            failures: runtime.notification_delivery_failures(),
+        })?;
     }
 
     let client_id = registry.insert(RegisteredSession {

@@ -9,6 +9,7 @@ pub use frontend::ConfirmationRequest;
 pub use frontend::DisplayData;
 pub use frontend::HostDisplayData;
 pub use frontend::InvocationEvent;
+pub use frontend::NotificationDeliveryFailure;
 pub use frontend::UIUpdate;
 
 pub mod display_options;

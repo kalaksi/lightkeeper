@@ -40,8 +40,6 @@ Item {
         matrixRoomIdField.text = preferences.notificationsMatrixRoomId || ""
         let minCriticality = preferences.notificationsMinCriticality || "Warning"
         minCriticalityCombo.currentIndex = Math.max(0, minCriticalityCombo.indexOfValue(minCriticality))
-        let failure = LK.getNotificationLastFailure()
-        lastFailureText.text = failure ? ("Last delivery failure: " + failure) : ""
     }
 
     function applyToPreferences(preferences) {
@@ -341,12 +339,11 @@ Item {
             }
 
             SmallText {
-                id: lastFailureText
                 Layout.fillWidth: true
-                visible: text.length > 0
+                visible: LK.notificationDeliveryFailures.length > 0
                 color: Theme.colorForCriticality("Error")
                 wrapMode: Text.WordWrap
-                text: ""
+                text: "Delivery failures:\n" + LK.notificationDeliveryFailures
             }
         }
     }

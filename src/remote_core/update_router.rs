@@ -72,9 +72,11 @@ pub fn update_recipients(
             Some(client_id) => UpdateRecipients::Owner(client_id),
             None => UpdateRecipients::None,
         },
-        UIUpdate::Timers { .. } | UIUpdate::LicenseStatus(..) | UIUpdate::FatalError() | UIUpdate::Notification { .. } => {
-            UpdateRecipients::All
-        }
+        UIUpdate::Timers { .. }
+        | UIUpdate::LicenseStatus(..)
+        | UIUpdate::FatalError()
+        | UIUpdate::Notification { .. }
+        | UIUpdate::NotificationDeliveryFailures { .. } => UpdateRecipients::All,
         UIUpdate::Stop()
         | UIUpdate::CoreConnectionChanged()
         | UIUpdate::CommandResult(..)
@@ -88,6 +90,7 @@ pub fn server_message_for_update(update: UIUpdate) -> Option<ServerMessage> {
         UIUpdate::Host(host_update) => Some(ServerMessage::HostUpdate(host_update)),
         UIUpdate::InvocationEvent(event) => Some(ServerMessage::InvocationEvent(event)),
         UIUpdate::Notification { title, body } => Some(ServerMessage::Notification { title, body }),
+        UIUpdate::NotificationDeliveryFailures { failures } => Some(ServerMessage::NotificationDeliveryFailures { failures }),
         UIUpdate::Timers { hosts_secs_left, certs_secs_left } => Some(ServerMessage::Timers { hosts_secs_left, certs_secs_left }),
         UIUpdate::Chart(response) => Some(ServerMessage::Chart(response)),
         UIUpdate::LicenseStatus(status, expiry) => Some(ServerMessage::LicenseStatus { status, expiry }),
@@ -109,7 +112,10 @@ pub fn server_message_for_session(runtime: &CoreRuntime, role: SessionRole, upda
             other => server_message_for_update(other),
         },
         SessionRole::Mcp => match update {
-            UIUpdate::Timers { .. } | UIUpdate::LicenseStatus(..) | UIUpdate::Notification { .. } => None,
+            UIUpdate::Timers { .. }
+            | UIUpdate::LicenseStatus(..)
+            | UIUpdate::Notification { .. }
+            | UIUpdate::NotificationDeliveryFailures { .. } => None,
             UIUpdate::InvocationEvent(mut event) => {
                 // Owner-only routing already applies; authorize gated the start. Always deliver
                 // completions (including after mid-flight policy changes) so waiters cannot hang.

@@ -3,42 +3,20 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
+use std::collections::BTreeMap;
 use std::str::FromStr;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-
-use openssl::hash::MessageDigest;
-use openssl::pkey::PKey;
-use openssl::sign::Signer;
-use serde::Serialize;
+use std::time::Duration;
 
 use crate::configuration::{NotificationPreferences, Preferences};
 use crate::enums::Criticality;
-use crate::frontend::frontend::{HostDisplayData, UIUpdate};
+use crate::frontend::frontend::{HostDisplayData, NotificationDeliveryFailure, UIUpdate};
 use crate::module::monitoring::DataPoint;
+use crate::notification_delivery::{deliver_outbound, NotificationEvent};
 
 const EVENT_QUEUE_CAPACITY: usize = 64;
-const WEBHOOK_MAX_ATTEMPTS: u32 = 3;
-const WEBHOOK_BACKOFF_SECS: [u64; 3] = [2, 8, 20];
-
-#[derive(Clone, Debug)]
-pub struct DeliveryFailure {
-    pub destination: String,
-    pub message: String,
-    pub time_sec: i64,
-}
-
-struct NotificationEvent {
-    host_id: String,
-    monitor_id: String,
-    entry_id: String,
-    label: String,
-    value: String,
-    from_level: Criticality,
-    to_level: Criticality,
-}
 
 enum ServiceMessage {
     Event(NotificationEvent),
@@ -50,7 +28,8 @@ pub struct NotificationService {
     thread: Option<thread::JoinHandle<()>>,
     tray_sender: mpsc::Sender<UIUpdate>,
     settings: NotificationPreferences,
-    last_failure: Arc<Mutex<Option<DeliveryFailure>>>,
+    /// Snapshot of the worker's failures for sessions that connect later.
+    delivery_failures: Arc<Mutex<Vec<NotificationDeliveryFailure>>>,
 }
 
 impl NotificationService {
@@ -60,12 +39,12 @@ impl NotificationService {
             thread: None,
             tray_sender,
             settings: NotificationPreferences::default(),
-            last_failure: Arc::new(Mutex::new(None)),
+            delivery_failures: Arc::new(Mutex::new(Vec::new())),
         }
     }
 
-    pub fn last_failure(&self) -> Option<DeliveryFailure> {
-        self.last_failure.lock().unwrap().clone()
+    pub fn delivery_failures(&self) -> Vec<NotificationDeliveryFailure> {
+        self.delivery_failures.lock().unwrap().clone()
     }
 
     pub fn apply_preferences(&mut self, preferences: &Preferences) {
@@ -78,6 +57,8 @@ impl NotificationService {
 
         self.stop();
         self.settings = settings.clone();
+        self.delivery_failures.lock().unwrap().clear();
+        let _ = self.tray_sender.send(UIUpdate::NotificationDeliveryFailures { failures: Vec::new() });
         self.start(settings);
     }
 
@@ -123,7 +104,7 @@ impl NotificationService {
             if transition.to_level < min_criticality {
                 continue;
             }
-            let event = NotificationEvent {
+            let mut event = NotificationEvent {
                 host_id: host_id.clone(),
                 monitor_id: monitoring_data.monitor_id.clone(),
                 entry_id: transition.entry_id,
@@ -131,7 +112,17 @@ impl NotificationService {
                 value: transition.value,
                 from_level: transition.from_level,
                 to_level: transition.to_level,
+                title: String::new(),
+                body: String::new(),
             };
+            (event.title, event.body) = format_notification(&event);
+            let _ = self.tray_sender.send(UIUpdate::Notification {
+                title: event.title.clone(),
+                body: event.body.clone(),
+            });
+            if !self.settings.enabled {
+                continue;
+            }
             if let Err(mpsc::TrySendError::Full(_)) = sender.try_send(ServiceMessage::Event(event)) {
                 log::warn!("Notification queue full; dropping event for {}", host_id);
             }
@@ -141,10 +132,10 @@ impl NotificationService {
     fn start(&mut self, settings: NotificationPreferences) {
         let (sender, receiver) = mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
         let tray_sender = self.tray_sender.clone();
-        let last_failure = self.last_failure.clone();
+        let delivery_failures = self.delivery_failures.clone();
 
         self.thread = Some(thread::spawn(move || {
-            Self::run(receiver, settings, tray_sender, last_failure);
+            Self::run(receiver, settings, tray_sender, delivery_failures);
         }));
         self.event_sender = Some(sender);
         log::info!("Notification service started");
@@ -154,31 +145,30 @@ impl NotificationService {
         receiver: mpsc::Receiver<ServiceMessage>,
         settings: NotificationPreferences,
         tray_sender: mpsc::Sender<UIUpdate>,
-        last_failure: Arc<Mutex<Option<DeliveryFailure>>>,
+        delivery_failures: Arc<Mutex<Vec<NotificationDeliveryFailure>>>,
     ) {
         let agent = ureq::Agent::config_builder()
             .timeout_global(Some(Duration::from_secs(15)))
             .build()
             .new_agent();
+        let mut failures = BTreeMap::new();
 
         while let Ok(message) = receiver.recv() {
             match message {
                 ServiceMessage::Stop => break,
                 ServiceMessage::Event(event) => {
-                    let (title, body) = format_notification(&event);
-                    let _ = tray_sender.send(UIUpdate::Notification {
-                        title: title.clone(),
-                        body: body.clone(),
-                    });
-                    if settings.outbound_enabled() {
-                        deliver_webhook(
-                            &agent,
-                            &settings,
-                            &event,
-                            &title,
-                            &body,
-                            &last_failure,
-                        );
+                    let previous_failures = failures.clone();
+                    deliver_outbound(&agent, &settings, &event, &mut failures);
+                    if failures != previous_failures {
+                        let snapshot = failures
+                            .iter()
+                            .map(|(destination, message)| NotificationDeliveryFailure {
+                                destination: destination.to_string(),
+                                message: message.clone(),
+                            })
+                            .collect::<Vec<_>>();
+                        *delivery_failures.lock().unwrap() = snapshot.clone();
+                        let _ = tray_sender.send(UIUpdate::NotificationDeliveryFailures { failures: snapshot });
                     }
                 }
             }
@@ -214,126 +204,4 @@ fn format_notification(event: &NotificationEvent) -> (String, String) {
         )
     };
     (title, body)
-}
-
-#[derive(Serialize)]
-struct WebhookPayload<'a> {
-    host_id: &'a str,
-    monitor_id: &'a str,
-    entry_id: &'a str,
-    label: &'a str,
-    value: &'a str,
-    from_level: String,
-    to_level: String,
-    title: &'a str,
-    body: &'a str,
-    time: i64,
-}
-
-fn deliver_webhook(
-    agent: &ureq::Agent,
-    settings: &NotificationPreferences,
-    event: &NotificationEvent,
-    title: &str,
-    body: &str,
-    last_failure: &Arc<Mutex<Option<DeliveryFailure>>>,
-) {
-    let time = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_secs() as i64)
-        .unwrap_or(0);
-    let payload = WebhookPayload {
-        host_id: &event.host_id,
-        monitor_id: &event.monitor_id,
-        entry_id: &event.entry_id,
-        label: &event.label,
-        value: &event.value,
-        from_level: event.from_level.to_string(),
-        to_level: event.to_level.to_string(),
-        title,
-        body,
-        time,
-    };
-    let Ok(body_json) = serde_json::to_string(&payload) else {
-        log::error!("Failed to serialize notification webhook payload");
-        return;
-    };
-
-    let signature = if settings.webhook_secret.is_empty() {
-        None
-    }
-    else {
-        match hmac_sha256(&settings.webhook_secret, body_json.as_bytes()) {
-            Ok(signature) => Some(signature),
-            Err(error) => {
-                log::error!("Failed to sign notification webhook: {}", error);
-                None
-            }
-        }
-    };
-
-    let started = Instant::now();
-    for attempt in 0..WEBHOOK_MAX_ATTEMPTS {
-        if attempt > 0 {
-            let backoff = WEBHOOK_BACKOFF_SECS[(attempt as usize - 1).min(WEBHOOK_BACKOFF_SECS.len() - 1)];
-            thread::sleep(Duration::from_secs(backoff));
-            if started.elapsed() > Duration::from_secs(120) {
-                break;
-            }
-        }
-
-        match post_webhook(agent, &settings.webhook_url, &body_json, signature.as_deref()) {
-            Ok(()) => {
-                *last_failure.lock().unwrap() = None;
-                return;
-            }
-            Err(error) => {
-                log::warn!(
-                    "Notification webhook attempt {} failed: {}",
-                    attempt + 1,
-                    error
-                );
-                if attempt + 1 == WEBHOOK_MAX_ATTEMPTS {
-                    *last_failure.lock().unwrap() = Some(DeliveryFailure {
-                        destination: "webhook".to_string(),
-                        message: error,
-                        time_sec: time,
-                    });
-                }
-            }
-        }
-    }
-}
-
-fn post_webhook(
-    agent: &ureq::Agent,
-    url: &str,
-    body_json: &str,
-    signature: Option<&str>,
-) -> Result<(), String> {
-    let mut request = agent
-        .post(url)
-        .header("Content-Type", "application/json")
-        .header("User-Agent", "Lightkeeper");
-    if let Some(signature) = signature {
-        request = request.header("X-Lightkeeper-Signature", signature);
-    }
-    let response = request
-        .send(body_json)
-        .map_err(|error| error.to_string())?;
-    let status = response.status().as_u16();
-    if (200..300).contains(&status) {
-        Ok(())
-    }
-    else {
-        Err(format!("HTTP {}", status))
-    }
-}
-
-fn hmac_sha256(secret: &str, body: &[u8]) -> Result<String, String> {
-    let key = PKey::hmac(secret.as_bytes()).map_err(|error| error.to_string())?;
-    let mut signer = Signer::new(MessageDigest::sha256(), &key).map_err(|error| error.to_string())?;
-    signer.update(body).map_err(|error| error.to_string())?;
-    let digest = signer.sign_to_vec().map_err(|error| error.to_string())?;
-    Ok(digest.iter().map(|byte| format!("{:02x}", byte)).collect())
 }

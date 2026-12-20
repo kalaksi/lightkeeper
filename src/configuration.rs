@@ -164,10 +164,6 @@ impl NotificationPreferences {
     fn default_min_criticality() -> String {
         String::from("Warning")
     }
-
-    pub fn outbound_enabled(&self) -> bool {
-        self.enabled && self.webhook_enabled && !self.webhook_url.is_empty()
-    }
 }
 
 impl Default for NotificationPreferences {

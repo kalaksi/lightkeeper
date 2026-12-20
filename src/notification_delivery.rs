@@ -1,0 +1,237 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (C) 2026 kalaksi@users.noreply.github.com
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use openssl::hash::MessageDigest;
+use openssl::pkey::PKey;
+use openssl::sign::Signer;
+use serde_json::json;
+
+use crate::configuration::NotificationPreferences;
+use crate::enums::Criticality;
+
+const DELIVERY_MAX_ATTEMPTS: u32 = 3;
+const DELIVERY_BACKOFF_SECS: [u64; DELIVERY_MAX_ATTEMPTS as usize - 1] = [2, 8];
+const DISCORD_CONTENT_LIMIT: usize = 2000;
+static MATRIX_TXN_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) struct NotificationEvent {
+    pub host_id: String,
+    pub monitor_id: String,
+    pub entry_id: String,
+    pub label: String,
+    pub value: String,
+    pub from_level: Criticality,
+    pub to_level: Criticality,
+    pub title: String,
+    pub body: String,
+}
+
+enum SendError {
+    Retryable(String),
+    Permanent(String),
+}
+
+struct OutboundJob {
+    destination: &'static str,
+    put: bool,
+    url: String,
+    body: String,
+    header: Option<(&'static str, String)>,
+}
+
+/// Sends the event to all configured destinations, retrying transient errors.
+/// `failures` holds the latest error per destination until that destination succeeds again.
+pub fn deliver_outbound(
+    agent: &ureq::Agent,
+    settings: &NotificationPreferences,
+    event: &NotificationEvent,
+    failures: &mut BTreeMap<&'static str, String>,
+) {
+    let mut pending = build_jobs(settings, event, failures)
+        .into_iter()
+        .map(|job| (job, String::new()))
+        .collect::<Vec<_>>();
+    let started = Instant::now();
+
+    for attempt in 0..DELIVERY_MAX_ATTEMPTS {
+        if pending.is_empty() {
+            break;
+        }
+        if attempt > 0 {
+            thread::sleep(Duration::from_secs(DELIVERY_BACKOFF_SECS[attempt as usize - 1]));
+            if started.elapsed() > Duration::from_secs(120) {
+                break;
+            }
+        }
+
+        pending = pending
+            .into_iter()
+            .filter_map(|(job, _)| match job.send(agent) {
+                Ok(()) => {
+                    failures.remove(job.destination);
+                    None
+                }
+                Err(SendError::Permanent(error)) => {
+                    log::warn!("Notification {} failed: {}", job.destination, error);
+                    failures.insert(job.destination, error);
+                    None
+                }
+                Err(SendError::Retryable(error)) => {
+                    log::warn!("Notification {} attempt {} failed: {}", job.destination, attempt + 1, error);
+                    Some((job, error))
+                }
+            })
+            .collect();
+    }
+
+    for (job, error) in pending {
+        failures.insert(job.destination, error);
+    }
+}
+
+fn build_jobs(
+    settings: &NotificationPreferences,
+    event: &NotificationEvent,
+    failures: &mut BTreeMap<&'static str, String>,
+) -> Vec<OutboundJob> {
+    let mut jobs = Vec::new();
+    let text = format!("{}\n{}", event.title, event.body);
+
+    if settings.webhook_enabled && !settings.webhook_url.is_empty() {
+        let time = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_secs() as i64)
+            .unwrap_or(0);
+        let body = json!({
+            "host_id": event.host_id,
+            "monitor_id": event.monitor_id,
+            "entry_id": event.entry_id,
+            "label": event.label,
+            "value": event.value,
+            "from_level": event.from_level.to_string(),
+            "to_level": event.to_level.to_string(),
+            "title": event.title,
+            "body": event.body,
+            "time": time,
+        })
+        .to_string();
+        let signature = if settings.webhook_secret.is_empty() {
+            Ok(None)
+        }
+        else {
+            hmac_sha256(&settings.webhook_secret, body.as_bytes()).map(Some)
+        };
+        match signature {
+            Ok(signature) => jobs.push(OutboundJob {
+                destination: "webhook",
+                put: false,
+                url: settings.webhook_url.clone(),
+                body,
+                header: signature.map(|signature| ("X-Lightkeeper-Signature", signature)),
+            }),
+            Err(error) => {
+                log::error!("Failed to sign notification webhook: {}", error);
+                failures.insert("webhook", error);
+            }
+        }
+    }
+    if settings.slack_mattermost_enabled && !settings.slack_mattermost_url.is_empty() {
+        jobs.push(OutboundJob {
+            destination: "slack_mattermost",
+            put: false,
+            url: settings.slack_mattermost_url.clone(),
+            body: json!({ "text": text }).to_string(),
+            header: None,
+        });
+    }
+    if settings.discord_enabled && !settings.discord_url.is_empty() {
+        let content = text.chars().take(DISCORD_CONTENT_LIMIT).collect::<String>();
+        jobs.push(OutboundJob {
+            destination: "discord",
+            put: false,
+            url: settings.discord_url.clone(),
+            body: json!({ "content": content }).to_string(),
+            header: None,
+        });
+    }
+    if settings.matrix_enabled
+        && !settings.matrix_homeserver.is_empty()
+        && !settings.matrix_access_token.is_empty()
+        && !settings.matrix_room_id.is_empty()
+    {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        let txn_id = format!("{:x}-{:x}", nanos, MATRIX_TXN_COUNTER.fetch_add(1, Ordering::Relaxed));
+        jobs.push(OutboundJob {
+            destination: "matrix",
+            put: true,
+            url: matrix_send_url(&settings.matrix_homeserver, &settings.matrix_room_id, &txn_id),
+            body: json!({ "msgtype": "m.notice", "body": text }).to_string(),
+            header: Some(("Authorization", format!("Bearer {}", settings.matrix_access_token))),
+        });
+    }
+
+    jobs
+}
+
+impl OutboundJob {
+    fn send(&self, agent: &ureq::Agent) -> Result<(), SendError> {
+        let mut request = if self.put { agent.put(self.url.as_str()) } else { agent.post(self.url.as_str()) }
+            .header("Content-Type", "application/json")
+            .header("User-Agent", "Lightkeeper");
+        if let Some((name, value)) = &self.header {
+            request = request.header(*name, value.as_str());
+        }
+
+        match request.send(self.body.as_str()) {
+            Ok(_) => Ok(()),
+            Err(ureq::Error::StatusCode(status)) if status == 408 || status == 429 || status >= 500 => {
+                Err(SendError::Retryable(format!("HTTP {}", status)))
+            }
+            Err(ureq::Error::StatusCode(status)) => Err(SendError::Permanent(format!("HTTP {}", status))),
+            Err(error) => Err(SendError::Retryable(error.to_string())),
+        }
+    }
+}
+
+fn matrix_send_url(homeserver: &str, room_id: &str, txn_id: &str) -> String {
+    let homeserver = homeserver.trim().trim_end_matches('/');
+    let base = homeserver
+        .find("/_matrix/")
+        .map(|index| &homeserver[..index])
+        .unwrap_or(homeserver);
+    format!(
+        "{}/_matrix/client/v3/rooms/{}/send/m.room.message/{}",
+        base,
+        percent_encode_path(room_id.trim()),
+        txn_id
+    )
+}
+
+fn percent_encode_path(value: &str) -> String {
+    let mut encoded = String::new();
+    for byte in value.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => encoded.push(byte as char),
+            _ => encoded.push_str(&format!("%{:02X}", byte)),
+        }
+    }
+    encoded
+}
+
+fn hmac_sha256(secret: &str, body: &[u8]) -> Result<String, String> {
+    let key = PKey::hmac(secret.as_bytes()).map_err(|error| error.to_string())?;
+    let mut signer = Signer::new(MessageDigest::sha256(), &key).map_err(|error| error.to_string())?;
+    signer.update(body).map_err(|error| error.to_string())?;
+    let digest = signer.sign_to_vec().map_err(|error| error.to_string())?;
+    Ok(digest.iter().map(|byte| format!("{:02x}", byte)).collect())
+}

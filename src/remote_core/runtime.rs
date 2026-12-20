@@ -434,6 +434,10 @@ impl CoreRuntime {
         self.metrics_manager.lock().unwrap().license_status()
     }
 
+    pub fn notification_delivery_failures(&self) -> Vec<frontend::NotificationDeliveryFailure> {
+        self.notification_service.lock().unwrap().delivery_failures()
+    }
+
     pub fn stop(&mut self) {
         self.clear_session_update_sender();
         self.notification_service.lock().unwrap().stop();

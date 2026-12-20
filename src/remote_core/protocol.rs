@@ -13,6 +13,7 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use crate::configuration::CustomCommandConfig;
 use crate::frontend::CommandButtonData;
 use crate::frontend::InvocationEvent;
+use crate::frontend::NotificationDeliveryFailure;
 use crate::frontend::{DisplayData, HostDisplayData};
 use crate::mcp_access::{McpCapabilities, McpHostStatus};
 use crate::metrics::lmserver::{LMSResponse, LicenseStatus};
@@ -412,6 +413,10 @@ pub enum ServerMessage {
     Notification {
         title: String,
         body: String,
+    },
+    /// Current outbound notification delivery failures.
+    NotificationDeliveryFailures {
+        failures: Vec<NotificationDeliveryFailure>,
     },
 }
 
