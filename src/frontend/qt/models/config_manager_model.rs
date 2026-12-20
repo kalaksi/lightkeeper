@@ -1547,15 +1547,12 @@ impl ConfigManagerModel {
 
 
         if let Some(host_config) = self.hosts_config.hosts.get_mut(&new_host_name) {
-            // Preserve custom commands. They are not configured in the host settings dialog.
-            let custom_commands = host_config.overrides.custom_commands.clone();
-
             host_config.address = new_settings.address;
             host_config.fqdn = new_settings.fqdn;
             host_config.allow_auto_refresh = new_settings.allow_auto_refresh;
-            host_config.overrides = new_settings.overrides;
-
-            host_config.overrides.custom_commands = custom_commands;
+            // Keep monitor/command overrides, including acknowledgements. The host settings dialog does not edit them.
+            host_config.overrides.connectors = new_settings.overrides.connectors;
+            host_config.overrides.host_settings = new_settings.overrides.host_settings;
         }
     }
 
