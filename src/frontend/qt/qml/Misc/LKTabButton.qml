@@ -32,6 +32,10 @@ TabButton {
 
     signal tabClosed
 
+    Accessible.role: Accessible.PageTab
+    Accessible.name: root.text
+    Accessible.onPressAction: root.click()
+
     // Background and borders.
     background: Item {
         Rectangle {
