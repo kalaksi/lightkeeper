@@ -139,6 +139,22 @@ pub struct NotificationPreferences {
     pub webhook_url: String,
     #[serde(default)]
     pub webhook_secret: String,
+    #[serde(default)]
+    pub slack_mattermost_enabled: bool,
+    #[serde(default)]
+    pub slack_mattermost_url: String,
+    #[serde(default)]
+    pub discord_enabled: bool,
+    #[serde(default)]
+    pub discord_url: String,
+    #[serde(default)]
+    pub matrix_enabled: bool,
+    #[serde(default)]
+    pub matrix_homeserver: String,
+    #[serde(default)]
+    pub matrix_access_token: String,
+    #[serde(default)]
+    pub matrix_room_id: String,
     /// Minimum `to_level` that triggers a notification (Criticality name). Default Warning.
     #[serde(default = "NotificationPreferences::default_min_criticality")]
     pub min_criticality: String,
@@ -162,6 +178,14 @@ impl Default for NotificationPreferences {
             webhook_enabled: false,
             webhook_url: String::new(),
             webhook_secret: String::new(),
+            slack_mattermost_enabled: false,
+            slack_mattermost_url: String::new(),
+            discord_enabled: false,
+            discord_url: String::new(),
+            matrix_enabled: false,
+            matrix_homeserver: String::new(),
+            matrix_access_token: String::new(),
+            matrix_room_id: String::new(),
             min_criticality: Self::default_min_criticality(),
         }
     }

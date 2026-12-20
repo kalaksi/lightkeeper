@@ -21,13 +21,21 @@ preferences:
   secrets_backend: "keyring"
   # Optional. Downloads the proprietary Light Metrics Server binary when enabled.
   show_charts: false
-  # Outbound notifications (webhook). Tray is a local GUI setting.
+  # Outbound notifications. Tray is a local GUI setting.
   notifications:
     enabled: true
     tray: true
     webhook_enabled: false
     webhook_url: ""
     webhook_secret: ""
+    slack_mattermost_enabled: false
+    slack_mattermost_url: ""
+    discord_enabled: false
+    discord_url: ""
+    matrix_enabled: false
+    matrix_homeserver: ""
+    matrix_access_token: ""
+    matrix_room_id: ""
     min_criticality: "Warning"
 
 # Status-bar news feed (RSS/Atom). Configure from the status bar news menu.
