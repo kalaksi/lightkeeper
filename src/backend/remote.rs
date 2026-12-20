@@ -1405,6 +1405,13 @@ impl RemoteCoreClient {
         }
     }
 
+    pub fn test_notification(&self) -> Result<(), LkError> {
+        match self.send_message_result(PendingRpcKind::Ack, |request_id| ClientMessage::TestNotification { request_id })? {
+            PendingRpcReply::Ack => Ok(()),
+            _ => Err(LkError::unexpected()),
+        }
+    }
+
     pub fn get_metrics(&self, host_id: &str, monitor_id: &str, start_time: i64, end_time: i64) -> Result<u64, LkError> {
         match self.send_message_result(PendingRpcKind::MetricsQuery, |request_id| ClientMessage::GetMetrics {
             request_id,

@@ -438,6 +438,10 @@ impl CoreRuntime {
         self.notification_service.lock().unwrap().delivery_failures()
     }
 
+    pub fn send_test_notification(&self) {
+        self.notification_service.lock().unwrap().send_test();
+    }
+
     pub fn stop(&mut self) {
         self.clear_session_update_sender();
         self.notification_service.lock().unwrap().stop();

@@ -1082,6 +1082,10 @@ fn handle_one_client_message(
                 )?;
             }
         }
+        ClientMessage::TestNotification { request_id } => {
+            runtime.send_test_notification();
+            session.send_message(&ServerMessage::Ack { request_id })?;
+        }
     }
     Ok(true)
 }

@@ -22,6 +22,7 @@ Item {
     readonly property bool slackMattermostEditable: root.notificationsOn && slackMattermostEnableBox.checked
     readonly property bool discordEditable: root.notificationsOn && discordEnableBox.checked
     readonly property bool matrixEditable: root.notificationsOn && matrixEnableBox.checked
+    readonly property bool canTest: !LK.isUsingRemoteCore() || LK.isCoreWritable()
 
     function loadFromConfig() {
         let preferences = LK.config.getPreferences()
@@ -146,6 +147,18 @@ Item {
                     model: ["Warning", "Error", "Critical"]
                     Layout.preferredWidth: 160
                 }
+            }
+
+            Button {
+                text: "Test"
+                display: AbstractButton.TextBesideIcon
+                icon.source: "qrc:/main/images/button/document-send"
+                icon.width: 22
+                icon.height: 22
+                enabled: root.notificationsOn && root.canTest
+                opacity: Theme.opacity(enabled)
+                Layout.alignment: Qt.AlignRight
+                onClicked: LK.testNotification()
             }
 
             SectionFrame {

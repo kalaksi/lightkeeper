@@ -757,6 +757,7 @@ Module {
             Parameter { name: "group_name"; type: "string" }
             type: "QStringList"
         }
+        Method { name: "testNotification" }
         Signal {
             name: "reloaded"
             Parameter { name: "error"; type: "string" }

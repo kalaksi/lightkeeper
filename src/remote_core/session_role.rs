@@ -44,6 +44,7 @@ impl SessionRole {
             | ClientMessage::FileTransferPlan { .. } => Some("shell and file-transfer plans are not available on MCP sessions"),
             ClientMessage::CustomCommandsForHost { .. } => Some("GUI custom commands are not available on MCP sessions"),
             ClientMessage::RefreshCertificateMonitors { .. } => Some("certificate monitor refresh is not available on MCP sessions"),
+            ClientMessage::TestNotification { .. } => Some("notification tests are not available on MCP sessions"),
             _ => None,
         }
     }
@@ -83,6 +84,7 @@ pub fn client_message_request_id(message: &ClientMessage) -> Option<u64> {
         | ClientMessage::GetMetrics { request_id, .. }
         | ClientMessage::GetAlerts { request_id, .. }
         | ClientMessage::GetMcpCapabilities { request_id, .. }
-        | ClientMessage::GetMcpHostStatus { request_id, .. } => Some(*request_id),
+        | ClientMessage::GetMcpHostStatus { request_id, .. }
+        | ClientMessage::TestNotification { request_id, .. } => Some(*request_id),
     }
 }

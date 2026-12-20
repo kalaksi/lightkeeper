@@ -83,6 +83,7 @@ pub struct LkBackend {
     setSecretStorePassphrase: qt_method!(fn(&mut self, current_passphrase: QString, new_passphrase: QString)),
     /// Missing default modules for a group, or empty when the config session is not writable yet.
     getConfigHelperModules: qt_method!(fn(&self, group_name: QString) -> QStringList),
+    testNotification: qt_method!(fn(&mut self)),
 
     //
     // Signals
@@ -906,6 +907,19 @@ impl LkBackend {
             }
         });
     }
+    fn testNotification(&mut self) {
+        if self.using_remote {
+            if let Some(client) = &self.remote_client {
+                if let Err(error) = client.test_notification() {
+                    ::log::warn!("Failed to send test notification: {}", error);
+                }
+            }
+        }
+        else if let Some(notifications) = &self.notifications {
+            notifications.lock().unwrap().send_test();
+        }
+    }
+
     fn isCoreOutdated(&self) -> bool {
         self.core_outdated
     }

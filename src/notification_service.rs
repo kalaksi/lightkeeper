@@ -47,6 +47,29 @@ impl NotificationService {
         self.delivery_failures.lock().unwrap().clone()
     }
 
+    pub fn send_test(&self) {
+        let Some(sender) = &self.event_sender else {
+            return;
+        };
+        if !self.settings.enabled {
+            return;
+        }
+        let event = NotificationEvent {
+            host_id: "Lightkeeper".to_string(),
+            monitor_id: "test".to_string(),
+            entry_id: "*".to_string(),
+            label: String::new(),
+            value: String::new(),
+            from_level: Criticality::Normal,
+            to_level: Criticality::Warning,
+            title: "Lightkeeper".to_string(),
+            body: "Test notification".to_string(),
+        };
+        if let Err(mpsc::TrySendError::Full(_)) = sender.try_send(ServiceMessage::Event(event)) {
+            log::warn!("Notification queue full; dropping test event");
+        }
+    }
+
     pub fn apply_preferences(&mut self, preferences: &Preferences) {
         let settings = preferences.notifications.clone();
         let settings_changed = settings != self.settings;

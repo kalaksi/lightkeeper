@@ -275,6 +275,9 @@ pub enum ClientMessage {
         request_id: u64,
         host_id: String,
     },
+    TestNotification {
+        request_id: u64,
+    },
 }
 
 #[derive(Clone, Serialize, Deserialize)]

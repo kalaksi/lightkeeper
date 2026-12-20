@@ -129,7 +129,8 @@ fn authorize_mcp(
         | ClientMessage::SecretStoreAction { .. }
         | ClientMessage::TerminalShellPlan { .. }
         | ClientMessage::RemoteEditorShellPlan { .. }
-        | ClientMessage::FileTransferPlan { .. } => Err(invalid_request(
+        | ClientMessage::FileTransferPlan { .. }
+        | ClientMessage::TestNotification { .. } => Err(invalid_request(
             SessionRole::Mcp.denial_reason(message).unwrap_or("not available on MCP sessions"),
         )),
     }
@@ -221,6 +222,7 @@ fn client_message_is_mutating(message: &ClientMessage) -> bool {
         | ClientMessage::ApplyConfig { .. }
         | ClientMessage::StoreSecret { .. }
         | ClientMessage::RemoveSecret { .. }
-        | ClientMessage::SecretStoreAction { .. } => true,
+        | ClientMessage::SecretStoreAction { .. }
+        | ClientMessage::TestNotification { .. } => true,
     }
 }
