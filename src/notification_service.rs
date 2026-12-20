@@ -100,9 +100,13 @@ impl NotificationService {
         let Some(sender) = &self.event_sender else {
             return;
         };
-        let Some((_, monitoring_data)) = &display_data.new_monitoring_data else {
+        let Some((invocation_id, monitoring_data)) = &display_data.new_monitoring_data else {
             return;
         };
+        // Ack updates reuse the current sample and are not new monitor results.
+        if *invocation_id == 0 {
+            return;
+        }
 
         let host_id = &display_data.host_state.host.name;
         let previous = display_data

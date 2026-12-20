@@ -626,10 +626,14 @@ impl MetricsManager {
 
     /// Stores alert transitions and chart data points from new monitoring data.
     pub fn ingest_host_update(&mut self, display_data: &HostDisplayData) {
-        let Some((_, monitoring_data)) = &display_data.new_monitoring_data
+        let Some((invocation_id, monitoring_data)) = &display_data.new_monitoring_data
         else {
             return;
         };
+        // Ack updates reuse the current sample and are not new monitor results.
+        if *invocation_id == 0 {
+            return;
+        }
         if !self.enabled {
             return;
         }
