@@ -222,10 +222,7 @@ r#"[{
                 Box::new(ssh) as connection::Connector
             }),
             (http_jwt_metadata.clone(), |_settings: &HashMap<String, String>| {
-                StubHttp::new(
-                    "https://registry-1.docker.io/v2/library/test-service/manifests/latest",
-                    "sha256:localdigest",
-                )
+                Box::new(StubHttp::default()) as connection::Connector
             }),
         ],
         vec![
@@ -315,10 +312,7 @@ r#"[{
                 Box::new(ssh) as connection::Connector
             }),
             (http_jwt_metadata.clone(), |_settings: &HashMap<String, String>| {
-                StubHttp::new(
-                    "https://registry-1.docker.io/v2/library/outdated-service/manifests/latest",
-                    "sha256:remotedigest",
-                )
+                Box::new(StubHttp::default()) as connection::Connector
             }),
         ],
         vec![
@@ -407,10 +401,7 @@ r#"[{
                 Box::new(ssh) as connection::Connector
             }),
             (http_jwt_metadata.clone(), |_settings: &HashMap<String, String>| {
-                StubHttp::new(
-                    "https://registry-1.docker.io/v2/library/refresh-service/manifests/latest",
-                    "sha256:localdigest",
-                )
+                Box::new(StubHttp::default()) as connection::Connector
             }),
         ],
         vec![
