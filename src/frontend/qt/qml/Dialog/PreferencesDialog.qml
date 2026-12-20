@@ -54,26 +54,7 @@ LightkeeperDialog {
     }
 
     onAccepted: {
-        let newPreferences = {
-            refreshHostsOnStart: refreshHostsOnStart.checkState === Qt.Checked,
-            useRemoteEditor: useRemoteEditor.checkState === Qt.Checked,
-            remoteTextEditor: remoteTextEditor.text,
-            sudoRemoteEditor: useSudoRemoteEditor.checkState === Qt.Checked,
-            textEditor: (() => {
-                let value = textEditorCombo._getValue(textEditorCombo.currentIndex)
-                return value === "other" ? (textEditorOther.text || "internal") : value
-            })(),
-            terminal: terminalAndArgs.text.split(" ")[0],
-            terminalArgs: terminalAndArgs.text.split(" ").slice(1).join(" "),
-            secretsBackend: secretsBackendCombo.currentValue || root._preferences.secretsBackend || "keyring",
-            showStatusBar: root._preferences.showStatusBar,
-            showCharts: showCharts.checkState === Qt.Checked,
-            closeToTray: closeToTray.checkState === Qt.Checked,
-        }
-        newPreferences = notificationsTab.applyToPreferences(newPreferences)
-
-        // Apply MCP into in-memory config first; setPreferences persists both in one write.
-        if (mcpTab && !mcpTab.saveToConfig()) {
+        if (!root._savePreferences()) {
             root._loading = false
             Qt.callLater(function() {
                 if (!root.visible) {
@@ -82,10 +63,7 @@ LightkeeperDialog {
             })
             return
         }
-
-        LK.config.setPreferences(newPreferences)
         root._loading = true
-        root.configurationChanged()
     }
 
     onRejected: {
@@ -750,5 +728,59 @@ LightkeeperDialog {
                 }
             }
         }
+    }
+
+    Button {
+        id: applyAndTestButton
+        parent: root.footer
+        z: 1
+        text: "Apply && Test"
+        display: AbstractButton.TextBesideIcon
+        icon.source: "qrc:/main/images/button/document-send"
+        icon.width: 22
+        icon.height: 22
+        visible: !root._loading && tabBar.currentIndex === 1
+        enabled: notificationsTab.notificationsOn && notificationsTab.canTest
+        opacity: Theme.opacity(enabled)
+        height: root.standardButton(Dialog.Ok) ? root.standardButton(Dialog.Ok).height : implicitHeight
+        anchors.left: parent.left
+        anchors.leftMargin: parent.leftPadding
+        anchors.verticalCenter: parent.verticalCenter
+        onClicked: {
+            if (root._savePreferences()) {
+                notificationsTab.loadFromConfig()
+                LK.testNotification()
+            }
+        }
+    }
+
+    function _savePreferences() {
+        let newPreferences = {
+            refreshHostsOnStart: refreshHostsOnStart.checkState === Qt.Checked,
+            useRemoteEditor: useRemoteEditor.checkState === Qt.Checked,
+            remoteTextEditor: remoteTextEditor.text,
+            sudoRemoteEditor: useSudoRemoteEditor.checkState === Qt.Checked,
+            textEditor: (() => {
+                let value = textEditorCombo._getValue(textEditorCombo.currentIndex)
+                return value === "other" ? (textEditorOther.text || "internal") : value
+            })(),
+            terminal: terminalAndArgs.text.split(" ")[0],
+            terminalArgs: terminalAndArgs.text.split(" ").slice(1).join(" "),
+            secretsBackend: secretsBackendCombo.currentValue || root._preferences.secretsBackend || "keyring",
+            showStatusBar: root._preferences.showStatusBar,
+            showCharts: showCharts.checkState === Qt.Checked,
+            closeToTray: closeToTray.checkState === Qt.Checked,
+        }
+        newPreferences = notificationsTab.applyToPreferences(newPreferences)
+
+        // Apply MCP into in-memory config first; setPreferences persists both in one write.
+        if (mcpTab && !mcpTab.saveToConfig()) {
+            return false
+        }
+
+        LK.config.setPreferences(newPreferences)
+        root._preferences = LK.config.getPreferences()
+        root.configurationChanged()
+        return true
     }
 }
