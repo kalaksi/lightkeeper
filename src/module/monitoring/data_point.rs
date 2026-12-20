@@ -196,9 +196,12 @@ impl DataPoint {
         use_alert_rows: bool,
         root_label: &str,
     ) -> Vec<CriticalityTransition> {
-        let previous_states = previous
-            .map(|point| point.collect_leaf_states(use_alert_rows, root_label))
-            .unwrap_or_default();
+        // Initial NoData is not a real previous sample, so do not treat it as a baseline.
+        let Some(previous) = previous.filter(|point| point.criticality != Criticality::NoData) else {
+            return Vec::new();
+        };
+
+        let previous_states = previous.collect_leaf_states(use_alert_rows, root_label);
         let current_states = current.collect_leaf_states(use_alert_rows, root_label);
 
         let mut previous_by_id: HashMap<String, LeafState> = previous_states
