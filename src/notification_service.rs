@@ -61,9 +61,9 @@ impl NotificationService {
             label: String::new(),
             value: String::new(),
             from_level: Criticality::Normal,
-            to_level: Criticality::Warning,
+            to_level: Criticality::Info,
             title: "Lightkeeper".to_string(),
-            body: "Test notification".to_string(),
+            body: "[INFO] Test notification".to_string(),
         };
         if let Err(mpsc::TrySendError::Full(_)) = sender.try_send(ServiceMessage::Event(event)) {
             log::warn!("Notification queue full; dropping test event");
@@ -212,23 +212,15 @@ impl Drop for NotificationService {
 
 fn format_notification(event: &NotificationEvent) -> (String, String) {
     let title = event.host_id.clone();
-    let body = if event.label.is_empty() || event.label == event.monitor_id {
-        format!(
-            "Monitor \"{}\" is now at level \"{}\"",
-            event.monitor_id, event.to_level
-        )
-    }
-    else if event.value.is_empty() {
-        format!(
-            "{}: {} ({})",
-            event.monitor_id, event.to_level, event.label
-        )
-    }
-    else {
-        format!(
-            "{}: {} {} ({})",
-            event.monitor_id, event.label, event.value, event.to_level
-        )
+    let has_label = !event.label.is_empty()
+        && event.label != event.monitor_id
+        && event.label != DataPoint::ROOT_ENTRY_ID;
+    let detail = match (has_label, event.value.is_empty()) {
+        (true, true) => format!("{}: {}", event.monitor_id, event.label),
+        (true, false) => format!("{}: {} — {}", event.monitor_id, event.label, event.value),
+        (false, true) => event.monitor_id.clone(),
+        (false, false) => format!("{} — {}", event.monitor_id, event.value),
     };
+    let body = format!("[{}] {}", event.to_level.to_string().to_uppercase(), detail);
     (title, body)
 }

@@ -113,3 +113,11 @@ pub fn ansi_to_rich_text(text: &str) -> String {
     })
     .into_owned()
 }
+
+pub fn escape_html(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#039;")
+}

@@ -16,6 +16,7 @@ use serde_json::json;
 
 use crate::configuration::NotificationPreferences;
 use crate::enums::Criticality;
+use crate::utils::escape_html;
 
 const DELIVERY_MAX_ATTEMPTS: u32 = 3;
 const DELIVERY_BACKOFF_SECS: [u64; DELIVERY_MAX_ATTEMPTS as usize - 1] = [2, 8];
@@ -161,6 +162,15 @@ fn build_jobs(
         }
     }
     if settings.slack_mattermost_enabled && !settings.slack_mattermost_url.is_empty() {
+        let slack = settings.slack_mattermost_url.contains("hooks.slack.com");
+        let host = escape_markdown(&event.title);
+        let body = escape_markdown(&event.body);
+        let text = if slack {
+            format!("*{}*\n{}", host, body)
+        }
+        else {
+            format!("**{}**\n{}", host, body)
+        };
         jobs.push(OutboundJob {
             destination: "slack_mattermost",
             put: false,
@@ -170,7 +180,10 @@ fn build_jobs(
         });
     }
     if settings.discord_enabled && !settings.discord_url.is_empty() {
-        let content = text.chars().take(DISCORD_CONTENT_LIMIT).collect::<String>();
+        let content = format!("**{}**\n{}", escape_markdown(&event.title), escape_markdown(&event.body))
+            .chars()
+            .take(DISCORD_CONTENT_LIMIT)
+            .collect::<String>();
         jobs.push(OutboundJob {
             destination: "discord",
             put: false,
@@ -193,7 +206,13 @@ fn build_jobs(
             destination: "matrix",
             put: true,
             url: matrix_send_url(&settings.matrix_homeserver, &settings.matrix_room_id, &txn_id),
-            body: json!({ "msgtype": "m.notice", "body": text }).to_string(),
+            body: json!({
+                "msgtype": "m.notice",
+                "body": text,
+                "format": "org.matrix.custom.html",
+                "formatted_body": matrix_formatted_body(event),
+            })
+            .to_string(),
             header: Some(("Authorization", format!("Bearer {}", settings.matrix_access_token))),
         });
     }
@@ -297,6 +316,41 @@ fn resolve_matrix_homeserver(agent: &ureq::Agent, homeserver: &str) -> Result<St
     };
     cache.lock().unwrap().insert(cache_key, base.clone());
     Ok(base)
+}
+
+fn matrix_formatted_body(event: &NotificationEvent) -> String {
+    let level = format!("[{}]", event.to_level.to_string().to_uppercase());
+    let detail = event.body.strip_prefix(&level).unwrap_or(&event.body).trim_start();
+    let level_html = match level_color(event.to_level) {
+        Some(color) => format!("<span data-mx-color=\"{}\">{}</span>", color, escape_html(&level)),
+        None => escape_html(&level),
+    };
+    format!(
+        "<strong>{}</strong><br>{} {}",
+        escape_html(&event.title),
+        level_html,
+        escape_html(detail)
+    )
+}
+
+fn level_color(level: Criticality) -> Option<&'static str> {
+    match level {
+        Criticality::Info => Some("#a0a0a0"),
+        Criticality::Warning => Some("#ffcc00"),
+        Criticality::Error | Criticality::Critical => Some("#ff3300"),
+        _ => None,
+    }
+}
+
+fn escape_markdown(text: &str) -> String {
+    let mut escaped = String::new();
+    for character in text.chars() {
+        if matches!(character, '\\' | '*' | '_' | '`' | '~' | '[' | ']') {
+            escaped.push('\\');
+        }
+        escaped.push(character);
+    }
+    escaped
 }
 
 fn matrix_send_url(homeserver: &str, room_id: &str, txn_id: &str) -> String {

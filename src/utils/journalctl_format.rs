@@ -7,6 +7,8 @@ use chrono::{Local, TimeZone};
 use regex::{Captures, Regex};
 use serde_json::Value;
 
+use super::escape_html;
+
 // Match ThemeModel / journalctl priority colors for log highlighting.
 const COLOR_MUTED: &str = "#a0a0a0";
 const COLOR_UNIT: &str = "#c9b458";
@@ -152,12 +154,4 @@ fn colored_span(color: &str, text: &str) -> String {
 
 fn styled_span(style: &str, text: &str) -> String {
     format!(r#"<span style="{}">{}</span>"#, style, escape_html(text))
-}
-
-fn escape_html(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-        .replace('\'', "&#039;")
 }
