@@ -207,7 +207,7 @@ fn build_jobs(
             put: true,
             url: matrix_send_url(&settings.matrix_homeserver, &settings.matrix_room_id, &txn_id),
             body: json!({
-                "msgtype": "m.notice",
+                "msgtype": "m.text",
                 "body": text,
                 "format": "org.matrix.custom.html",
                 "formatted_body": matrix_formatted_body(event),
