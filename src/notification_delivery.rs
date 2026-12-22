@@ -339,7 +339,8 @@ fn matrix_formatted_body(event: &NotificationEvent) -> String {
         format!("[{}]", event.to_level.to_string().to_uppercase())
     };
     let detail = event.body.strip_prefix(&level).unwrap_or(&event.body).trim_start();
-    let level_html = match level_color(event.to_level) {
+    let color_level = if level == "[CLEAR]" { Criticality::Normal } else { event.to_level };
+    let level_html = match level_color(color_level) {
         Some(color) => format!("<span data-mx-color=\"{}\">{}</span>", color, escape_html(&level)),
         None => escape_html(&level),
     };
@@ -353,6 +354,7 @@ fn matrix_formatted_body(event: &NotificationEvent) -> String {
 
 fn level_color(level: Criticality) -> Option<&'static str> {
     match level {
+        Criticality::Normal => Some("#33cc33"),
         Criticality::Info => Some("#a0a0a0"),
         Criticality::Warning => Some("#ffcc00"),
         Criticality::Error | Criticality::Critical => Some("#ff3300"),
