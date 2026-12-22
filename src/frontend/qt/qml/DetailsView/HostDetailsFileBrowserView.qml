@@ -68,6 +68,7 @@ Item {
     property int _nextTransferId: 1
     property int _activeTransferId: 0
     property var _transferQueue: []
+    property bool _refreshAfterTransfers: false
 
     function _transferIndex(invocationId) {
         if (invocationId === 0) {
@@ -125,6 +126,10 @@ Item {
         if (invocationId === 0) {
             transfers.remove(index)
             root._startNextTransfer()
+            if (root._refreshAfterTransfers && root._activeTransferId === 0 && root._transferQueue.length === 0) {
+                root._refreshAfterTransfers = false
+                root.refreshCurrentDirectory()
+            }
             return
         }
         transfers.setProperty(index, "invocationId", invocationId)
@@ -194,11 +199,16 @@ Item {
                     transfers.remove(transferIndex)
                     if (root._pendingRefreshInvocationIds.indexOf(invocationId) >= 0) {
                         root._pendingRefreshInvocationIds = root._pendingRefreshInvocationIds.filter(id => id !== invocationId)
-                        root.refreshCurrentDirectory()
+                        root._refreshAfterTransfers = true
                     }
                     if (root._activeTransferId === transferId) {
                         root._activeTransferId = 0
                         root._startNextTransfer()
+                    }
+                    if (root._refreshAfterTransfers && root._activeTransferId === 0
+                        && root._transferQueue.length === 0) {
+                        root._refreshAfterTransfers = false
+                        root.refreshCurrentDirectory()
                     }
                 }
                 else {
@@ -567,7 +577,7 @@ Item {
 
                 FileTransferProgress {
                     width: transferProgressArea.width
-                    onStopRequested: root.stopTransfer(transferId)
+                    onStopRequested: root.stopTransfer(transfers.get(index).transferId)
                 }
             }
         }

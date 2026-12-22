@@ -16,7 +16,7 @@ Rectangle {
     id: root
 
     required property int invocationId
-    required property int transferId
+    required property int index
     required property int progress
     required property string statusText
     required property bool cancelling
