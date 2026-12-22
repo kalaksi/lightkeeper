@@ -378,6 +378,33 @@ Item {
                 ToolTip.text: "Upload a folder to selected directory"
             }
 
+            ToolSeparator {
+                Layout.alignment: Qt.AlignVCenter
+                Layout.leftMargin: Theme.spacingNormal
+                Layout.rightMargin: Theme.spacingTight
+            }
+
+            ToolButton {
+                flat: false
+                text: "Parent directory"
+                display: AbstractButton.IconOnly
+                icon.source: "qrc:/main/images/button/go-up"
+                icon.height: 24
+                icon.width: 24
+                padding: 4
+                enabled: fileBrowser.selectedDirectory !== "" && fileBrowser.selectedDirectory !== "/"
+                onClicked: {
+                    let path = fileBrowser.selectedDirectory
+                    let trimmed = path.endsWith("/") ? path.substring(0, path.length - 1) : path
+                    let slash = trimmed.lastIndexOf("/")
+                    fileBrowser.navigateToDirectory(slash <= 0 ? "/" : trimmed.substring(0, slash + 1))
+                }
+
+                ToolTip.visible: hovered
+                ToolTip.delay: Theme.tooltipDelay
+                ToolTip.text: "Go to parent directory"
+            }
+
             StyleOverride.TextField {
                 id: pathBar
 
