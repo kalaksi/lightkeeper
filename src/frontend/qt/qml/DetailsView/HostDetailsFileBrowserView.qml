@@ -60,12 +60,19 @@ Item {
     property int _pendingCreateFolderInvocationId: 0
     property string _pendingRenameAfterRefreshPath: ""
 
-    // Active transfers, ordered newest first.
+    // Active and queued transfers, ordered newest first.
     ListModel {
         id: transfers
     }
 
+    property int _nextTransferId: 1
+    property int _activeTransferId: 0
+    property var _transferQueue: []
+
     function _transferIndex(invocationId) {
+        if (invocationId === 0) {
+            return -1
+        }
         for (let i = 0; i < transfers.count; i++) {
             if (transfers.get(i).invocationId === invocationId) {
                 return i
@@ -74,13 +81,58 @@ Item {
         return -1
     }
 
-    function _addTransfer(invocationId) {
+    function _transferIndexById(transferId) {
+        for (let i = 0; i < transfers.count; i++) {
+            if (transfers.get(i).transferId === transferId) {
+                return i
+            }
+        }
+        return -1
+    }
+
+    function _enqueueTransfer(commandId, parameters, statusText, refreshOnComplete) {
+        let transferId = root._nextTransferId
+        root._nextTransferId += 1
         transfers.insert(0, {
-            invocationId: invocationId,
+            transferId: transferId,
+            invocationId: 0,
             progress: 0,
-            statusText: "",
-            cancelling: false
+            statusText: statusText,
+            cancelling: false,
+            pending: true
         })
+        root._transferQueue = root._transferQueue.concat([{
+            transferId: transferId,
+            commandId: commandId,
+            parameters: parameters,
+            refreshOnComplete: refreshOnComplete
+        }])
+        root._startNextTransfer()
+    }
+
+    function _startNextTransfer() {
+        if (root._activeTransferId !== 0 || root._transferQueue.length === 0) {
+            return
+        }
+        let job = root._transferQueue[0]
+        root._transferQueue = root._transferQueue.slice(1)
+        let index = root._transferIndexById(job.transferId)
+        if (index < 0) {
+            root._startNextTransfer()
+            return
+        }
+        let invocationId = LK.command.executePlain(root.hostId, job.commandId, job.parameters)
+        if (invocationId === 0) {
+            transfers.remove(index)
+            root._startNextTransfer()
+            return
+        }
+        transfers.setProperty(index, "invocationId", invocationId)
+        transfers.setProperty(index, "pending", false)
+        root._activeTransferId = job.transferId
+        if (job.refreshOnComplete) {
+            root._pendingRefreshInvocationIds = root._pendingRefreshInvocationIds.concat([invocationId])
+        }
     }
 
     function _updateTransfer(index, progress, statusText, cancelling) {
@@ -138,10 +190,15 @@ Item {
                     ? commandResult.message
                     : transfer.statusText
                 if (commandResult.progress >= 100) {
+                    let transferId = transfer.transferId
                     transfers.remove(transferIndex)
                     if (root._pendingRefreshInvocationIds.indexOf(invocationId) >= 0) {
                         root._pendingRefreshInvocationIds = root._pendingRefreshInvocationIds.filter(id => id !== invocationId)
                         root.refreshCurrentDirectory()
+                    }
+                    if (root._activeTransferId === transferId) {
+                        root._activeTransferId = 0
+                        root._startNextTransfer()
                     }
                 }
                 else {
@@ -510,7 +567,7 @@ Item {
 
                 FileTransferProgress {
                     width: transferProgressArea.width
-                    onStopRequested: root.stopTransfer(invocationId)
+                    onStopRequested: root.stopTransfer(transferId)
                 }
             }
         }
@@ -535,11 +592,10 @@ Item {
                         path = path.substring(7)
                     }
                     let localDir = path
-                    for (let i = 0; i < fileBrowser.selectedFiles.length; i++) {
-                        let remotePath = fileBrowser.selectedFiles[i]
-                        let invocationId = LK.command.executePlain(root.hostId, "_internal-filebrowser-download",
-                            [remotePath, localDir])
-                        root._addTransfer(invocationId)
+                    for (let remotePath of fileBrowser.selectedFiles) {
+                        let name = remotePath.replace(/\/$/, "").split("/").pop()
+                        root._enqueueTransfer("_internal-filebrowser-download", [remotePath, localDir],
+                            "Download " + name, false)
                     }
                     downloadFolderDialogLoader.active = false
                 }
@@ -569,8 +625,7 @@ Item {
                         uploadFileDialogLoader.active = false
                         return
                     }
-                    for (let i = 0; i < selectedFiles.length; i++) {
-                        let url = selectedFiles[i]
+                    for (let url of selectedFiles) {
                         let localPath = url.toString()
                         if (localPath.indexOf("file://") === 0) {
                             localPath = localPath.substring(7)
@@ -578,11 +633,9 @@ Item {
                         if (localPath.length === 0) {
                             continue
                         }
-                        let invocationId = LK.command.executePlain(root.hostId, "_internal-filebrowser-upload",
-                            [localPath, remoteDir])
-                        root._addTransfer(invocationId)
-                        root._pendingRefreshInvocationIds =
-                            root._pendingRefreshInvocationIds.concat([invocationId])
+                        let name = localPath.replace(/\/$/, "").split("/").pop()
+                        root._enqueueTransfer("_internal-filebrowser-upload", [localPath, remoteDir],
+                            "Upload " + name, true)
                     }
                     uploadFileDialogLoader.active = false
                 }
@@ -616,11 +669,8 @@ Item {
                         uploadFolderDialogLoader.active = false
                         return
                     }
-                    let invocationId = LK.command.executePlain(root.hostId, "_internal-filebrowser-upload",
-                        [path, remoteDir])
-                    root._addTransfer(invocationId)
-                    root._pendingRefreshInvocationIds =
-                        root._pendingRefreshInvocationIds.concat([invocationId])
+                    let name = path.replace(/\/$/, "").split("/").pop()
+                    root._enqueueTransfer("_internal-filebrowser-upload", [path, remoteDir], "Upload " + name, true)
                     uploadFolderDialogLoader.active = false
                 }
 
@@ -728,27 +778,26 @@ Item {
         let dest = fileBrowser.selectedDirectory
         let params = [dest].concat(root._fileClipboardPaths)
         if (root._fileClipboardIsCut) {
-            let invocationId = LK.command.executePlain(root.hostId,
-                "_internal-filebrowser-move", params)
-            root._pendingRefreshInvocationIds = root._pendingRefreshInvocationIds.concat([invocationId])
-            root._addTransfer(invocationId)
+            root._enqueueTransfer("_internal-filebrowser-move", params, "Move", true)
             root._fileClipboardPaths = []
             root._fileClipboardIsCut = false
         }
         else {
-            let invocationId = LK.command.executePlain(root.hostId,
-                "_internal-filebrowser-copy", params)
-            root._pendingRefreshInvocationIds = root._pendingRefreshInvocationIds.concat([invocationId])
-            root._addTransfer(invocationId)
+            root._enqueueTransfer("_internal-filebrowser-copy", params, "Copy", true)
         }
     }
 
-    function stopTransfer(invocationId) {
-        let index = root._transferIndex(invocationId)
+    function stopTransfer(transferId) {
+        let index = root._transferIndexById(transferId)
         if (index >= 0) {
             let transfer = transfers.get(index)
+            if (transfer.pending) {
+                root._transferQueue = root._transferQueue.filter(job => job.transferId !== transferId)
+                transfers.remove(index)
+                return
+            }
             root._updateTransfer(index, transfer.progress, "Cancelling…", true)
-            LK.command.interruptInvocation(invocationId)
+            LK.command.interruptInvocation(transfer.invocationId)
         }
     }
 

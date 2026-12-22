@@ -16,9 +16,11 @@ Rectangle {
     id: root
 
     required property int invocationId
+    required property int transferId
     required property int progress
     required property string statusText
     required property bool cancelling
+    required property bool pending
 
     signal stopRequested()
 
@@ -76,7 +78,7 @@ Rectangle {
 
             NormalText {
                 lineHeight: 0.9
-                text: root.progress + " %"
+                text: root.pending ? "pending" : (root.progress + " %")
                 Layout.alignment: Qt.AlignVCenter
             }
 
