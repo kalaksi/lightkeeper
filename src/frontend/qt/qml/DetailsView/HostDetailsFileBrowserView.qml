@@ -595,10 +595,13 @@ Item {
         anchors.bottom: parent.bottom
         anchors.left: parent.left
         anchors.right: parent.right
-        height: visible ? transfers.count * 48 : 0
+        height: visible ? transferColumn.implicitHeight : 0
 
         Column {
-            anchors.fill: parent
+            id: transferColumn
+
+            anchors.left: parent.left
+            anchors.right: parent.right
 
             Repeater {
                 model: transfers

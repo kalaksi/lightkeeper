@@ -24,14 +24,17 @@ Rectangle {
 
     signal stopRequested()
 
-    height: 48
+    implicitHeight: transferLayout.implicitHeight + 12
+    height: implicitHeight
     color: Theme.backgroundColor
     border.width: 1
     border.color: Theme.borderColor
 
     ColumnLayout {
+        id: transferLayout
+
         anchors.fill: parent
-        anchors.margins: 4
+        anchors.margins: 6
         spacing: Theme.spacingTight
 
         SmallText {
