@@ -176,10 +176,24 @@ impl NotificationService {
         tray_sender: mpsc::Sender<UIUpdate>,
         delivery_failures: Arc<Mutex<Vec<NotificationDeliveryFailure>>>,
     ) {
-        let agent = ureq::Agent::config_builder()
-            .timeout_global(Some(Duration::from_secs(15)))
-            .build()
-            .new_agent();
+        let mut agent_config = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(15)));
+        let native_certs = rustls_native_certs::load_native_certs();
+        for error in &native_certs.errors {
+            log::warn!("Failed to load native CA certificate: {}", error);
+        }
+        if !native_certs.certs.is_empty() {
+            let certs = native_certs
+                .certs
+                .iter()
+                .map(|cert| ureq::tls::Certificate::from_der(cert.as_ref()).to_owned())
+                .collect::<Vec<_>>();
+            agent_config = agent_config.tls_config(
+                ureq::tls::TlsConfig::builder()
+                    .root_certs(ureq::tls::RootCerts::new_with_certs(&certs))
+                    .build(),
+            );
+        }
+        let agent = agent_config.build().new_agent();
         let mut failures = BTreeMap::new();
 
         while let Ok(message) = receiver.recv() {
