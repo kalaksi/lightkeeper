@@ -128,7 +128,9 @@ impl NotificationService {
         );
 
         for transition in transitions {
-            if transition.to_level < min_criticality {
+            let cleared = transition.from_level >= min_criticality
+                && matches!(transition.to_level, Criticality::Normal | Criticality::Info);
+            if transition.to_level < min_criticality && !cleared {
                 continue;
             }
             let mut event = NotificationEvent {
@@ -142,7 +144,7 @@ impl NotificationService {
                 title: String::new(),
                 body: String::new(),
             };
-            (event.title, event.body) = format_notification(&event);
+            (event.title, event.body) = format_notification(&event, min_criticality);
             let _ = self.tray_sender.send(UIUpdate::Notification {
                 title: event.title.clone(),
                 body: event.body.clone(),
@@ -210,7 +212,7 @@ impl Drop for NotificationService {
     }
 }
 
-fn format_notification(event: &NotificationEvent) -> (String, String) {
+fn format_notification(event: &NotificationEvent, min_criticality: Criticality) -> (String, String) {
     let title = event.host_id.clone();
     let has_label = !event.label.is_empty()
         && event.label != event.monitor_id
@@ -221,6 +223,14 @@ fn format_notification(event: &NotificationEvent) -> (String, String) {
         (false, true) => event.monitor_id.clone(),
         (false, false) => format!("{} — {}", event.monitor_id, event.value),
     };
-    let body = format!("[{}] {}", event.to_level.to_string().to_uppercase(), detail);
+    let cleared = event.from_level >= min_criticality
+        && matches!(event.to_level, Criticality::Normal | Criticality::Info);
+    let level = if cleared {
+        String::from("CLEAR")
+    }
+    else {
+        event.to_level.to_string().to_uppercase()
+    };
+    let body = format!("[{}] {}", level, detail);
     (title, body)
 }

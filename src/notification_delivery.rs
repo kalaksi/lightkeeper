@@ -319,7 +319,12 @@ fn resolve_matrix_homeserver(agent: &ureq::Agent, homeserver: &str) -> Result<St
 }
 
 fn matrix_formatted_body(event: &NotificationEvent) -> String {
-    let level = format!("[{}]", event.to_level.to_string().to_uppercase());
+    let level = if event.body.starts_with("[CLEAR]") {
+        String::from("[CLEAR]")
+    }
+    else {
+        format!("[{}]", event.to_level.to_string().to_uppercase())
+    };
     let detail = event.body.strip_prefix(&level).unwrap_or(&event.body).trim_start();
     let level_html = match level_color(event.to_level) {
         Some(color) => format!("<span data-mx-color=\"{}\">{}</span>", color, escape_html(&level)),
