@@ -108,6 +108,22 @@ fn test_ls_parse_symlink_target_and_classify_indicators() {
 }
 
 #[test]
+fn test_ls_parse_keeps_star_in_non_executable_names() {
+    let output = concat!(
+        "total 8\n",
+        "-rw-r--r-- 1 root root 12 2025-05-22 01:17:00 +0000 plain*\n",
+        "-rwxr-xr-x 1 root root 12 2025-05-22 01:17:00 +0000 exec**\n",
+        "-rwSr--r-- 1 root root 12 2025-05-22 01:17:00 +0000 nosuid*\n",
+    );
+
+    let entries = parse_ls_output(output).unwrap();
+    assert_eq!(entries.len(), 3);
+    assert_eq!(entries[0]["name"], "plain*");
+    assert_eq!(entries[1]["name"], "exec*");
+    assert_eq!(entries[2]["name"], "nosuid*");
+}
+
+#[test]
 fn test_ls_parse_rejects_invalid_permissions_row() {
     let output = concat!(
         "total 4\n",

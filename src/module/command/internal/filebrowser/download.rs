@@ -86,7 +86,9 @@ impl CommandModule for FileBrowserDownload {
 
         let mut command = ShellCommand::new();
         command.use_sudo = false;
-        command.arguments(vec!["env", "LANG=C", "LC_ALL=C", "rsync", "-avz", "--info=progress2", "--stats", RSYNC_OUT_FORMAT]);
+        command.arguments(vec![
+            "env", "LANG=C", "LC_ALL=C", "rsync", "-avz", "--protect-args", "--info=progress2", "--stats", RSYNC_OUT_FORMAT,
+        ]);
         command.argument("-e");
         command.argument(rsync_remote_shell(&self.ssh.ssh_arguments()?)?);
         if host.should_use_sudo() {
@@ -134,6 +136,7 @@ impl RsyncSsh {
 
     /// Builds the remote `user@host:path` side of an rsync transfer.
     /// Address, username, and path are validated so the spec can't become an rsync option, daemon URL, or local path.
+    /// Wildcards in the path are escaped so `?`, `*`, and `[` stay literal filenames.
     pub fn remote_spec(&self, address: &str, remote_path: &str, for_upload: bool) -> Result<String, LkError> {
         // Username is required so the spec can't collapse into `rsync://...` daemon URL form.
         if !is_ssh_username(&self.username) {
@@ -161,7 +164,7 @@ impl RsyncSsh {
             if trimmed.is_empty() { remote_path.to_string() } else { trimmed.to_string() }
         };
 
-        Ok(format!("{}@{}:{}", self.username, address, path))
+        Ok(format!("{}@{}:{}", self.username, address, escape_rsync_wildcards(&path)))
     }
 
     /// Custom known hosts path or the default one, which is created if missing.
@@ -208,6 +211,18 @@ impl RsyncSsh {
         }
         Ok(arguments)
     }
+}
+
+/// Escape rsync wildcards so remote names with `?`, `*`, `[`, or `\` are transferred literally.
+fn escape_rsync_wildcards(path: &str) -> String {
+    let mut escaped = String::with_capacity(path.len());
+    for ch in path.chars() {
+        if matches!(ch, '\\' | '?' | '*' | '[') {
+            escaped.push('\\');
+        }
+        escaped.push(ch);
+    }
+    escaped
 }
 
 /// Joins arguments for rsync's `-e`. rsync splits the remote shell command itself and only supports quotes

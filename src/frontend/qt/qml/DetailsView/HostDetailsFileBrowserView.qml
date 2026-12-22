@@ -19,6 +19,7 @@ import "../Dialog"
 import "../Misc"
 import "../StyleOverride" as StyleOverride
 import "../Text"
+import "../js/Utils.js" as Utils
 
 Item {
     id: root
@@ -597,11 +598,7 @@ Item {
                 Component.onCompleted: open()
 
                 onAccepted: {
-                    let path = selectedFolder.toString()
-                    if (path.indexOf("file://") === 0) {
-                        path = path.substring(7)
-                    }
-                    let localDir = path
+                    let localDir = Utils.localPathFromUrl(selectedFolder)
                     for (let remotePath of fileBrowser.selectedFiles) {
                         let name = remotePath.replace(/\/$/, "").split("/").pop()
                         root._enqueueTransfer("_internal-filebrowser-download", [remotePath, localDir],
@@ -636,10 +633,7 @@ Item {
                         return
                     }
                     for (let url of selectedFiles) {
-                        let localPath = url.toString()
-                        if (localPath.indexOf("file://") === 0) {
-                            localPath = localPath.substring(7)
-                        }
+                        let localPath = Utils.localPathFromUrl(url)
                         if (localPath.length === 0) {
                             continue
                         }
@@ -670,10 +664,7 @@ Item {
                 Component.onCompleted: open()
 
                 onAccepted: {
-                    let path = selectedFolder.toString()
-                    if (path.indexOf("file://") === 0) {
-                        path = path.substring(7)
-                    }
+                    let path = Utils.localPathFromUrl(selectedFolder)
                     let remoteDir = fileBrowser.selectedDirectory
                     if (path.length === 0 || remoteDir === "") {
                         uploadFolderDialogLoader.active = false

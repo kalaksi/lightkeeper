@@ -2,6 +2,14 @@ function clamp(value, min, max) {
     return Math.min(Math.max(value, min), max);
 }
 
+function localPathFromUrl(url) {
+    let path = url.toString()
+    if (path.indexOf("file://") === 0) {
+        path = decodeURIComponent(path.substring(7))
+    }
+    return path
+}
+
 function isIpv4OrIpv6Address(address) {
     let value = (address || "").trim()
     if (value.startsWith("[") && value.endsWith("]")) {

@@ -15,6 +15,7 @@ import Lightkeeper 1.0
 
 import "../Button"
 import "../StyleOverride"
+import "../js/Utils.js" as Utils
 
 
 RowLayout {
@@ -62,10 +63,7 @@ RowLayout {
                 Component.onCompleted: open()
 
                 onAccepted: {
-                    let path = selectedFile.toString()
-                    if (path.indexOf("file://") === 0) {
-                        path = path.substring(7)
-                    }
+                    let path = Utils.localPathFromUrl(selectedFile)
                     if (path.length > 0) {
                         root.text = path
                     }

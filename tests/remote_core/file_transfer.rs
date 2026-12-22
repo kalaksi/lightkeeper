@@ -60,6 +60,18 @@ fn rsync_remote_spec_trailing_slash_by_direction() {
         ssh.remote_spec("2001:db8::1", "/tmp/file", false).unwrap(),
         "alice@[2001:db8::1]:/tmp/file"
     );
+    assert_eq!(
+        ssh.remote_spec("host.example", "/tmp/what?.txt", false).unwrap(),
+        r"alice@host.example:/tmp/what\?.txt"
+    );
+    assert_eq!(
+        ssh.remote_spec("host.example", "/tmp/foo[bar]", false).unwrap(),
+        r"alice@host.example:/tmp/foo\[bar]"
+    );
+    assert_eq!(
+        ssh.remote_spec("host.example", "/tmp/a b", true).unwrap(),
+        "alice@host.example:/tmp/a b/"
+    );
     assert!(RsyncSsh::new(&HashMap::new()).remote_spec("10.0.0.1", "/var/tmp/", true).is_err());
 }
 
@@ -83,11 +95,11 @@ fn desktop_rsync_rejects_malicious_plan() {
     plan.ssh.username.clear();
     assert!(build_desktop_rsync_command(&profile, &plan, "/local/file").is_err());
 
-    for remote_path in ["-rf", "/tmp/a b", ":module", ""] {
+    for remote_path in ["-rf", ":module", ""] {
         let plan = FileTransferPlan { remote_path: remote_path.to_string(), ..upload_plan() };
         assert!(build_desktop_rsync_command(&profile, &plan, "/local/file").is_err());
     }
-    for remote_path in ["/tmp/a:b", "/tmp/a@b", "/tmp/file(1).txt", "/tmp/foo[bar]"] {
+    for remote_path in ["/tmp/a:b", "/tmp/a@b", "/tmp/file(1).txt", "/tmp/foo[bar]", "/tmp/a b", "/tmp/what?.txt"] {
         let plan = FileTransferPlan { remote_path: remote_path.to_string(), ..upload_plan() };
         assert!(build_desktop_rsync_command(&profile, &plan, "/local/file").is_ok());
     }

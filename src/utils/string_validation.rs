@@ -79,13 +79,13 @@ pub fn is_ip_address(value: &str) -> bool {
     is_ipv4_host(value) || is_ipv6_host(value)
 }
 
-/// Rsync path after `user@host:`. Deny option/daemon prefixes and whitespace/controls;
-/// allow other path bytes (spaces already rejected) so real filenames keep working.
+/// Rsync path after `user@host:`. Deny option/daemon prefixes and control characters;
+/// allow other path bytes, including spaces, so real filenames keep working.
 pub fn is_rsync_remote_path(value: &str) -> bool {
     !value.is_empty()
         && !begins_with_dash(value)
         && !value.starts_with(':')
-        && !value.contains(|c: char| c.is_whitespace() || c.is_control())
+        && !value.contains(|c: char| c.is_control())
 }
 
 /// Absolute local path for CLI operands (`-f`, mountpoints). Rejects option-looking values.

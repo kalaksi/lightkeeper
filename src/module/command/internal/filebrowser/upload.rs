@@ -74,7 +74,10 @@ impl CommandModule for FileBrowserUpload {
 
         let mut command = ShellCommand::new();
         command.use_sudo = false;
-        command.arguments(vec!["env", "LANG=C", "LC_ALL=C", "rsync", "-avz", "--info=progress2", "--stats", download::RSYNC_OUT_FORMAT]);
+        command.arguments(vec![
+            "env", "LANG=C", "LC_ALL=C", "rsync", "-avz", "--protect-args", "--info=progress2", "--stats",
+            download::RSYNC_OUT_FORMAT,
+        ]);
         command.argument("-e");
         command.argument(download::rsync_remote_shell(&self.ssh.ssh_arguments()?)?);
 

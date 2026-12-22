@@ -87,7 +87,7 @@ impl FileChooserModel {
                     if let Some(response) = portal_response.file_chooser {
                         if response.status == 0 {
                             ::log::debug!("Selected files: {:?}", response.file_uris);
-                            let just_path = response.file_uris[0].clone().replace("file://", "");
+                            let just_path = local_path_from_file_uri(&response.file_uris[0]);
                             self_pinned.borrow().fileChooserResponse(QString::from(response.token), QString::from(just_path));
                         }
                         else if response.status == 2 {
@@ -415,4 +415,25 @@ impl arg::ReadAll for OpenFileResponse {
 impl dbus::message::SignalArgs for OpenFileResponse {
     const NAME: &'static str = "Response";
     const INTERFACE: &'static str = "org.freedesktop.portal.Request";
+}
+
+#[cfg(not(target_os = "android"))]
+fn local_path_from_file_uri(uri: &str) -> String {
+    let without_scheme = uri.strip_prefix("file://").unwrap_or(uri);
+    let path = without_scheme.strip_prefix("localhost").unwrap_or(without_scheme);
+    let bytes = path.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' && index + 2 < bytes.len() {
+            if let Ok(byte) = u8::from_str_radix(&path[index + 1..index + 3], 16) {
+                decoded.push(byte);
+                index += 3;
+                continue;
+            }
+        }
+        decoded.push(bytes[index]);
+        index += 1;
+    }
+    String::from_utf8_lossy(&decoded).into_owned()
 }

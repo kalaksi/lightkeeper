@@ -178,9 +178,20 @@ pub fn parse_ls_output(output: &str) -> Result<Vec<Value>, String> {
         };
 
         // `-F` appends type indicators; strip the ones that belong to this file type.
+        // Regular files get `*` only when executable, so a non-executable name may itself end with `*`.
         let name = match file_type {
             "d" => name.strip_suffix('/').unwrap_or(&name).to_string(),
-            "f" => name.strip_suffix('*').unwrap_or(&name).to_string(),
+            "f" => {
+                let mode = permissions.as_bytes();
+                let executable = mode.len() >= 10
+                    && [mode[3], mode[6], mode[9]].iter().any(|bit| matches!(bit, b'x' | b's' | b't'));
+                if executable {
+                    name.strip_suffix('*').unwrap_or(&name).to_string()
+                }
+                else {
+                    name
+                }
+            },
             "p" => name.strip_suffix('|').unwrap_or(&name).to_string(),
             "s" => name.strip_suffix('=').unwrap_or(&name).to_string(),
             _ => name,
