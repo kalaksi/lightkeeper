@@ -257,6 +257,7 @@ Item {
                                         ? "Clear acknowledgment"
                                         : "Acknowledge alert"
                                     Layout.alignment: Qt.AlignRight
+                                    enabled: LK.coreWritable
                                     onClicked: {
                                         LK.acknowledgeMonitorEntry(
                                             modelData.host_id,

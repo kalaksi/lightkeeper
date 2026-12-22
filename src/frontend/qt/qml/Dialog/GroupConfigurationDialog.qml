@@ -42,10 +42,11 @@ LightkeeperDialog {
     onOpened: {
         root.refreshModel()
         root._loading = false
+        root.standardButton(Dialog.Ok).enabled = !root.readOnly && LK.coreWritable
     }
 
     onAccepted: {
-        if (!root.readOnly) {
+        if (!root.readOnly && LK.coreWritable) {
             let connectorSettingsJson = JSON.stringify(root.groupConnectorSettings)
             let monitorSettingsJson = JSON.stringify(root.groupMonitorSettings)
             let commandSettingsJson = JSON.stringify(root.groupCommandSettings)

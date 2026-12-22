@@ -705,6 +705,7 @@ Module {
         Property { name: "metrics"; type: "MetricsManagerModel"; isReadonly: true; }
         Property { name: "news"; type: "NewsManagerModel"; isReadonly: true; }
         Property { name: "notificationDeliveryFailures"; type: "string"; isReadonly: true; }
+        Property { name: "coreWritable"; type: "bool"; isReadonly: true; }
 
         Method { name: "receiveUpdates" }
         Method { name: "reload" }
@@ -729,7 +730,6 @@ Module {
         Method { name: "clearFailedCoreConnection" }
         Method { name: "disconnectCore" }
         Method { name: "getCoreConnectionState"; type: "string" }
-        Method { name: "isCoreWritable"; type: "bool" }
         Method { name: "getCoreConnectionError"; type: "string" }
         Method { name: "isCoreOutdated"; type: "bool" }
         Method { name: "isGuiOutdated"; type: "bool" }

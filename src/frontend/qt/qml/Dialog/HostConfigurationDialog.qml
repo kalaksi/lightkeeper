@@ -55,6 +55,10 @@ LightkeeperDialog {
     }
 
     onAccepted: {
+        if (!LK.coreWritable) {
+            LK.config.cancelHostConfiguration()
+            return
+        }
         let newSettings = {
             allow_auto_refresh: allowAutoRefreshSwitch.checked,
             overrides: {
@@ -527,6 +531,7 @@ LightkeeperDialog {
 
                         ImageButton {
                             id: createGroupButton
+                            enabled: LK.coreWritable
                             imageSource: "qrc:/main/images/button/group-new"
                             tooltip: "Create new group"
                             size: root.buttonSize
@@ -543,11 +548,15 @@ LightkeeperDialog {
 
                         ImageButton {
                             id: deleteGroupButton
+                            enabled: LK.coreWritable
                             imageSource: "qrc:/main/images/button/delete"
                             tooltip: "Delete group"
                             size: root.buttonSize
 
                             onClicked: {
+                                if (!LK.coreWritable) {
+                                    return
+                                }
                                 let selectedGroup = root._availableGroups[availableGroupsList.currentIndex]
                                 LK.config.removeGroup(selectedGroup.name)
                                 LK.config.writeGroupConfiguration()
@@ -562,6 +571,7 @@ LightkeeperDialog {
 
     GroupConfigurationDialog {
         id: groupConfigDialog
+        readOnly: !LK.coreWritable
         groupName: selectedGroupsList.currentIndex === -1 ? "" : root._selectedGroups[selectedGroupsList.currentIndex].name
         topMargin: 100
     }
@@ -585,6 +595,9 @@ LightkeeperDialog {
         }]
 
         onInputValuesGiven: function(inputValues) {
+            if (!LK.coreWritable) {
+                return
+            }
             LK.config.addGroup(inputValues[0])
             LK.config.writeGroupConfiguration()
             root._availableGroups = root._availableGroups.concat({
@@ -617,6 +630,6 @@ LightkeeperDialog {
 
     function updateOkButton() {
         let fieldsAreValid = hostIdField.acceptableInput && hostAddressField.acceptableInput
-        root.standardButton(Dialog.Ok).enabled = fieldsAreValid
+        root.standardButton(Dialog.Ok).enabled = fieldsAreValid && LK.coreWritable
     }
 }

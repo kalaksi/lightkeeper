@@ -388,7 +388,7 @@ Item {
         MenuItem {
             text: "Edit"
             icon.source: "qrc:/main/images/button/story-editor"
-            enabled: fileBrowser.selectedFilesOnly.length === 1
+            enabled: LK.coreWritable && fileBrowser.selectedFilesOnly.length === 1
             onTriggered: LK.command.openRemoteFileInEditor(root.hostId, fileBrowser.selectedFilesOnly[0])
         }
         MenuItem {

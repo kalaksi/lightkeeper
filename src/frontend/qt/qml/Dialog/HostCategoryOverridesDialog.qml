@@ -35,9 +35,14 @@ LightkeeperDialog {
         LK.config.beginHostConfiguration()
         root.refreshModel()
         root._loading = false
+        root.standardButton(Dialog.Ok).enabled = LK.coreWritable
     }
 
     onAccepted: {
+        if (!LK.coreWritable) {
+            LK.config.cancelHostConfiguration()
+            return
+        }
         LK.config.updateHostCategoryModuleSettings(
             root.hostId,
             JSON.stringify(root.packModuleConfigs(root.monitorSettings, root.monitorEnabled)),
@@ -88,6 +93,7 @@ LightkeeperDialog {
                 showSudoBadge: true
                 hostId: root.hostId
                 buttonSize: root._buttonSize
+                readOnly: !LK.coreWritable
                 Layout.fillWidth: true
 
                 onUpdateModuleSettings: function(moduleId, settings) {
@@ -112,6 +118,7 @@ LightkeeperDialog {
                 showSudoBadge: true
                 hostId: root.hostId
                 buttonSize: root._buttonSize
+                readOnly: !LK.coreWritable
                 Layout.fillWidth: true
 
                 onUpdateModuleSettings: function(moduleId, settings) {

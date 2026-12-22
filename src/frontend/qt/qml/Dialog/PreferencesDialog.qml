@@ -22,6 +22,7 @@ LightkeeperDialog {
     readonly property int proTabIndex: 3
     property var _preferences: LK.config.getPreferences()
     property bool _loading: true
+    readonly property bool coreWritable: LK.coreWritable
 
     title: "Preferences"
     implicitWidth: 780
@@ -36,6 +37,7 @@ LightkeeperDialog {
         root._loading = false
         tabBar.currentIndex = root.initialTabIndex
         proTab.loadFromConfig()
+        root.standardButton(Dialog.Ok).enabled = root.coreWritable
 
         Qt.callLater(function() {
             if (textEditorCombo) {
@@ -54,7 +56,7 @@ LightkeeperDialog {
     }
 
     onAccepted: {
-        if (!root._savePreferences()) {
+        if (!root.coreWritable || !root._savePreferences()) {
             root._loading = false
             Qt.callLater(function() {
                 if (!root.visible) {
@@ -135,6 +137,14 @@ LightkeeperDialog {
         anchors.topMargin: Theme.marginDialogTop
         anchors.bottomMargin: Theme.marginDialogBottom
         spacing: 0
+
+        NormalText {
+            visible: !root.coreWritable
+            text: "Config is read-only on this connection."
+            color: Theme.textColorDark
+            Layout.fillWidth: true
+            Layout.bottomMargin: Theme.spacingNormal
+        }
 
         TabBar {
             id: tabBar
@@ -416,6 +426,7 @@ LightkeeperDialog {
                         size: secretsBackendCombo.implicitHeight
                         flatButton: false
                         tooltip: "Configure secret store"
+                        enabled: root.coreWritable
                         onClicked: root.secretStoreDialogRequested()
 
                         Layout.preferredWidth: secretsBackendCombo.implicitHeight
@@ -595,6 +606,7 @@ LightkeeperDialog {
 
             PreferencesNotificationsTab {
                 id: notificationsTab
+                coreWritable: root.coreWritable
             }
 
             //
@@ -611,6 +623,7 @@ LightkeeperDialog {
 
             PreferencesProTab {
                 id: proTab
+                coreWritable: root.coreWritable
             }
 
             //
@@ -740,14 +753,14 @@ LightkeeperDialog {
         icon.width: 22
         icon.height: 22
         visible: !root._loading && tabBar.currentIndex === 1
-        enabled: notificationsTab.notificationsOn && notificationsTab.canTest
+        enabled: notificationsTab.notificationsOn && notificationsTab.canTest && root.coreWritable
         opacity: Theme.opacity(enabled)
         height: root.standardButton(Dialog.Ok) ? root.standardButton(Dialog.Ok).height : implicitHeight
         anchors.left: parent.left
         anchors.leftMargin: parent.leftPadding
         anchors.verticalCenter: parent.verticalCenter
         onClicked: {
-            if (root._savePreferences()) {
+            if (root.coreWritable && root._savePreferences()) {
                 notificationsTab.loadFromConfig()
                 LK.testNotification()
             }

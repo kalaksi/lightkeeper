@@ -99,7 +99,7 @@ ToolBar {
         }
 
         ToolButton {
-            enabled: !root.remoteCoreBlocked
+            enabled: !root.remoteCoreBlocked && LK.coreWritable
             opacity: Theme.opacity(enabled)
             icon.source: "qrc:/main/images/button/add"
             text: "Add host"
@@ -114,7 +114,7 @@ ToolBar {
         }
 
         ToolButton {
-            enabled: !root.remoteCoreBlocked && root.enableEditButtons
+            enabled: !root.remoteCoreBlocked && root.enableEditButtons && LK.coreWritable
             opacity: Theme.opacity(enabled)
             text: "Remove host"
             display: AbstractButton.IconOnly
@@ -174,6 +174,7 @@ ToolBar {
                     enabled: !root.remoteCoreBlocked && root.refreshProgress === 100
                     spinning: root.refreshProgress < 100
                     size: certMonitorButton.height
+                    intervalSelectable: LK.coreWritable
                     onClicked: root.clickedAutoRefresh()
                     onIntervalSelected: function(intervalSec) {
                         root.autoRefreshIntervalSelected(intervalSec)

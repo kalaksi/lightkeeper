@@ -5,11 +5,11 @@
 
 use std::collections::HashMap;
 
-use crate::remote_core::protocol::{ClientMessage, RemoteErrorCode};
+use crate::remote_core::protocol::{ClientMessage, RemoteErrorCode, SecretStoreAction};
 use crate::remote_core::runtime::CoreRuntime;
 use crate::remote_core::session_role::SessionRole;
 
-const GUI_READ_ONLY_DETAIL: &str = "This core connection is read-only. Another client holds write access.";
+const GUI_READ_ONLY_DETAIL: &str = "This core connection has read-only config. Another client holds write access.";
 const MAX_MCP_QUERY_RANGE_SECS: i64 = 31 * 86400;
 
 pub struct AuthorizeDenial {
@@ -17,8 +17,8 @@ pub struct AuthorizeDenial {
     pub detail: String,
 }
 
-/// Single entry point before dispatch. Full sessions: observers may query and refresh; writes need writable.
-/// MCP uses policy.
+/// Single entry point before dispatch. Full sessions: observers may query, refresh, execute, interrupt,
+/// and unlock the secret store; config and other secret-store changes need writable. MCP uses policy.
 pub fn authorize(
     runtime: &CoreRuntime,
     role: SessionRole,
@@ -34,8 +34,8 @@ pub fn authorize(
 }
 
 fn authorize_full(writable: bool, message: &ClientMessage) -> Result<(), AuthorizeDenial> {
-    // Observer GUIs may query and refresh. Writes stay on the writable session.
-    // Intentional: a writable GUI may interrupt any invocation. Observer GUIs cannot interrupt.
+    // Observer GUIs may query, refresh, execute commands, interrupt any invocation, and unlock the secret store.
+    // Config, other secrets, editor cache, and notification tests stay on the writable session.
     if !writable && client_message_is_mutating(message) {
         return Err(AuthorizeDenial {
             code: RemoteErrorCode::ReadOnly,
@@ -206,15 +206,16 @@ fn client_message_is_mutating(message: &ClientMessage) -> bool {
         | ClientMessage::RefreshMonitorsForCommand { .. }
         | ClientMessage::RefreshMonitorsOfCategory { .. }
         | ClientMessage::RefreshCertificateMonitors { .. }
+        | ClientMessage::ExecuteCommand { .. }
+        | ClientMessage::InterruptInvocation { .. }
+        | ClientMessage::SecretStoreAction { action: SecretStoreAction::Unlock { .. }, .. }
         | ClientMessage::TerminalShellPlan { .. }
         | ClientMessage::RemoteEditorShellPlan { .. }
         | ClientMessage::FileTransferPlan { .. }
         | ClientMessage::ResolveTextEditorPath { .. }
         | ClientMessage::HasCachedFileChanged { .. }
         | ClientMessage::VerifyHostKey { .. } => false,
-        ClientMessage::ExecuteCommand { .. }
-        | ClientMessage::InterruptInvocation { .. }
-        | ClientMessage::DownloadEditableFile { .. }
+        ClientMessage::DownloadEditableFile { .. }
         | ClientMessage::WriteCachedFile { .. }
         | ClientMessage::RemoveCachedFile { .. }
         | ClientMessage::UploadFileFromCache { .. }

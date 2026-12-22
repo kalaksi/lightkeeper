@@ -184,7 +184,7 @@ Item {
                 text: "Save"
                 display: AbstractButton.IconOnly
                 onClicked: root.save()
-                enabled: !root.disableSaveButton
+                enabled: !root.disableSaveButton && LK.coreWritable
                 icon.height: 24
                 icon.width: 24
                 padding: 4
@@ -496,6 +496,9 @@ Item {
     }
 
     function _saveEditorPreferences() {
+        if (!LK.coreWritable) {
+            return
+        }
         let preferences = LK.config.getPreferences()
         preferences.editorPreferences = preferences.editorPreferences
         preferences.editorPreferences.editMode = root.editMode
@@ -518,7 +521,7 @@ Item {
     }
 
     function save() {
-        if (root.commandId === "" || root.remoteFilePath === "") {
+        if (!LK.coreWritable || root.commandId === "" || root.remoteFilePath === "") {
             root._vimCloseAfterSave = false
             return false
         }

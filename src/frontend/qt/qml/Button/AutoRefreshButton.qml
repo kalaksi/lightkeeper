@@ -25,6 +25,7 @@ Item {
     property int autoRefreshInterval: 0
     /// Seconds until the next core auto-refresh trigger.
     property int nextAutoRefreshIn: 0
+    property bool intervalSelectable: true
     readonly property string autoRefreshLabel: {
         switch (autoRefreshInterval) {
             case 0: return "auto-refresh off"
@@ -146,6 +147,7 @@ Item {
                         width: dropdownBackground.width
                         height: dropdownBackground.height
                         anchors.centerIn: parent
+                        enabled: root.intervalSelectable
                         // Don't allow clickthrough.
                         preventStealing: true
                         hoverEnabled: true

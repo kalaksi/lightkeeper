@@ -83,13 +83,14 @@ LightkeeperDialog {
 
             TextField {
                 id: addressField
+                enabled: LK.coreWritable
                 placeholderText: "domain:port"
                 placeholderTextColor: Theme.textColorDark
                 validator: RegularExpressionValidator {
                     regularExpression: /[a-zA-Z\d\-\.\:]+/
                 }
                 onAccepted: {
-                    if (addressField.text.length > 0) {
+                    if (LK.coreWritable && addressField.text.length > 0) {
                         LK.config.addCertificateMonitor(addressField.text)
                         addressField.text = ""
                         LK.reload()
@@ -101,10 +102,13 @@ LightkeeperDialog {
             }
 
             ImageButton {
-                enabled: addressField.text.length > 0
+                enabled: LK.coreWritable && addressField.text.length > 0
                 imageSource: "qrc:/main/images/button/add"
                 size: root.buttonSize
                 onClicked: {
+                    if (!LK.coreWritable) {
+                        return
+                    }
                     LK.config.addCertificateMonitor(addressField.text)
                     addressField.text = ""
                     LK.reload()
@@ -113,10 +117,13 @@ LightkeeperDialog {
             }
 
             ImageButton {
-                enabled: monitorList.currentIndex >= 0
+                enabled: LK.coreWritable && monitorList.currentIndex >= 0
                 imageSource: "qrc:/main/images/button/remove"
                 size: root.buttonSize
                 onClicked: {
+                    if (!LK.coreWritable) {
+                        return
+                    }
                     let address = monitorList.model[monitorList.currentIndex]
                     LK.config.removeCertificateMonitor(address)
                     LK.reload()
@@ -135,7 +142,11 @@ LightkeeperDialog {
                     LK.command.refreshCertificateMonitors()
                     root.refreshProgress = 0
                 }
+                intervalSelectable: LK.coreWritable
                 onIntervalSelected: function(intervalSec) {
+                    if (!LK.coreWritable) {
+                        return
+                    }
                     let preferences = LK.config.getPreferences()
                     preferences.certMonitorRefreshInterval = intervalSec
                     LK.config.setPreferences(preferences)

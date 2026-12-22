@@ -47,6 +47,8 @@ pub struct LkBackend {
     pub news: qt_property!(RefCell<NewsManagerModel>; CONST),
     /// Current outbound delivery failures, one "destination: message" line per destination.
     notificationDeliveryFailures: qt_property!(QString; NOTIFY notificationDeliveryFailuresChanged),
+    /// False when this desktop cannot change core config (another GUI holds write access).
+    coreWritable: qt_property!(bool; READ coreWritable NOTIFY coreConnectionChanged),
 
     //
     // Slots
@@ -73,7 +75,6 @@ pub struct LkBackend {
     isCoreOutdated: qt_method!(fn(&self) -> bool),
     isGuiOutdated: qt_method!(fn(&self) -> bool),
     isUsingRemoteCore: qt_method!(fn(&self) -> bool),
-    isCoreWritable: qt_method!(fn(&self) -> bool),
     isCoreAutoConnectSkipped: qt_method!(fn(&self) -> bool),
     getCoreHostKeyChallenge: qt_method!(fn(&self) -> QVariantMap),
     clearCoreHostKeyChallenge: qt_method!(fn(&mut self)),
@@ -932,7 +933,7 @@ impl LkBackend {
         self.using_remote
     }
 
-    fn isCoreWritable(&self) -> bool {
+    fn coreWritable(&self) -> bool {
         match &self.remote_client {
             Some(client) => client.is_writable(),
             None => true,

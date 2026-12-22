@@ -256,7 +256,7 @@ LightkeeperDialog {
         let applyButton = root.standardButton(Dialog.Apply)
         if (applyButton) {
             applyButton.text = root._okText
-            applyButton.enabled = !root._busy
+            applyButton.enabled = !root._busy && (root.locked || LK.coreWritable)
         }
         let cancelButton = root.standardButton(Dialog.Cancel)
         if (cancelButton) {

@@ -71,7 +71,7 @@ pub struct RegisteredSession {
     pub session: RemoteSession,
     /// Clone used to force-disconnect on shutdown or drop-for-slow-client.
     pub shutdown_stream: UnixStream,
-    /// Exactly one GUI holds write access; others may observe and refresh.
+    /// Exactly one GUI holds config write access; others may observe, refresh, execute, interrupt, and unlock.
     pub writable: bool,
     /// Client dialect echoed at Connect (major.minor compatibility).
     pub negotiated_version: u16,

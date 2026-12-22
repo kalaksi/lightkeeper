@@ -14,6 +14,7 @@ import "../js/Utils.js" as Utils
 
 ColumnLayout {
     id: root
+    property bool coreWritable: true
     property string _savedKey: ""
     readonly property string _expiryDate: new Date(LK.metrics.licenseExpiry * 1000).toISOString().slice(0, 10)
     readonly property int _labelWidth: Math.max(statusLabel.implicitWidth, licenseKeyLabel.implicitWidth)
@@ -65,6 +66,7 @@ ColumnLayout {
 
         TextField {
             id: licenseKeyField
+            enabled: root.coreWritable
             placeholderText: "LKP1-..."
             onAccepted: activateButton.clicked()
 
@@ -75,10 +77,13 @@ ColumnLayout {
             id: activateButton
             text: "Activate"
             // Empty field clears a saved key; otherwise set/replace the key.
-            enabled: licenseKeyField.text.trim() !== "" || root._savedKey !== ""
+            enabled: root.coreWritable && (licenseKeyField.text.trim() !== "" || root._savedKey !== "")
             Layout.preferredHeight: licenseKeyField.implicitHeight
             Layout.alignment: Qt.AlignVCenter
             onClicked: {
+                if (!root.coreWritable) {
+                    return
+                }
                 let key = licenseKeyField.text.trim()
                 if (key !== "") {
                     LK.config.showCharts = true

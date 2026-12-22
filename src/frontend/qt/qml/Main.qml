@@ -125,6 +125,9 @@ ApplicationWindow {
             LK.command.forceInitializeHosts()
         }
         onAutoRefreshIntervalSelected: function(intervalSec) {
+            if (!LK.coreWritable) {
+                return
+            }
             let preferences = LK.config.getPreferences()
             preferences.autoRefreshInterval = intervalSec
             LK.config.setPreferences(preferences)
@@ -432,7 +435,9 @@ ApplicationWindow {
                     body._animateSplit = true
 
                     // Save value after finished resizing.
-                    LK.config.mainViewSplitRatio = ratio
+                    if (LK.coreWritable) {
+                        LK.config.mainViewSplitRatio = ratio
+                    }
                 }
                 body._wasResizing = resizing
             }
@@ -728,8 +733,8 @@ ApplicationWindow {
             let status = root.remoteCoreHostLabel !== ""
                 ? "Connected to remote core " + root.remoteCoreHostLabel
                 : "Connected to remote core"
-            if (!LK.isCoreWritable()) {
-                status += " (read-only)"
+            if (!LK.coreWritable) {
+                status += " (read-only config)"
             }
             root.remoteCoreStatus = status
         }

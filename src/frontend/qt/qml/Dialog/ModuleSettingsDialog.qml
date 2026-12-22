@@ -33,7 +33,14 @@ LightkeeperDialog {
 
     signal settingsUpdated(string moduleId, var settings)
 
+    onOpened: {
+        root.standardButton(Dialog.Ok).enabled = LK.coreWritable
+    }
+
     onAccepted: {
+        if (!LK.coreWritable) {
+            return
+        }
         let moduleSettings = []
         for (let i = 0; i < repeater.model.length; i++) {
             let nextItem = repeater.itemAt(i)

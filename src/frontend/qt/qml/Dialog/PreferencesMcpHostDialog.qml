@@ -50,9 +50,13 @@ LightkeeperDialog {
         accessCombo.currentIndex = Math.max(0, accessCombo.indexOfValue(root.mode))
         modulesCombo.currentIndex = Math.max(0, modulesCombo.indexOfValue(root.modules))
         root.refreshEditor()
+        root.standardButton(Dialog.Ok).enabled = LK.coreWritable
     }
 
     onAccepted: {
+        if (!LK.coreWritable) {
+            return
+        }
         root.acceptedOverride({
             hostId: root.hostId,
             mode: root.mode,

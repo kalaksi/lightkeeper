@@ -181,9 +181,12 @@ Item {
 
                 Switch {
                     id: thresholdLinesSwitch
+                    enabled: LK.coreWritable
                     checked: LK.config.showChartThresholdLines
                     onCheckedChanged: {
-                        LK.config.showChartThresholdLines = thresholdLinesSwitch.checked
+                        if (LK.coreWritable) {
+                            LK.config.showChartThresholdLines = thresholdLinesSwitch.checked
+                        }
                     }
                 }
             }

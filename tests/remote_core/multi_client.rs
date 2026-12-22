@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use lightkeeper::configuration::Configuration;
 use lightkeeper::remote_core::protocol::{
-    read_message, write_message, ClientMessage, RemoteErrorCode, ServerMessage, PROTOCOL_VERSION,
+    read_message, write_message, ClientMessage, RemoteErrorCode, SecretStoreAction, ServerMessage, PROTOCOL_VERSION,
 };
 use lightkeeper::remote_core::server::{self, CoreListener};
 use lightkeeper::remote_core::session_role::SessionRole;
@@ -83,7 +83,7 @@ fn two_clients_can_connect() {
 }
 
 #[test]
-fn observer_client_can_refresh_but_cannot_mutate() {
+fn observer_client_can_refresh_execute_and_interrupt_but_cannot_write_config() {
     let _ = env_logger::Builder::from_default_env().is_test(true).try_init();
 
     let config_dir = crate::unique_target_dir("multi-client-readonly");
@@ -116,15 +116,60 @@ fn observer_client_can_refresh_but_cannot_mutate() {
             &mut client2,
             &ClientMessage::ExecuteCommand {
                 request_id: 2,
-                host_id: String::from("localhost"),
+                host_id: String::from("example-host"),
                 command_id: String::from("uptime"),
                 parameters: Vec::new(),
             },
         )
         .unwrap();
         match wait_for_server_message(&mut client2) {
+            ServerMessage::ExecuteCommand { request_id: 2, .. } => {}
             ServerMessage::Error {
                 request_id: Some(2),
+                code: RemoteErrorCode::ReadOnly,
+                ..
+            } => panic!("observer execute should be allowed"),
+            // Command runtime errors are fine; authorize must not reject the observer.
+            ServerMessage::Error { request_id: Some(2), .. } => {}
+            other => panic!(
+                "expected ExecuteCommand or non-ReadOnly error, got {:?}",
+                std::mem::discriminant(&other)
+            ),
+        }
+
+        write_message(
+            &mut client2,
+            &ClientMessage::InterruptInvocation {
+                request_id: 3,
+                invocation_id: 1,
+            },
+        )
+        .unwrap();
+        match wait_for_server_message(&mut client2) {
+            ServerMessage::Ack { request_id: 3 } => {}
+            other => panic!("expected Ack, got {:?}", std::mem::discriminant(&other)),
+        }
+
+        write_message(
+            &mut client2,
+            &ClientMessage::GetConfig {
+                request_id: 4,
+            },
+        )
+        .unwrap();
+        match wait_for_server_message(&mut client2) {
+            ServerMessage::Config { request_id: 4, .. } => {}
+            other => panic!("expected Config, got {:?}", std::mem::discriminant(&other)),
+        }
+
+        write_message(
+            &mut client2,
+            &ClientMessage::ApplyConfig { request_id: 5 },
+        )
+        .unwrap();
+        match wait_for_server_message(&mut client2) {
+            ServerMessage::Error {
+                request_id: Some(5),
                 code: RemoteErrorCode::ReadOnly,
                 ..
             } => {}
@@ -133,14 +178,45 @@ fn observer_client_can_refresh_but_cannot_mutate() {
 
         write_message(
             &mut client2,
-            &ClientMessage::GetConfig {
-                request_id: 3,
+            &ClientMessage::SecretStoreAction {
+                request_id: 6,
+                action: SecretStoreAction::Unlock {
+                    passphrase: String::from("unused"),
+                },
             },
         )
         .unwrap();
         match wait_for_server_message(&mut client2) {
-            ServerMessage::Config { request_id: 3, .. } => {}
-            other => panic!("expected Config, got {:?}", std::mem::discriminant(&other)),
+            ServerMessage::Error {
+                request_id: Some(6),
+                code: RemoteErrorCode::ReadOnly,
+                ..
+            } => panic!("observer unlock should be allowed"),
+            ServerMessage::SecretStoreActionResult { request_id: 6, .. }
+            | ServerMessage::Error { request_id: Some(6), .. } => {}
+            other => panic!(
+                "expected unlock result or non-ReadOnly error, got {:?}",
+                std::mem::discriminant(&other)
+            ),
+        }
+
+        write_message(
+            &mut client2,
+            &ClientMessage::SecretStoreAction {
+                request_id: 7,
+                action: SecretStoreAction::Protect {
+                    passphrase: String::from("unused"),
+                },
+            },
+        )
+        .unwrap();
+        match wait_for_server_message(&mut client2) {
+            ServerMessage::Error {
+                request_id: Some(7),
+                code: RemoteErrorCode::ReadOnly,
+                ..
+            } => {}
+            other => panic!("expected ReadOnly, got {:?}", std::mem::discriminant(&other)),
         }
 
         write_message(&mut client1, &ClientMessage::Disconnect).unwrap();

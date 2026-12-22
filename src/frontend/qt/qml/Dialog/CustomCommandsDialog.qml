@@ -31,9 +31,14 @@ LightkeeperDialog {
     onOpened: {
         root.refreshModel()
         LK.config.beginHostConfiguration()
+        root.standardButton(Dialog.Ok).enabled = LK.coreWritable
     }
 
     onAccepted: {
+        if (!LK.coreWritable) {
+            LK.config.cancelHostConfiguration()
+            return
+        }
         let customCommandsJson = root.customCommands.map(JSON.stringify)
         LK.config.updateCustomCommands(root.hostId, customCommandsJson)
         LK.config.endHostConfiguration()
@@ -84,6 +89,7 @@ LightkeeperDialog {
                 ImageButton {
                     imageSource: "qrc:/main/images/button/add"
                     size: root.buttonSize
+                    enabled: LK.coreWritable
                     onClicked: {
                         commandAddDialog.inputSpecs = [
                             { label: "Command name", field_type: "Text" },
@@ -98,6 +104,7 @@ LightkeeperDialog {
 
                     imageSource: "qrc:/main/images/button/entry-edit"
                     size: root.buttonSize
+                    enabled: LK.coreWritable
                     onClicked: {
                         commandEditDialog.inputSpecs = [
                             { label: "Command name", field_type: "ReadOnlyText", default_value: commandList.selectedCommand.name },
@@ -112,6 +119,7 @@ LightkeeperDialog {
                     id: removeButton
                     imageSource: "qrc:/main/images/button/delete"
                     size: root.buttonSize
+                    enabled: LK.coreWritable
                     onClicked: {
                         root.removeCustomCommand(commandList.selectedCommand.name)
                     }  
