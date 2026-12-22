@@ -314,7 +314,11 @@ pub fn parse_rsync_skipped_count(message: &str) -> Option<(u32, u32)> {
 /// Builds CommandResult for a non-partial rsync response. Use for copy, download, upload.
 pub fn process_rsync_final_response(response: &ResponseMessage, operation: &str) -> CommandResult {
     // User cancelled the transfer, so don't surface it as an error notification.
-    if response.return_code == 20 {
+    // rsync exits 20 on SIGINT; a shell may report 130, and SSH may omit the status.
+    if response.return_code == 20
+        || response.return_code == 130
+        || response.message.contains("received SIGINT, SIGTERM, or SIGHUP")
+    {
         return CommandResult::new_hidden(format!("{} cancelled", operation));
     }
     if response.return_code != 0 {
@@ -328,13 +332,18 @@ pub fn process_rsync_final_response(response: &ResponseMessage, operation: &str)
     }
     if let Some((skipped, transferred)) = parse_rsync_skipped_count(&response.message) {
         let msg = if transferred == 0 {
-            "All files were skipped (maybe already existed at destination).".to_string()
+            if skipped == 1 {
+                "The file was skipped (maybe it already existed at destination).".to_string()
+            }
+            else {
+                "All files were skipped (maybe already existed at destination).".to_string()
+            }
+        }
+        else if skipped == 1 {
+            format!("{} completed. 1 file was skipped.", operation)
         }
         else {
-            format!(
-                "{} completed. {} files were skipped.",
-                operation, skipped
-            )
+            format!("{} completed. {} files were skipped.", operation, skipped)
         };
         return CommandResult::new_info(msg);
     }
