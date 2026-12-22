@@ -52,6 +52,8 @@ pub enum RequestType {
     },
     Command {
         commands: Vec<String>,
+        #[serde(default)]
+        expect_disconnect: bool,
     },
     CommandFollowOutput {
         commands: Vec<String>,

@@ -258,7 +258,10 @@ impl CommandHandler {
 
         let request_type = match command.get_display_options().action == UIAction::FollowOutput {
             true => RequestType::CommandFollowOutput { commands: messages },
-            false => RequestType::Command { commands: messages }
+            false => RequestType::Command {
+                commands: messages,
+                expect_disconnect: command.get_metadata_self().expects_disconnect,
+            }
         };
 
         // Send request to ConnectionManager.
@@ -763,7 +766,14 @@ impl CommandHandler {
             }
         }
         else {
-            result = Err(LkError::other("No responses received"));
+            result = match errors.first() {
+                Some(error) => command.process_connector_error(response.host.clone(), error)
+                    .map_err(|_| LkError::other("No responses received")),
+                None => Err(LkError::other("No responses received")),
+            };
+            if result.is_ok() {
+                errors.clear();
+            }
         }
 
         let mut new_command_result = match result {

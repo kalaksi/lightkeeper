@@ -350,10 +350,10 @@ impl ConnectionManager {
 
                     let responses = match &request.request_type {
                         RequestType::MonitorCommand { extension_monitors: _, parent_datapoint: _, commands } => {
-                            Self::process_commands(&request, &connector, &commands)
+                            Self::process_commands(&request, &connector, &commands, false)
                         },
-                        RequestType::Command { commands } => {
-                            Self::process_commands(&request, &connector, &commands)
+                        RequestType::Command { commands, expect_disconnect } => {
+                            Self::process_commands(&request, &connector, &commands, *expect_disconnect)
                         },
                         RequestType::CommandFollowOutput { commands } => {
                             if let [command] = &commands[..] {
@@ -394,7 +394,8 @@ impl ConnectionManager {
 
     fn process_commands(request: &ConnectorRequest,
                         connector: &Connector,
-                        request_messages: &Vec<String>) -> Vec<Result<ResponseMessage, LkError>> {
+                        request_messages: &Vec<String>,
+                        expect_disconnect: bool) -> Vec<Result<ResponseMessage, LkError>> {
 
         let mut results = Vec::new();
         for request_message in request_messages {
@@ -406,7 +407,12 @@ impl ConnectionManager {
             }
 
             log::debug!("[{}][{}] Command: {}", request.host.name, request.source_id, request_message);
-            let response_result = connector.send_message(request_message);
+            let response_result = if expect_disconnect {
+                connector.send_message_expect_disconnect(request_message)
+            }
+            else {
+                connector.send_message(request_message)
+            };
 
             if let Ok(response) = response_result {
                 if response.return_code != 0 {

@@ -31,6 +31,7 @@ use crate::module::connection::*;
 static MODULE_NAME: &str = "ssh";
 const SESSION_WAIT_WARNING_INTERVAL: Duration = Duration::from_secs(120);
 const PARTIAL_READ_TIMEOUT_MS: u32 = 2000;
+const DISCONNECT_READ_TIMEOUT_MS: u32 = 10000;
 
 
 #[connection_module(
@@ -270,6 +271,98 @@ impl ConnectionModule for Ssh2 {
                .map_err(|error| format!("Error while closing channel: {}", error))?;
 
         Ok(ResponseMessage::new_binary(output, exit_status))
+    }
+
+    fn send_message_expect_disconnect(&self, message: &str) -> Result<ResponseMessage, LkError> {
+        if message.is_empty() {
+            return Ok(ResponseMessage::empty());
+        }
+
+        let mut session_data = self.wait_for_session(0, true)?;
+
+        let mut channel = match session_data.session.channel_session() {
+            Ok(channel) => channel,
+            Err(error) => {
+                log::error!("Reconnecting channel due to error: {}", error);
+                self.reconnect(&mut session_data)
+                    .map_err(|error| format!("Error reconnecting: {}", error))?;
+
+                session_data.session.channel_session()
+                    .map_err(|error| format!("Error opening channel: {}", error))?
+            }
+        };
+
+        let prev_timeout = session_data.session.timeout();
+        session_data.session.set_timeout(DISCONNECT_READ_TIMEOUT_MS);
+
+        if let Err(error) = channel.handle_extended_data(ssh2::ExtendedData::Merge) {
+            drop(channel);
+            session_data.session.set_timeout(prev_timeout);
+            return Err(error.into());
+        }
+
+        if let Err(error) = channel.exec(message) {
+            let disconnected_during_exec = matches!(
+                error.code(),
+                ssh2::ErrorCode::Session(-7) | ssh2::ErrorCode::Session(-9) | ssh2::ErrorCode::Session(-13)
+            );
+            drop(channel);
+            session_data.session.set_timeout(prev_timeout);
+            if disconnected_during_exec {
+                let _ = session_data.session.disconnect(None, "", None);
+                session_data.is_initialized = false;
+                session_data.open_channel = None;
+                session_data.invocation_id = 0;
+                return Err(LkError::new(
+                    ErrorKind::CommandDisconnected,
+                    format!("Connection closed while waiting for command: {}", error),
+                ));
+            }
+            return Err(LkError::other(format!("Error executing command '{}': {}", message, error)));
+        }
+
+        let mut output = Vec::new();
+        let mut buffer = [0u8; 1024];
+        let mut disconnected = false;
+        let read_result = loop {
+            match channel.read(&mut buffer) {
+                Ok(0) => {
+                    if output.len() > MAX_RESPONSE_SIZE {
+                        break Err(LkError::other(format!("Output is larger than {} bytes", MAX_RESPONSE_SIZE)));
+                    }
+
+                    let exit_status = channel.exit_status().unwrap_or(-1);
+                    let _ = channel.wait_close();
+                    let message = String::from_utf8_lossy(&output).to_string();
+                    break Ok(ResponseMessage::new(strip_newline(&message), exit_status));
+                },
+                Ok(bytes_read) => {
+                    output.extend_from_slice(&buffer[..bytes_read]);
+                    if output.len() > MAX_RESPONSE_SIZE {
+                        break Err(LkError::other(format!("Output is larger than {} bytes", MAX_RESPONSE_SIZE)));
+                    }
+                },
+                Err(error) => {
+                    disconnected = true;
+                    break Err(LkError::new(
+                        ErrorKind::CommandDisconnected,
+                        format!("Connection closed while waiting for command: {}", error),
+                    ));
+                },
+            }
+        };
+
+        drop(channel);
+        session_data.session.set_timeout(prev_timeout);
+
+        if disconnected {
+            let _ = session_data.session.disconnect(None, "", None);
+            session_data.is_initialized = false;
+            session_data.open_channel = None;
+            session_data.invocation_id = 0;
+        }
+
+        read_result
     }
 
     fn receive_partial_response(&self, invocation_id: u64) -> Result<ResponseMessage, LkError> {

@@ -66,4 +66,6 @@ pub struct Metadata {
     pub access: Option<ModuleAccess>,
     /// When true, never advertise or allow this module over MCP (regardless of host mode).
     pub exclude_from_mcp: bool,
+    /// Command is expected to drop the connection (e.g. reboot/shutdown).
+    pub expects_disconnect: bool,
 }

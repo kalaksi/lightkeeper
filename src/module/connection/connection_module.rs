@@ -43,6 +43,12 @@ pub trait ConnectionModule: BoxCloneableConnector + MetadataSupport + Module {
         Err(LkError::not_implemented())
     }
 
+    /// Sends a command that is expected to drop the connection (e.g. reboot/shutdown).
+    /// Default implementation behaves like a normal message.
+    fn send_message_expect_disconnect(&self, message: &str) -> Result<ResponseMessage, LkError> {
+        self.send_message(message)
+    }
+
     fn verify_host_key(&self, _hostname: &str, _key_id: &str) -> Result<(), LkError> {
         Err(LkError::not_implemented())
     }

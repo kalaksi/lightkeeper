@@ -4,7 +4,7 @@
  */
 
 use std::collections::HashMap;
-use crate::error::LkError;
+use crate::error::{ErrorKind, LkError};
 use crate::frontend;
 use crate::host::*;
 use crate::module::connection::ResponseMessage;
@@ -19,6 +19,7 @@ use lightkeeper_module::command_module;
     description="Reboots the host.",
     uses_sudo=true,
     access="delete",
+    expects_disconnect=true,
 )]
 pub struct Reboot;
 
@@ -63,6 +64,15 @@ impl CommandModule for Reboot {
         }
         else {
             Ok(CommandResult::new_info(response.message.clone()))
+        }
+    }
+
+    fn process_connector_error(&self, _host: Host, error: &LkError) -> Result<CommandResult, String> {
+        if error.kind == ErrorKind::CommandDisconnected {
+            Ok(CommandResult::new_info(""))
+        }
+        else {
+            Err(error.message.clone())
         }
     }
 }

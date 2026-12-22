@@ -55,6 +55,11 @@ pub trait CommandModule: BoxCloneableCommand + MetadataSupport + Module {
     fn process_responses(&self, _host: Host, _responses: Vec<ResponseMessage>) -> Result<CommandResult, LkError> {
         Err(LkError::not_implemented())
     }
+
+    /// Connector failed before a normal response was produced.
+    fn process_connector_error(&self, _host: Host, error: &LkError) -> Result<CommandResult, String> {
+        Err(error.message.clone())
+    }
 }
 
 // Implemented by the macro.

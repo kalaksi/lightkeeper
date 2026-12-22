@@ -148,6 +148,8 @@ pub enum ErrorKind {
     UnsupportedPlatform,
     /// Connection timed out, was refused or disconnected.
     ConnectionFailed,
+    /// Command was sent, then the connection dropped or the read timed out.
+    CommandDisconnected,
     /// Encountered an unknown host key.
     HostKeyNotVerified,
     /// Error in configuration files.
