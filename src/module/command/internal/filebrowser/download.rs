@@ -333,7 +333,7 @@ pub fn process_rsync_final_response(response: &ResponseMessage, operation: &str)
     if let Some((skipped, transferred)) = parse_rsync_skipped_count(&response.message) {
         let msg = if transferred == 0 {
             if skipped == 1 {
-                "The file was skipped (maybe it already existed at destination).".to_string()
+                "File was skipped".to_string()
             }
             else {
                 "All files were skipped (maybe already existed at destination).".to_string()
