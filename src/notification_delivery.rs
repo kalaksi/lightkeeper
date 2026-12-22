@@ -162,14 +162,13 @@ fn build_jobs(
         }
     }
     if settings.slack_mattermost_enabled && !settings.slack_mattermost_url.is_empty() {
-        let slack = settings.slack_mattermost_url.contains("hooks.slack.com");
-        let host = escape_markdown(&event.title);
-        let body = escape_markdown(&event.body);
+        let slack_url = settings.slack_mattermost_url.to_ascii_lowercase();
+        let slack = slack_url.contains("hooks.slack.com") || slack_url.contains("hooks.slack-gov.com");
         let text = if slack {
-            format!("*{}*\n{}", host, body)
+            format!("*{}*\n{}", escape_slack(&event.title), escape_slack(&event.body))
         }
         else {
-            format!("**{}**\n{}", host, body)
+            format!("**{}**\n{}", escape_markdown(&event.title), escape_markdown(&event.body))
         };
         jobs.push(OutboundJob {
             destination: "slack_mattermost",
@@ -184,11 +183,25 @@ fn build_jobs(
             .chars()
             .take(DISCORD_CONTENT_LIMIT)
             .collect::<String>();
+        let discord_url = settings.discord_url.trim();
+        let url = if discord_url.contains("wait=") {
+            discord_url.to_string()
+        }
+        else if discord_url.contains('?') {
+            format!("{}&wait=true", discord_url)
+        }
+        else {
+            format!("{}?wait=true", discord_url)
+        };
         jobs.push(OutboundJob {
             destination: "discord",
             put: false,
-            url: settings.discord_url.clone(),
-            body: json!({ "content": content }).to_string(),
+            url,
+            body: json!({
+                "content": content,
+                "allowed_mentions": { "parse": [] },
+            })
+            .to_string(),
             header: None,
         });
     }
@@ -356,6 +369,10 @@ fn escape_markdown(text: &str) -> String {
         escaped.push(character);
     }
     escaped
+}
+
+fn escape_slack(text: &str) -> String {
+    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
 fn matrix_send_url(homeserver: &str, room_id: &str, txn_id: &str) -> String {
