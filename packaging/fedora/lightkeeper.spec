@@ -2,7 +2,7 @@
 %global licdir %{_defaultlicensedir}/%{name}
 
 Name:           lightkeeper
-Version:        0.57.1
+Version:        0.57.2
 Release:        1%{?dist}
 Summary:        Customizable Linux server management tool over SSH
 
@@ -166,6 +166,8 @@ install -Dpm644 third_party/qmltermwidget/LICENSE.LGPL2+ \
 %{_datadir}/lightkeeper/
 
 %changelog
+* Wed Dec 23 2026 kalaksi <kalaksi@users.noreply.github.com> - 0.57.2-1
+  - New upstream release
 * Wed Dec 23 2026 kalaksi <kalaksi@users.noreply.github.com> - 0.57.1-1
   - New upstream release
 * Wed Dec 23 2026 kalaksi <kalaksi@users.noreply.github.com> - 0.57.0-1
