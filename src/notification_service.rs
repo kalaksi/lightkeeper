@@ -65,6 +65,10 @@ impl NotificationService {
             title: "Lightkeeper".to_string(),
             body: "[INFO] Test notification".to_string(),
         };
+        let _ = self.tray_sender.send(UIUpdate::Notification {
+            title: event.title.clone(),
+            body: event.body.clone(),
+        });
         if let Err(mpsc::TrySendError::Full(_)) = sender.try_send(ServiceMessage::Event(event)) {
             log::warn!("Notification queue full; dropping test event");
         }
