@@ -162,6 +162,7 @@ fn test_invalid_responses() {
 
 #[test]
 fn test_image_updates_up_to_date() {
+    let _stub_http_guard = StubHttp::exclusive_for_test();
     StubHttp::clear_responses();
     let _connector = StubHttp::new(
         "https://registry-1.docker.io/v2/library/test-service/manifests/latest",
@@ -252,6 +253,7 @@ r#"[{
 
 #[test]
 fn test_image_updates_outdated() {
+    let _stub_http_guard = StubHttp::exclusive_for_test();
     StubHttp::clear_responses();
     let _connector = StubHttp::new(
         "https://registry-1.docker.io/v2/library/outdated-service/manifests/latest",
@@ -341,6 +343,7 @@ r#"[{
 
 #[test]
 fn test_image_updates_refresh_by_id_runs_extension() {
+    let _stub_http_guard = StubHttp::exclusive_for_test();
     StubHttp::clear_responses();
     let _connector = StubHttp::new(
         "https://registry-1.docker.io/v2/library/refresh-service/manifests/latest",

@@ -4,7 +4,7 @@
  */
 
 use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use lightkeeper::error::LkError;
 use lightkeeper_module::stateless_connection_module;
@@ -39,6 +39,11 @@ impl Default for StubHttp {
 }
 
 impl StubHttp {
+    pub fn exclusive_for_test() -> MutexGuard<'static, ()> {
+        static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+        LOCK.get_or_init(|| Mutex::new(())).lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
     pub fn clear_responses() {
         let mut shared = get_shared_responses().lock().unwrap();
         shared.clear();
