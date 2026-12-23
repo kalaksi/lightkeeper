@@ -76,10 +76,10 @@ modules:
   - name: ksshaskpass
     buildsystem: cmake-ninja
     sources:
-      - type: git
-        url: https://invent.kde.org/plasma/ksshaskpass.git
-        # Plasma/6.6
-        commit: 67c43fee0d003e085b34fdeada468a0a5c8cf92e
+      - type: archive
+        url: https://download.kde.org/Attic/plasma/6.6.2/ksshaskpass-6.6.2.tar.xz
+        # 6.6.2
+        sha256: 0ef4d19643fabb5ef1e23c4686d6a96d33b5ed8f25d1654d4c8254bcfbff2261
   - name: rsync
     buildsystem: autotools
     config-opts:
