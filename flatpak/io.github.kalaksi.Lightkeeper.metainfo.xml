@@ -44,7 +44,7 @@
   </screenshots>
   <launchable type="desktop-id">io.github.kalaksi.Lightkeeper.desktop</launchable>
   <releases>
-    <release version="0.57.0" date="2026-12-23">
+    <release version="0.57.1" date="2026-12-23">
       <description>
         <ul>
           <li>Add notification for tray, webhook, Slack/Mattermost, Discord, and Matrix</li>
