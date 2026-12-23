@@ -206,7 +206,7 @@ Item {
                             }
                         }
 
-                        // Update command progress. Starts automatic refresh of relevant monitors if finished.
+                        // Update command progress. Core refreshes related monitors after the command finishes.
                         function onCommandResultReceived(commandResultJson, invocationId) {
                             if (groupBox._invocationIdToButton[invocationId] !== undefined) {
                                 let buttonId = groupBox._invocationIdToButton[invocationId]
@@ -215,8 +215,6 @@ Item {
                                 propertyTable.updateProgress(buttonId, progress)
 
                                 if (progress >= 100) {
-                                    let commandResult = JSON.parse(commandResultJson)
-                                    LK.command.refreshMonitorsOfCommand(root.hostId, commandResult.command_id)
                                     delete groupBox._invocationIdToButton[invocationId]
                                 }
                             }

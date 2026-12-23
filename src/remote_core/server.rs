@@ -371,7 +371,7 @@ fn forget_delivered_ownership(registry: &mut SessionRegistry, update: &UIUpdate)
     }
 }
 
-fn dispatch_update(runtime: &CoreRuntime, registry: &mut SessionRegistry, update: UIUpdate) -> Result<(), LkError> {
+fn dispatch_update(runtime: &mut CoreRuntime, registry: &mut SessionRegistry, update: UIUpdate) -> Result<(), LkError> {
     // Command output stays owner-only, but other GUIs still need the cleared pending command state.
     if let UIUpdate::Host(data) = &update {
         if data.new_command_result.is_some() {
@@ -429,7 +429,7 @@ fn dispatch_update(runtime: &CoreRuntime, registry: &mut SessionRegistry, update
 }
 
 fn dispatch_command_result_update(
-    runtime: &CoreRuntime,
+    runtime: &mut CoreRuntime,
     registry: &SessionRegistry,
     data: crate::frontend::HostDisplayData,
 ) -> Result<(), LkError> {
@@ -455,6 +455,9 @@ fn dispatch_command_result_update(
         }
     }
 
+    let finished_command = data.new_command_result.clone().map(|(invocation_id, result)| {
+        (invocation_id, data.host_state.host.name.clone(), result)
+    });
     let shared = UIUpdate::Host(host_update_without_private_command_data(data));
     for (client_id, registered) in registry.sessions() {
         if Some(*client_id) == owner_id {
@@ -467,6 +470,10 @@ fn dispatch_command_result_update(
         if registered.session.send_update(message).is_err() {
             let _ = registered.shutdown_stream.shutdown(Shutdown::Both);
         }
+    }
+
+    if let Some((invocation_id, host_id, result)) = finished_command {
+        runtime.core.refresh_monitors_after_command(invocation_id, &host_id, &result);
     }
 
     Ok(())
@@ -1430,7 +1437,7 @@ impl CoreServer {
                     }
                 }
                 RuntimeEvent::Update(update) => {
-                    dispatch_update(&self.runtime, registry, update)?;
+                    dispatch_update(&mut self.runtime, registry, update)?;
                 }
                 RuntimeEvent::ClientDisconnected { client_id } => {
                     self.active_sessions.lock().unwrap().streams.remove(&client_id);

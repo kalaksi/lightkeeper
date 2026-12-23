@@ -45,6 +45,7 @@ fn init_log() {
 
 pub(crate) fn stub_ssh_factory() -> ModuleFactory {
     const STUB_SSH_FALLBACK: &str = "stub-line-from-fake-ssh-connector-output\n";
+    const OS_RELEASE: &str = "ID=debian\nVERSION_ID=\"12.0\"\nPRETTY_NAME=\"Debian GNU/Linux 12 (bookworm)\"\n";
     const BUSCTL_LIST_UNITS: &str = concat!(
         r#"'busctl' '--no-pager' '--json=short' 'call' 'org.freedesktop.systemd1' "#,
         r#"'/org/freedesktop/systemd1' 'org.freedesktop.systemd1.Manager' 'ListUnits'"#
@@ -61,6 +62,8 @@ pub(crate) fn stub_ssh_factory() -> ModuleFactory {
 
     let new_stub_ssh = move |_settings: &HashMap<String, String>| -> Connector {
         let mut ssh = StubSsh2::default();
+        ssh.add_response("cat /etc/os-release", OS_RELEASE, 0);
+        ssh.add_response("uname -m", "x86_64", 0);
         ssh.add_response(BUSCTL_LIST_UNITS, BUSCTL_JSON, 0);
         ssh.add_response("_", STUB_SSH_FALLBACK, 0);
         Box::new(ssh) as Connector
@@ -290,6 +293,53 @@ fn remote_core_execute_command() {
 
         let (_, result) = display.new_command_result.as_ref().unwrap();
         assert!(result.message.contains("stub-line-from-fake-ssh"));
+
+        backend.stop();
+    });
+}
+
+#[test]
+fn remote_core_command_refreshes_related_monitors() {
+    init_log();
+
+    let systemd_start_id = systemd::service::Start::get_metadata().module_spec.id.clone();
+    let service_monitor_id = Service::get_metadata().module_spec.id.clone();
+
+    with_remote_core_session(move |mut backend, _cfg, ui_rx| {
+        backend.initialize_host(TEST_HOST);
+        let initialized = recv_host_until(&ui_rx, TEST_HOST, |display| {
+            display.host_state.is_initialized
+                && display.host_state.monitor_invocations.is_empty()
+                && display.host_state.monitor_data.contains_key(&service_monitor_id)
+        });
+        let service_value_count = initialized.host_state.monitor_data
+            .get(&service_monitor_id)
+            .map(|data| data.values.len())
+            .unwrap_or(0);
+
+        let invocation_id = backend
+            .execute_command(
+                TEST_HOST,
+                &systemd_start_id,
+                &["test-service.service".to_string()],
+            )
+            .unwrap();
+        assert!(invocation_id > 0, "expected invocation id");
+
+        let mut command_finished = false;
+        recv_host_until(&ui_rx, TEST_HOST, |display| {
+            if display.new_command_result.as_ref().is_some_and(|(id, result)| {
+                *id == invocation_id && result.command_id == systemd_start_id && result.progress == 100
+            }) {
+                command_finished = true;
+            }
+
+            let refreshed_value_count = display.host_state.monitor_data
+                .get(&service_monitor_id)
+                .map(|data| data.values.len())
+                .unwrap_or(0);
+            command_finished && refreshed_value_count > service_value_count
+        });
 
         backend.stop();
     });

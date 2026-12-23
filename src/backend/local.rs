@@ -95,22 +95,7 @@ impl CommandBackend for LocalCommandBackend {
     }
 
     fn refresh_monitors_for_command(&mut self, host_id: &str, command_id: &str) -> Result<Vec<u64>, LkError> {
-        let command = match self.command_for_host(host_id, command_id)? {
-            Some(command) => command,
-            None => return Ok(Vec::new()),
-        };
-
-        let mut core = self.core.borrow_mut();
-        if command.display_options.parent_id.is_empty() {
-            Ok(core
-                .monitor_manager
-                .refresh_monitors_of_category(host_id, &command.display_options.category))
-        }
-        else {
-            Ok(core
-                .monitor_manager
-                .refresh_monitors_by_id(&host_id.to_string(), &command.display_options.parent_id))
-        }
+        Ok(self.core.borrow_mut().refresh_monitors_for_command(host_id, command_id))
     }
 
     fn refresh_monitors_of_category(&mut self, host_id: &str, category: &str) -> Result<Vec<u64>, LkError> {

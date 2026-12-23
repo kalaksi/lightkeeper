@@ -191,12 +191,26 @@ impl LkBackend {
         let process_host_update = qmetaobject::queued_callback(move |new_data: HostDisplayData| {
             if let Some(self_pinned) = self_ptr.as_pinned() {
                 self_pinned.borrow().metrics.borrow_mut().ingest_host_update(&new_data);
+                let command_refresh = if !self_pinned.borrow().using_remote {
+                    new_data.new_command_result.clone().and_then(|(invocation_id, result)| {
+                        (invocation_id != 0 && result.progress >= 100)
+                            .then_some((invocation_id, new_data.host_state.host.name.clone(), result))
+                    })
+                }
+                else {
+                    None
+                };
                 if !self_pinned.borrow().using_remote {
                     if let Some(notifications) = &self_pinned.borrow().notifications {
                         notifications.lock().unwrap().ingest_host_update(&new_data);
                     }
                 }
                 self_pinned.borrow().hosts.borrow_mut().process_update(new_data);
+                if let Some((invocation_id, host_id, result)) = command_refresh {
+                    if let Some(core) = &self_pinned.borrow().core {
+                        core.borrow_mut().refresh_monitors_after_command(invocation_id, &host_id, &result);
+                    }
+                }
             }
         });
 

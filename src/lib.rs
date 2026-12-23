@@ -59,6 +59,8 @@ use monitor_manager::MonitorManager;
 use connection_manager::ConnectionManager;
 #[cfg(any(feature = "gui", feature = "core"))]
 use command_handler::CommandHandler;
+#[cfg(any(feature = "gui", feature = "core"))]
+use module::command::{CommandResult, UIAction};
 
 #[derive(PartialEq)]
 pub enum ExitReason {
@@ -122,6 +124,50 @@ impl CoreComponents {
         self.host_manager.borrow_mut().set_config_errors(secret_errors);
 
         reset_hosts
+    }
+
+    /// Refresh monitors related to a command.
+    pub fn refresh_monitors_for_command(&mut self, host_id: &str, command_id: &str) -> Vec<u64> {
+        let Some(command) = self
+            .command_handler
+            .get_command_for_host(&host_id.to_string(), &command_id.to_string())
+        else {
+            return Vec::new();
+        };
+
+        if command.display_options.parent_id.is_empty() {
+            self.monitor_manager
+                .refresh_monitors_of_category(host_id, &command.display_options.category)
+        }
+        else {
+            self.monitor_manager
+                .refresh_monitors_by_id(&host_id.to_string(), &command.display_options.parent_id)
+        }
+    }
+
+    /// After a finished command, refresh related monitors so every client sees the same host state.
+    pub fn refresh_monitors_after_command(&mut self, invocation_id: u64, host_id: &str, result: &CommandResult) {
+        if invocation_id == 0 || result.progress < 100 {
+            return;
+        }
+
+        let Some(command) = self
+            .command_handler
+            .get_command_for_host(&host_id.to_string(), &result.command_id)
+        else {
+            return;
+        };
+
+        let category = command.display_options.category.as_str();
+        if !matches!(command.display_options.action, UIAction::None | UIAction::FollowOutput)
+            || category.is_empty()
+            || category == "host"
+            || category.starts_with('_')
+        {
+            return;
+        }
+
+        let _invocation_ids = self.refresh_monitors_for_command(host_id, &result.command_id);
     }
 
     /// Applies config in place when running managers can take it, otherwise falls back to reconfigure().
