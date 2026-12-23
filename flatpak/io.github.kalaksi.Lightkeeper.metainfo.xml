@@ -10,7 +10,7 @@
   </developer>
   <description>
     <p>
-      Lightkeeper is a standalone and customizable server management and monitoring tool that works directly over SSH.
+      Lightkeeper is a customizable server management and monitoring tool that works directly over SSH. Supports MCP.
     </p>
   </description>
   <url type="homepage">https://github.com/kalaksi/lightkeeper</url>
