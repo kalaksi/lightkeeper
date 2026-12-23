@@ -514,7 +514,7 @@ impl HostDataManagerModel {
             QString::from(serde_json::to_string(&stripped).unwrap())
         }
         else {
-            QString::from("{}")
+            QString::from("")
         }
     }
 

@@ -83,7 +83,7 @@ Item {
                 visible: root._categories.includes("host") && root._hostDetails && root._hostDetails.host
                 categoryName: "host"
                 hostId: root._hostDetails && root._hostDetails.host ? root._hostDetails.host.name : ""
-                status: root._hostDetails ? root._hostDetails.status : ""
+                status: root._hostDetails && root._hostDetails.status ? root._hostDetails.status : ""
                 fqdn: root._hostDetails && root._hostDetails.host ? root._hostDetails.host.fqdn : ""
                 ipAddress: root._hostDetails && root._hostDetails.host ? root._hostDetails.host.ip_address : ""
 

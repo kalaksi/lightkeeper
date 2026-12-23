@@ -44,6 +44,11 @@ Item {
             root._tabStacks[root._previousHostId].deactivateAll()
         }
 
+        if (root.hostId === "") {
+            root._previousHostId = ""
+            return
+        }
+
         // Cached stacks stay mounted and already receive monitor updates; only rebuild content on first create.
         let refreshContent = !(root.hostId in root._tabStacks)
         if (refreshContent) {
