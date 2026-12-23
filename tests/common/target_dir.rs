@@ -3,10 +3,12 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
+use std::cell::{Cell, RefCell};
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Creates a unique directory under the crate `target/` dir. Left for cargo clean.
@@ -22,29 +24,71 @@ pub fn unique_target_dir(prefix: &str) -> PathBuf {
     dir
 }
 
+/// Serializes process-wide env overrides. Nested guards on the same thread reuse the lock.
+static ENV_MUTEX: Mutex<()> = Mutex::new(());
+
+thread_local! {
+    static ENV_MUTEX_GUARD: RefCell<Option<MutexGuard<'static, ()>>> = const { RefCell::new(None) };
+    static ENV_MUTEX_DEPTH: Cell<usize> = const { Cell::new(0) };
+}
+
+struct EnvMutexGuard;
+
+impl EnvMutexGuard {
+    fn acquire() -> Self {
+        ENV_MUTEX_DEPTH.with(|depth| {
+            if depth.get() == 0 {
+                let guard = ENV_MUTEX.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                ENV_MUTEX_GUARD.with(|slot| {
+                    *slot.borrow_mut() = Some(guard);
+                });
+            }
+            depth.set(depth.get() + 1);
+        });
+        Self
+    }
+}
+
+impl Drop for EnvMutexGuard {
+    fn drop(&mut self) {
+        ENV_MUTEX_DEPTH.with(|depth| {
+            let next = depth.get().saturating_sub(1);
+            depth.set(next);
+            if next == 0 {
+                ENV_MUTEX_GUARD.with(|slot| {
+                    slot.borrow_mut().take();
+                });
+            }
+        });
+    }
+}
+
 /// Restores a process environment variable when dropped. Does not delete any paths.
 pub struct EnvVarGuard {
     key: &'static str,
     previous: Option<OsString>,
+    _lock: EnvMutexGuard,
 }
 
 impl EnvVarGuard {
     pub fn set(key: &'static str, value: impl AsRef<OsStr>) -> Self {
+        let lock = EnvMutexGuard::acquire();
         let previous = env::var_os(key);
-        // SAFETY: tests run single-threaded per harness invocation for this override lifetime.
+        // SAFETY: EnvMutexGuard serializes env writers for the override lifetime.
         unsafe {
             env::set_var(key, value);
         }
-        Self { key, previous }
+        Self { key, previous, _lock: lock }
     }
 
     pub fn remove(key: &'static str) -> Self {
+        let lock = EnvMutexGuard::acquire();
         let previous = env::var_os(key);
         // SAFETY: same as set(); restores prior process state for this key on drop.
         unsafe {
             env::remove_var(key);
         }
-        Self { key, previous }
+        Self { key, previous, _lock: lock }
     }
 }
 

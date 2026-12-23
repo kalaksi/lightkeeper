@@ -6,7 +6,9 @@
 use std::collections::{BTreeMap, HashMap};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
-use std::sync::{mpsc, Arc};
+use std::ops::{Deref, DerefMut};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -154,8 +156,31 @@ pub(crate) fn temp_config_dir_for_remote_core() -> (String, configuration::Confi
     (dir_str, main_config, hosts)
 }
 
+/// Stops the remote session if the client body panics, so the server loop can exit.
+struct StopRemoteBackend(RemoteCommandBackend);
+
+impl Deref for StopRemoteBackend {
+    type Target = RemoteCommandBackend;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl DerefMut for StopRemoteBackend {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
+}
+
+impl Drop for StopRemoteBackend {
+    fn drop(&mut self) {
+        self.0.stop();
+    }
+}
+
 fn with_remote_core_session(
-    client_body: impl FnOnce(RemoteCommandBackend, RemoteConfigBackend, mpsc::Receiver<UIUpdate>) + Send + 'static,
+    client_body: impl FnOnce(StopRemoteBackend, RemoteConfigBackend, mpsc::Receiver<UIUpdate>) + Send + 'static,
 ) {
     let _xdg_cache = crate::redirect_xdg_cache_home();
     let _xdg_config = crate::redirect_xdg_config_home();
@@ -178,6 +203,7 @@ fn with_remote_core_session(
         let core_client = Arc::new(RemoteCoreClient::new(PathBuf::from("_unused")));
         let mut backend = RemoteCommandBackend::new(core_client.clone());
         backend.connect_with_frontend_stream(ui_tx, client_stream).unwrap();
+        let backend = StopRemoteBackend(backend);
 
         let _ = ui_rx.recv_timeout(Duration::from_secs(5)).unwrap();
 
@@ -201,11 +227,15 @@ fn recv_host_until(
             panic!("timeout waiting for host UI update");
         }
 
-        let update = ui_rx.recv_timeout(remaining.min(Duration::from_millis(300))).unwrap();
-        if let UIUpdate::Host(display) = update {
-            if display.host_state.host.name == host_name && pred(&display) {
-                return display;
+        match ui_rx.recv_timeout(remaining.min(Duration::from_millis(300))) {
+            Ok(UIUpdate::Host(display)) => {
+                if display.host_state.host.name == host_name && pred(&display) {
+                    return display;
+                }
             }
+            Ok(_) => {}
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => panic!("UI update channel closed"),
         }
     }
 }
@@ -359,7 +389,7 @@ fn remote_core_write_cache_and_upload() {
 
         recv_host_until(&ui_rx, TEST_HOST, |d| {
             d.new_command_result.as_ref().is_some_and(|(_, result)| {
-                result.command_id == edit_id && result.progress == 100
+                result.command_id == edit_id && result.progress == 100 && result.error.is_empty()
             })
         });
 
