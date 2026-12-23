@@ -22,6 +22,9 @@ CategoryGroupBox {
     property string _categoryName: "host"
     property int refreshProgress: 100
     property bool blocked: refreshProgress < 100
+    // Link between invocation and command button has to be stored and handled on higher level and not in
+    // e.g. CommandButton or CommandButtonRow since those are not persistent.
+    property var _invocationIdToButton: ({})
     showAutoExpandButton: false
 
     Connections {
@@ -48,6 +51,22 @@ CategoryGroupBox {
                 }
             }
         }
+
+        // Update command progress. Starts automatic refresh of relevant monitors if finished.
+        function onCommandResultReceived(commandResultJson, invocationId) {
+            if (root._invocationIdToButton[invocationId] !== undefined) {
+                let buttonId = root._invocationIdToButton[invocationId]
+                let progress = LK.hosts.getPendingCommandProgress(invocationId)
+                categoryCommands.updateProgress(buttonId, progress)
+                propertyTable.updateProgress(buttonId, progress)
+
+                if (progress >= 100) {
+                    let commandResult = JSON.parse(commandResultJson)
+                    LK.command.refreshMonitorsOfCommand(root.hostId, commandResult.command_id)
+                    delete root._invocationIdToButton[invocationId]
+                }
+            }
+        }
     }
 
     Connections {
@@ -66,6 +85,7 @@ CategoryGroupBox {
         // Reset command progress to 0.
         function onCommandExecuted(invocationId, hostId, commandId, category, buttonId) {
             if (hostId === root.hostId && category === root.categoryName) {
+                root._invocationIdToButton[invocationId] = buttonId
                 categoryCommands.updateProgress(buttonId, 0)
                 propertyTable.updateProgress(buttonId, 0)
             }

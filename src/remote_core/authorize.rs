@@ -208,7 +208,9 @@ fn client_message_is_mutating(message: &ClientMessage) -> bool {
         | ClientMessage::RefreshCertificateMonitors { .. }
         | ClientMessage::ExecuteCommand { .. }
         | ClientMessage::InterruptInvocation { .. }
-        | ClientMessage::SecretStoreAction { action: SecretStoreAction::Unlock { .. }, .. }
+        | ClientMessage::SecretStoreAction {
+            action: SecretStoreAction::Unlock { .. }, ..
+        }
         | ClientMessage::TerminalShellPlan { .. }
         | ClientMessage::RemoteEditorShellPlan { .. }
         | ClientMessage::FileTransferPlan { .. }
