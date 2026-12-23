@@ -44,7 +44,7 @@
   </screenshots>
   <launchable type="desktop-id">io.github.kalaksi.Lightkeeper.desktop</launchable>
   <releases>
-    <release version="0.57.2" date="2026-12-23">
+    <release version="0.57.3" date="2026-12-23">
       <description>
         <ul>
           <li>Add notification for tray, webhook, Slack/Mattermost, Discord, and Matrix</li>
@@ -54,6 +54,7 @@
           <li>Refresh extension monitors when their parent is refreshed</li>
           <li>Allow parallel MCP clients</li>
           <li>Fix host overrides getting overwritten by host settings</li>
+          <li>Fix stale custom commands after connecting remote core</li>
           <li>Stop reboot and shutdown from leaving command buttons in progress</li>
         </ul>
       </description>
