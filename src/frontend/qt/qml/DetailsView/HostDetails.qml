@@ -471,6 +471,9 @@ Item {
         if (refreshContent && hostContent !== null) {
             hostContent.refresh()
         }
+        else if (hostContent !== null) {
+            hostContent.refreshCustomCommands()
+        }
 
         let savedIdx = getLastTabIndex()
         tabStackContainer.currentIndex = stack.parentStackIndex

@@ -48,7 +48,7 @@ CategoryGroupBox {
         highlight: Rectangle {
             color: root.selectionColor
         }
-        model: LK.config.getCustomCommands(root.hostId).map(JSON.parse)
+        model: LK.command.getCustomCommands(root.hostId).map(JSON.parse)
 
         delegate: ItemDelegate {
             id: item
@@ -133,6 +133,6 @@ CategoryGroupBox {
     }
 
     function refresh() {
-        commandList.model = LK.config.getCustomCommands(root.hostId).map(JSON.parse)
+        commandList.model = LK.command.getCustomCommands(root.hostId).map(JSON.parse)
     }
 }

@@ -309,6 +309,10 @@ Item {
         }
     }
 
+    function refreshCustomCommands() {
+        customCommandsGroupBox.refresh()
+    }
+
     function refreshCategory(category) {
         if (root.hostId !== "") {
             if (category === "host") {
