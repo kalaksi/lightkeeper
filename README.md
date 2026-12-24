@@ -1,11 +1,11 @@
 # Lightkeeper
 
 Lightkeeper is a customizable server management and monitoring tool that works over SSH.
-It gives a clear view of host resources and simplifies upgrades, monitoring, debugging, and configuration.
+It gives a clear view of host resources and simplifies upgrades, monitoring and debugging.
 
-- **Agentless** - Uses standard Linux commands over SSH. No daemons or agents on the monitored host. Commands are easy to audit via debug log and host logs.
+- **Agentless** - Uses standard Linux commands over SSH. No daemons needed on the monitored host. Commands are easy to audit via debug log and host logs.
 - **Keyboard shortcuts** - Extensive keyboard shortcuts. Press Ctrl-T for a terminal tab when you need the shell.
-- **Modular** - Customizable and extendable for different workflows.
+- **Modular** - Customizable and extendable.
 
 # Table of contents
 
