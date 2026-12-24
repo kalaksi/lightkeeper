@@ -300,6 +300,7 @@ impl HostDataManagerModel {
         result
     }
 
+    // TODO: proper data model in QML?
     fn getAlerts(&self) -> QString {
         let mut alerts = Vec::new();
 
@@ -479,6 +480,7 @@ impl HostDataManagerModel {
         QString::from(crate::monitor_manager::CERT_MONITOR_HOST_ID)
     }
 
+    // TODO: proper data model in QML?
     fn getSummaryMonitorData(&self, host_id: QString) -> QStringList {
         let host_id = host_id.to_string();
         let mut result = QStringList::default();

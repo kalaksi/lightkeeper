@@ -202,6 +202,7 @@ impl CommandHandlerModel {
         result
     }
 
+    // TODO: CustomCommandConfig or something as QML object so we can have proper objects here.
     fn getCustomCommands(&self, host_id: QString) -> QStringList {
         let custom_commands = match self.backend().custom_commands_for_host(&host_id.to_string()) {
             Ok(commands) => commands,
@@ -223,6 +224,7 @@ impl CommandHandlerModel {
 
     // `parent_id` is either command ID or category ID (for category-level commands).
     // Returns CommandData as JSON strings.
+    // TODO: return CommandButtonData as proper objects instead of JSON strings.
     fn getCommandsOnLevel(&self, host_id: QString, category: QString, parent_id: QString, multivalue_level: QString) -> QVariantList {
         let category_string = category.to_string();
         let parent_id_string = parent_id.to_string();

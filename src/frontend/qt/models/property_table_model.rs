@@ -363,6 +363,7 @@ impl QAbstractTableModel for PropertyTableModel {
                     .collect::<Vec<&CommandButtonData>>();
 
                 // Commands are nested structures shared with CommandButtonRow, so they are still passed as JSON.
+                // TODO: pass proper objects instead of JSON.
                 serde_json::to_string(&command_datas).unwrap().to_qvariant()
             },
             BUTTON_PROGRESSES_ROLE => {
