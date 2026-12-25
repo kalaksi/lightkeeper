@@ -85,7 +85,6 @@ Popup {
 
                 NormalText {
                     text: "News"
-                    font.bold: true
                     Layout.fillWidth: true
                 }
 

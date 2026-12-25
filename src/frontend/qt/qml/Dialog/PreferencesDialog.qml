@@ -684,7 +684,6 @@ LightkeeperDialog {
                 SmallText {
                     text: "Alternative licensing is available. Please get in touch if your organization requires a different license."
                     color: Theme.textColorDark
-                    font.bold: true
                     wrapMode: Text.WordWrap
                     horizontalAlignment: Text.AlignHCenter
 
