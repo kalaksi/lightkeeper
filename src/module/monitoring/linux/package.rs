@@ -67,12 +67,6 @@ impl MonitoringModule for Package {
             command.arguments(vec!["apt", "list", "--upgradable"]);
             Ok(command.to_string())
         }
-        // On NixOS and CoreOS, things are more complicated.
-        // No easy way to get version update information, so ignoring for now.
-        else if host.platform.os_flavor == Flavor::NixOS ||
-                host.platform.is_variant(Flavor::Fedora, "coreos") {
-            Ok(String::new())
-        }
         else if host.platform.os_flavor == Flavor::Alpine {
             command.use_sudo = !host.is_root;
             command.arguments(vec!["apk", "list", "--upgradable"]);
@@ -82,6 +76,8 @@ impl MonitoringModule for Package {
             Err(LkError::not_implemented())
         }
         else {
+            // On NixOS and CoreOS, things are more complicated.
+            // No easy way to get version update information, so unsupported for now.
             Err(LkError::unsupported_platform())
         }
     }
