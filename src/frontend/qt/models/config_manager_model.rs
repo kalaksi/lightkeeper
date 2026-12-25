@@ -172,6 +172,7 @@ pub struct ConfigManagerModel {
     hosts_config: Hosts,
     hosts_config_backup: Option<Hosts>,
     groups_config: Groups,
+    groups_config_backup: Option<Groups>,
     module_metadatas: Vec<Metadata>,
     module_factory: ModuleFactory,
     config_backend: Option<Box<dyn ConfigBackend>>,
@@ -1496,12 +1497,15 @@ impl ConfigManagerModel {
 
     fn beginHostConfiguration(&mut self) {
         self.hosts_config_backup = Some(self.hosts_config.clone());
+        self.groups_config_backup = Some(self.groups_config.clone());
     }
 
     fn cancelHostConfiguration(&mut self) {
         self.hosts_config = self.hosts_config_backup.take()
             // Too risky to continue without restoring config.
             .expect("Tried to cancel host configuration, but no config to restore");
+        self.groups_config = self.groups_config_backup.take()
+            .expect("Tried to cancel host configuration, but no group config to restore");
     }
 
     // TODO: this is wrong way around, shouldn't modify config directly. 
@@ -1509,6 +1513,7 @@ impl ConfigManagerModel {
     // OTOH, doing less in JS is better...
     fn endHostConfiguration(&mut self) {
         self.hosts_config_backup = None;
+        self.groups_config_backup = None;
         if let Err(error) = self.config_backend.as_mut().unwrap()
             .update_config(self.main_config.clone(), self.hosts_config.clone(), self.groups_config.clone())
         {
@@ -1519,10 +1524,12 @@ impl ConfigManagerModel {
 
     fn writeGroupConfiguration(&mut self) {
         // While a host dialog is open, hosts_config may contain a draft entry (e.g. "new-host-id").
-        // Persist the last committed hosts so a group write cannot leak that placeholder.
-        let hosts = self.hosts_config_backup.as_ref().unwrap_or(&self.hosts_config).clone();
+        // Keep group edits in memory until endHostConfiguration() so OK/Cancel own the session.
+        if self.hosts_config_backup.is_some() {
+            return;
+        }
         if let Err(error) = self.config_backend.as_mut().unwrap()
-            .update_config(self.main_config.clone(), hosts, self.groups_config.clone())
+            .update_config(self.main_config.clone(), self.hosts_config.clone(), self.groups_config.clone())
         {
             self.error(QString::from(error.to_string()));
         }
