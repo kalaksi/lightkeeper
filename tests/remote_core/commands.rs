@@ -16,6 +16,7 @@ use lightkeeper::backend::{
     CommandBackend, ConfigBackend, LocalBackendApi, RemoteCommandBackend, RemoteConfigBackend, RemoteCoreClient,
 };
 use lightkeeper::configuration::{self, get_default_main_config, Configuration, Groups};
+use lightkeeper::enums::Criticality;
 use lightkeeper::frontend::{HostDisplayData, UIUpdate};
 use lightkeeper::module::command::internal::custom_command::CustomCommand;
 use lightkeeper::module::command::internal::filebrowser::edit::FileBrowserEdit;
@@ -307,15 +308,15 @@ fn remote_core_command_refreshes_related_monitors() {
 
     with_remote_core_session(move |mut backend, _cfg, ui_rx| {
         backend.initialize_host(TEST_HOST);
-        let initialized = recv_host_until(&ui_rx, TEST_HOST, |display| {
+        recv_host_until(&ui_rx, TEST_HOST, |display| {
+            let service_ready = display.host_state.monitor_data
+                .get(&service_monitor_id)
+                .and_then(|data| data.values.back())
+                .is_some_and(|point| point.criticality != Criticality::NoData);
             display.host_state.is_initialized
                 && display.host_state.monitor_invocations.is_empty()
-                && display.host_state.monitor_data.contains_key(&service_monitor_id)
+                && service_ready
         });
-        let service_value_count = initialized.host_state.monitor_data
-            .get(&service_monitor_id)
-            .map(|data| data.values.len())
-            .unwrap_or(0);
 
         let invocation_id = backend
             .execute_command(
@@ -327,18 +328,19 @@ fn remote_core_command_refreshes_related_monitors() {
         assert!(invocation_id > 0, "expected invocation id");
 
         let mut command_finished = false;
+        let mut service_monitor_refreshed = false;
         recv_host_until(&ui_rx, TEST_HOST, |display| {
             if display.new_command_result.as_ref().is_some_and(|(id, result)| {
                 *id == invocation_id && result.command_id == systemd_start_id && result.progress == 100
             }) {
                 command_finished = true;
             }
-
-            let refreshed_value_count = display.host_state.monitor_data
-                .get(&service_monitor_id)
-                .map(|data| data.values.len())
-                .unwrap_or(0);
-            command_finished && refreshed_value_count > service_value_count
+            if display.new_monitoring_data.as_ref().is_some_and(|(_, data)| {
+                data.monitor_id == service_monitor_id
+            }) {
+                service_monitor_refreshed = true;
+            }
+            command_finished && service_monitor_refreshed
         });
 
         backend.stop();

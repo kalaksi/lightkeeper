@@ -158,16 +158,15 @@ impl CoreComponents {
             return;
         };
 
-        let category = command.display_options.category.as_str();
-        if !matches!(command.display_options.action, UIAction::None | UIAction::FollowOutput)
-            || category.is_empty()
-            || category == "host"
-            || category.starts_with('_')
-        {
-            return;
-        }
+        let refresh_related_monitors = matches!(
+            command.display_options.action,
+            UIAction::None | UIAction::FollowOutput
+        ) && !command.display_options.category.is_empty()
+            && !command.display_options.category.starts_with('_');
 
-        let _invocation_ids = self.refresh_monitors_for_command(host_id, &result.command_id);
+        if refresh_related_monitors {
+            let _invocation_ids = self.refresh_monitors_for_command(host_id, &result.command_id);
+        }
     }
 
     /// Applies config in place when running managers can take it, otherwise falls back to reconfigure().
