@@ -438,6 +438,21 @@ Item {
     }
 
     Shortcut {
+        enabled: root.enableShortcuts && mainViewHeader.tabs.length > 1
+        sequences: [StandardKey.NextChild]
+        onActivated: mainViewHeader.selectTab((mainViewHeader.tabIndex + 1) % mainViewHeader.tabs.length)
+    }
+
+    Shortcut {
+        enabled: root.enableShortcuts && mainViewHeader.tabs.length > 1
+        sequences: [StandardKey.PreviousChild]
+        onActivated: {
+            let tabCount = mainViewHeader.tabs.length
+            mainViewHeader.selectTab((mainViewHeader.tabIndex + tabCount - 1) % tabCount)
+        }
+    }
+
+    Shortcut {
         enabled: root.enableShortcuts &&
                  !(root.currentTabContent && root.currentTabContent.disableRefreshShortcut === true)
         sequences: [StandardKey.Refresh, "Ctrl+R"]

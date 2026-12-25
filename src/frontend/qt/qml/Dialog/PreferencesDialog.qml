@@ -120,6 +120,18 @@ LightkeeperDialog {
         onActivated: tabBar.currentIndex = 4
     }
 
+    Shortcut {
+        enabled: root.visible
+        sequences: [StandardKey.NextChild]
+        onActivated: tabBar.currentIndex = (tabBar.currentIndex + 1) % tabBar.count
+    }
+
+    Shortcut {
+        enabled: root.visible
+        sequences: [StandardKey.PreviousChild]
+        onActivated: tabBar.currentIndex = (tabBar.currentIndex + tabBar.count - 1) % tabBar.count
+    }
+
     Item {
         visible: root._loading
         Layout.fillWidth: true

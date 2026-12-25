@@ -21,6 +21,18 @@ LightkeeperDialog {
     implicitHeight: 700
     standardButtons: Dialog.Close
 
+    Shortcut {
+        id: nextTabShortcut
+        enabled: false
+        sequences: [StandardKey.NextChild]
+    }
+
+    Shortcut {
+        id: previousTabShortcut
+        enabled: false
+        sequences: [StandardKey.PreviousChild]
+    }
+
     // ScrollView doesn't have boundsBehavior so this is the workaround.
     Binding {
         target: scrollView.contentItem
@@ -53,6 +65,8 @@ LightkeeperDialog {
                 model: [
                     ["F5, Ctrl + R", "Refresh (not in terminal)"],
                     ["Ctrl or Alt + 1, 2, 3...", "Switch tabs"],
+                    [nextTabShortcut.nativeText.replace(/\+/g, " + "), "Next tab"],
+                    [previousTabShortcut.nativeText.replace(/\+/g, " + "), "Previous tab"],
                     ["Ctrl + Tab", "Switch between last two hosts"],
                     ["Ctrl + W", "Close tab (not in terminal)"],
                     ["Ctrl + T", "Open host shell in new tab\n(if linux-shell module is in use)"],
