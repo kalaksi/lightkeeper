@@ -29,14 +29,14 @@ Item {
     readonly property string autoRefreshLabel: {
         switch (autoRefreshInterval) {
             case 0: return "auto-refresh off"
-            case 300: return "every 5 m"
-            case 900: return "every 15 m"
-            case 3600: return "every 1 h"
-            case 10800: return "every 3 h"
-            case 21600: return "every 6 h"
-            case 43200: return "every 12 h"
-            case 86400: return "every 24 h"
-            default: return "every " + autoRefreshInterval + " s"
+            case 300: return "auto-refresh every 5 m"
+            case 900: return "auto-refresh every 15 m"
+            case 3600: return "auto-refresh every 1 h"
+            case 10800: return "auto-refresh every 3 h"
+            case 21600: return "auto-refresh every 6 h"
+            case 43200: return "auto-refresh every 12 h"
+            case 86400: return "auto-refresh every 24 h"
+            default: return "auto-refresh every " + autoRefreshInterval + " s"
         }
     }
 
