@@ -178,9 +178,9 @@ By default, in the local mode, the monitoring backend runs in the desktop app.
 You can instead run `lightkeeper-core` on another host (typically a jump host or always-on server that can reach your monitored hosts) and use the desktop app only as the UI.
 
 Monitoring, alerts, and charts keep running on the core host while the GUI is closed.
-Managed hosts stay agentless and `lightkeeper-core` reaches them over SSH the same way local mode does.
+`lightkeeper-core` reaches managed hosts over SSH the same way as local mode.
 
-`lightkeeper-core` listens on a Unix socket, not a network port. The desktop connects to that socket over SSH.
+`lightkeeper-core` listens on a Unix socket, not a network port. The clients connect to that socket over SSH.
 
 ## Using remote core
 Open the Lightkeeper Core dialog from the toolbar, enter SSH settings for the core host, and use Check to probe it.
