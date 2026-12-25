@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::str::FromStr;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
@@ -124,14 +124,24 @@ impl NotificationService {
         };
 
         let min_criticality = Criticality::from_str(&self.settings.min_criticality).unwrap_or(Criticality::Warning);
+        let use_alert_rows = monitoring_data.display_options.use_alert_rows();
         let transitions = DataPoint::criticality_transitions(
             previous,
             current,
-            monitoring_data.display_options.use_alert_rows(),
+            use_alert_rows,
             &monitoring_data.display_options.display_text,
         );
+        let acknowledged_entry_ids = current
+            .collect_alert_leaves(use_alert_rows, &monitoring_data.display_options.display_text)
+            .into_iter()
+            .filter(|leaf| leaf.acknowledged)
+            .map(|leaf| leaf.entry_id)
+            .collect::<HashSet<_>>();
 
         for transition in transitions {
+            if acknowledged_entry_ids.contains(&transition.entry_id) {
+                continue;
+            }
             let cleared = transition.from_level >= min_criticality
                 && matches!(transition.to_level, Criticality::Normal | Criticality::Info);
             if transition.to_level < min_criticality && !cleared {
