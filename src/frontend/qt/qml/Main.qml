@@ -90,13 +90,15 @@ ApplicationWindow {
         }
         onClickedRemove: {
             let hostId = hostTableModel.getSelectedHostId()
-            LK.config.beginHostConfiguration()
-            LK.config.removeHost(hostId)
-            LK.config.endHostConfiguration()
-            hostTableModel.toggleRow(hostTableModel.selectedRow)
-            // LK.hosts retains host data until explicitly removed.
-            LK.hosts.removeHost(hostId)
-            LK.reload()
+            root.dialogHandler.openConfirmationDialog("Remove host " + hostId + "?", () => {
+                LK.config.beginHostConfiguration()
+                LK.config.removeHost(hostId)
+                LK.config.endHostConfiguration()
+                hostTableModel.toggleRow(hostTableModel.selectedRow)
+                // LK.hosts retains host data until explicitly removed.
+                LK.hosts.removeHost(hostId)
+                LK.reload()
+            })
         }
         onClickedEdit: {
             LK.config.beginHostConfiguration()
