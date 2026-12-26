@@ -26,6 +26,7 @@ use crate::module::command::systemd::user::supports_systemctl_user;
       excluded_services => "Comma-separated list of services to exclude. Default: empty"
     },
     access="read",
+    include_for_mcp=true,
 )]
 pub struct User {
     included_services: Vec<String>,

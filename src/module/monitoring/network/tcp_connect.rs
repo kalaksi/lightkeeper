@@ -19,6 +19,7 @@ use crate::module::monitoring::*;
         port => "Port to connect to. Default: 22.",
     },
     access="read",
+    include_for_mcp=true,
 )]
 pub struct TcpConnect {
     port: u16,

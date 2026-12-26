@@ -20,6 +20,7 @@ use lightkeeper_module::command_module;
     description="Show listening TCP and UDP sockets.",
     uses_sudo=true,
     access="read",
+    include_for_mcp=true,
 )]
 pub struct SocketListen;
 

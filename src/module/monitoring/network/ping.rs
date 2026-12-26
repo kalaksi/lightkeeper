@@ -21,6 +21,7 @@ use crate::module::monitoring::*;
         timeout => "Timeout in seconds. Default: 10."
     },
     access="read",
+    include_for_mcp=true,
 )]
 pub struct Ping {
     #[cfg_attr(feature = "flatpak", allow(dead_code))]

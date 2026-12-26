@@ -20,6 +20,7 @@ use lightkeeper_module::command_module;
     description="Restarts a SystemD service.",
     uses_sudo=true,
     access="write",
+    include_for_mcp=true,
 )]
 pub struct Restart;
 

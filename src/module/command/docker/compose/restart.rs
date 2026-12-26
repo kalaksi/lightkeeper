@@ -20,6 +20,7 @@ use lightkeeper_module::command_module;
     description="Restarts docker-compose projects or services.",
     uses_sudo=true,
     access="write",
+    include_for_mcp=true,
 )]
 pub struct Restart {
 }

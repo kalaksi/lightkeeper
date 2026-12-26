@@ -22,6 +22,7 @@ use crate::module::monitoring::*;
     version="0.0.1",
     description="Gets host uptime in days.",
     access="read",
+    include_for_mcp=true,
 )]
 pub struct Uptime;
 

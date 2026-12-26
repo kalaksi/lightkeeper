@@ -22,6 +22,7 @@ use lightkeeper_module::command_module;
         delete_older_than => "Delete generations of profiles older than the specified number of days. Default: 7.",
     },
     access="write",
+    include_for_mcp=true,
 )]
 pub struct CollectGarbage {
     delete_older_than: u32,

@@ -20,7 +20,6 @@ use lightkeeper_module::command_module;
     description="Remove files on the remote host.",
     uses_sudo=true,
     access="delete",
-    exclude_from_mcp=true,
 )]
 pub struct FileBrowserRm {
 }

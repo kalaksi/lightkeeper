@@ -24,6 +24,7 @@ use lightkeeper_module::command_module;
         as_root => "Run podman with sudo as root. Default: true. If false, run as the SSH user (rootless)."
     },
     access="delete",
+    include_for_mcp=true,
 )]
 pub struct Remove {
     as_root: bool,

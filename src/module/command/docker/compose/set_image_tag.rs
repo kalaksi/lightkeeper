@@ -19,6 +19,7 @@ use lightkeeper_module::command_module;
     description="Changes service image tag in a compose-file. Parameters: compose-file, project, service, current image, new tag.",
     uses_sudo=true,
     access="write",
+    include_for_mcp=true,
 )]
 pub struct SetImageTag {
 }

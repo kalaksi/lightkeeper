@@ -24,7 +24,6 @@ use lightkeeper_module::command_module;
     description="Download remote files with rsync.",
     uses_sudo=true,
     access="write",
-    exclude_from_mcp=true,
 )]
 pub struct FileBrowserDownload {
     ssh: RsyncSsh,

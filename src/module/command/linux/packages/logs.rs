@@ -20,6 +20,7 @@ use lightkeeper_module::command_module;
     uses_sudo=true,
     access="read",
     sensitive=true,
+    include_for_mcp=true,
 )]
 pub struct Logs;
 

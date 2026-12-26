@@ -24,6 +24,7 @@ use lightkeeper_module::command_module;
     description="Removes a Docker container.",
     uses_sudo=true,
     access="delete",
+    include_for_mcp=true,
 )]
 pub struct Rm;
 

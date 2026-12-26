@@ -20,6 +20,7 @@ use lightkeeper_module::command_module;
     description="Uninstalls system packages.",
     uses_sudo=true,
     access="delete",
+    include_for_mcp=true,
 )]
 pub struct Uninstall {
     pub purge: bool

@@ -28,6 +28,7 @@ use crate::module::monitoring::*;
         refresh_interval => "Minimum seconds between registry digest checks per image tag. Default: 1800"
     },
     access="read",
+    include_for_mcp=true,
 )]
 pub struct ImageUpdates {
     refresh_interval: u64,

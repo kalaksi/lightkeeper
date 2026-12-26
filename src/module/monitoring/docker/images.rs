@@ -32,6 +32,7 @@ use crate::utils::ShellCommand;
         local_image_prefix => "Image name prefix indicating that image was built locally. Default: localhost",
     },
     access="read",
+    include_for_mcp=true,
 )]
 pub struct Images {
     age_warning_threshold: i64,

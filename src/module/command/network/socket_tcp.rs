@@ -20,6 +20,7 @@ use lightkeeper_module::command_module;
     description="Show TCP connections.",
     uses_sudo=true,
     access="read",
+    include_for_mcp=true,
 )]
 pub struct SocketTcp;
 

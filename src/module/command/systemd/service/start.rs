@@ -20,6 +20,7 @@ use lightkeeper_module::command_module;
     description="Starts a SystemD service.",
     uses_sudo=true,
     access="write",
+    include_for_mcp=true,
 )]
 pub struct Start;
 

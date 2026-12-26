@@ -24,6 +24,7 @@ use lightkeeper_module::command_module;
     },
     access="read",
     sensitive=true,
+    include_for_mcp=true,
 )]
 pub struct Inspect {
     as_root: bool,

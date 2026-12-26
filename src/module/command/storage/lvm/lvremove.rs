@@ -21,6 +21,7 @@ use lightkeeper_module::command_module;
     description="Removes an LVM logical volume.",
     uses_sudo=true,
     access="delete",
+    include_for_mcp=true,
 )]
 pub struct LVRemove {
 }

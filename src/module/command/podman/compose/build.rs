@@ -27,6 +27,7 @@ use lightkeeper_module::command_module;
         as_root => "Run podman with sudo as root. Default: true. If false, run as the SSH user (rootless)."
     },
     access="write",
+    include_for_mcp=true,
 )]
 pub struct Build {
     regex_step: Regex,

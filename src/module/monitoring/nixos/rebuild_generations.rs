@@ -26,6 +26,7 @@ use crate::utils::ShellCommand;
     settings={
     },
     access="read",
+    include_for_mcp=true,
 )]
 pub struct RebuildGenerations {
 }

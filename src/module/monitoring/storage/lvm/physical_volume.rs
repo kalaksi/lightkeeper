@@ -23,6 +23,7 @@ use crate::utils::ShellCommand;
     description="Provides information about LVM physical volumes.",
     uses_sudo=true,
     access="read",
+    include_for_mcp=true,
 )]
 pub struct PhysicalVolume {
 }

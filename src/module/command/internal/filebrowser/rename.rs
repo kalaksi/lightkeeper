@@ -21,7 +21,6 @@ use lightkeeper_module::command_module;
     description="Rename a file or directory on the remote host.",
     uses_sudo=true,
     access="write",
-    exclude_from_mcp=true,
 )]
 pub struct FileBrowserRename {
 }

@@ -25,6 +25,7 @@ use crate::module::monitoring::systemd::units;
       excluded_services => "Comma-separated list of services to exclude. Default: empty"
     },
     access="read",
+    include_for_mcp=true,
 )]
 pub struct Service {
     included_services: Vec<String>,

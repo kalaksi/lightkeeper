@@ -20,6 +20,7 @@ use lightkeeper_module::command_module;
     description="Runs 'nixos-rebuild boot' and shows output",
     uses_sudo=true,
     access="write",
+    include_for_mcp=true,
 )]
 pub struct RebuildBoot {
     regex_build_count: Regex,

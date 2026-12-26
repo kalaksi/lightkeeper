@@ -20,6 +20,7 @@ use regex::Regex;
     description="Runs 'nixos-rebuild dry-run' and shows output",
     uses_sudo=true,
     access="read",
+    include_for_mcp=true,
 )]
 pub struct RebuildDryrun {
     regex_build_count: Regex,

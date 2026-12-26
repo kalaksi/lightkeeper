@@ -16,6 +16,7 @@ use crate::module::monitoring::*;
     version="0.0.1",
     description="Measures latency to host with ICMP echo request (uses internal oping library). Does not work with flatpak.",
     access="read",
+    include_for_mcp=true,
 )]
 pub struct Oping;
 

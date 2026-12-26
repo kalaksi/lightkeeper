@@ -27,6 +27,7 @@ use crate::module::monitoring::*;
         critical_threshold => "Critical threshold in percent. Default: 90",
     },
     access="read",
+    include_for_mcp=true,
 )]
 pub struct Ram {
     threshold_critical: f32,

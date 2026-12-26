@@ -21,7 +21,6 @@ use lightkeeper_module::command_module;
     description="Create a directory on the remote host.",
     uses_sudo=true,
     access="write",
-    exclude_from_mcp=true,
 )]
 pub struct FileBrowserMkdir {
 }

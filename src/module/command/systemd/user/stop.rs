@@ -20,6 +20,7 @@ use lightkeeper_module::command_module;
     version="0.0.1",
     description="Stops a SystemD user service.",
     access="write",
+    include_for_mcp=true,
 )]
 pub struct Stop;
 

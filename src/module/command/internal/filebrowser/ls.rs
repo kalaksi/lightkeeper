@@ -22,7 +22,6 @@ use serde_json::{json, Value};
     uses_sudo=true,
     access="read",
     sensitive=true,
-    exclude_from_mcp=true,
 )]
 pub struct FileBrowserLs {
 }

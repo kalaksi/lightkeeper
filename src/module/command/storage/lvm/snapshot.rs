@@ -26,6 +26,7 @@ use lightkeeper_module::command_module;
       snapshot_suffix => "The suffix to append to the snapshot name. Defaults to '_snapshot_$TIME'."
     },
     access="write",
+    include_for_mcp=true,
 )]
 pub struct Snapshot {
     pub snapshot_suffix: String,

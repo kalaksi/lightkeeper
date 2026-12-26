@@ -23,6 +23,7 @@ use crate::module::monitoring::*;
     settings={
     },
     access="read",
+    include_for_mcp=true,
 )]
 pub struct Routes {
 }

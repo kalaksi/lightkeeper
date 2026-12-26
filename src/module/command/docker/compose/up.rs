@@ -19,6 +19,7 @@ use lightkeeper_module::command_module;
     description="Builds, (re)creates and starts containers for a service.",
     uses_sudo=true,
     access="write",
+    include_for_mcp=true,
 )]
 pub struct Up {
 }

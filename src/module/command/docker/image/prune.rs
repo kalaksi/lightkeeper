@@ -21,6 +21,7 @@ use lightkeeper_module::command_module;
     description="Prunes all unused Docker images.",
     uses_sudo=true,
     access="write",
+    include_for_mcp=true,
 )]
 pub struct Prune;
 

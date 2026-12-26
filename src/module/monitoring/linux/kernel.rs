@@ -21,6 +21,7 @@ use crate::module::monitoring::*;
     version="0.0.1",
     description="Provides kernel version and architecture information.",
     access="read",
+    include_for_mcp=true,
 )]
 pub struct Kernel;
 

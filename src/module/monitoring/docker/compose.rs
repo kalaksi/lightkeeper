@@ -30,6 +30,7 @@ use crate::utils::ShellCommand;
         local_image_prefix => "Image name prefix indicating that image was built locally. Default: localhost",
     },
     access="read",
+    include_for_mcp=true,
 )]
 pub struct Compose {
     pub compose_file_name: String,

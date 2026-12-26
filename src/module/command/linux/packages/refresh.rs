@@ -20,6 +20,7 @@ use lightkeeper_module::command_module;
     description="Refreshes (or updates) package lists.",
     uses_sudo=true,
     access="write",
+    include_for_mcp=true,
 )]
 pub struct Refresh;
 

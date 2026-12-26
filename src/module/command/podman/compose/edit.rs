@@ -17,7 +17,6 @@ use lightkeeper_module::command_module;
     version="0.0.1",
     description="Launches an editor for editing a compose-file.",
     access="write",
-    exclude_from_mcp=true,
 )]
 pub struct Edit {
 }

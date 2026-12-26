@@ -21,6 +21,7 @@ use lightkeeper_module::command_module;
     description="Pulls a Docker image from a registry.",
     uses_sudo=true,
     access="write",
+    include_for_mcp=true,
 )]
 pub struct Pull;
 

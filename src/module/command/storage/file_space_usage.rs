@@ -25,6 +25,7 @@ use lightkeeper_module::command_module;
       one_file_system => "only show files on the same file system. Default: false."
     },
     access="read",
+    include_for_mcp=true,
 )]
 pub struct FileSpaceUsage {
     pub line_count: u32,

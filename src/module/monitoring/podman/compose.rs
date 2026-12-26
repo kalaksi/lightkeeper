@@ -33,6 +33,7 @@ use crate::utils::ShellCommand;
         as_root => "Run podman with sudo as root. Default: true. If false, run as the SSH user (rootless)."
     },
     access="read",
+    include_for_mcp=true,
 )]
 pub struct Compose {
     pub compose_file_name: String,

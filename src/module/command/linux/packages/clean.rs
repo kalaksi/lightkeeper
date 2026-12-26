@@ -19,6 +19,7 @@ use lightkeeper_module::command_module;
     description="Cleans the system's package cache.",
     uses_sudo=true,
     access="write",
+    include_for_mcp=true,
 )]
 pub struct Clean;
 

@@ -23,6 +23,7 @@ use crate::module::monitoring::*;
         ignored_interfaces => "Comma-separated list of interface names or name prefixes to ignore. Default: empty."
     },
     access="read",
+    include_for_mcp=true,
 )]
 pub struct Interface {
     ignored_interfaces: Vec<String>,

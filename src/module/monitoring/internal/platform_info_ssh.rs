@@ -18,6 +18,7 @@ use crate::module::monitoring::*;
     version="0.0.1",
     description="Internal module to provide platform information with SSH.",
     access="read",
+    include_for_mcp=true,
 )]
 pub struct PlatformInfoSsh {
 }

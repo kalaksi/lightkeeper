@@ -26,6 +26,7 @@ use lightkeeper_module::command_module;
     version="0.0.1",
     description="Shows available remote tags for a Docker image. Supports Docker Registry API v2.",
     access="read",
+    include_for_mcp=true,
 )]
 pub struct RemoteTags {
     page_size: u64,

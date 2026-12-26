@@ -64,8 +64,8 @@ pub struct Metadata {
     pub sensitive: bool,
     /// Required for monitors and commands. Connectors leave this as `None`.
     pub access: Option<ModuleAccess>,
-    /// When true, never advertise or allow this module over MCP (regardless of host mode).
-    pub exclude_from_mcp: bool,
+    /// When false, never advertise or allow this module over MCP (regardless of host mode).
+    pub include_for_mcp: bool,
     /// Command is expected to drop the connection (e.g. reboot/shutdown).
     pub expects_disconnect: bool,
 }

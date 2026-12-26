@@ -466,7 +466,7 @@ struct ModuleMeta {
     access: ModuleAccess,
     description: String,
     user_parameters: Vec<UserInputField>,
-    /// False when `exclude_from_mcp` or interactive GUI action (TextEditor / Terminal / FileBrowser).
+    /// False when the module is not included for MCP or uses an interactive GUI action.
     mcp_compatible: bool,
 }
 
@@ -502,7 +502,7 @@ fn module_capability_maps(factory: &ModuleFactory) -> (HashMap<String, ModuleMet
             access,
             description: metadata.description.clone(),
             user_parameters,
-            mcp_compatible: !metadata.exclude_from_mcp && action_ok,
+            mcp_compatible: metadata.include_for_mcp && action_ok,
         };
         match metadata.module_spec.module_type {
             ModuleType::Monitor => {

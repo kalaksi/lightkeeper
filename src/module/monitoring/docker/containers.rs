@@ -26,6 +26,7 @@ use crate::utils::ShellCommand;
       ignore_compose_managed => "Ignore containers that are managed by docker-compose. Default: false."
     },
     access="read",
+    include_for_mcp=true,
 )]
 pub struct Containers {
     // Ignore containers that are managed by docker-compose.

@@ -20,7 +20,6 @@ use lightkeeper_module::command_module;
     description="Change file permissions on the remote host.",
     uses_sudo=true,
     access="write",
-    exclude_from_mcp=true,
 )]
 pub struct FileBrowserChmod {
 }

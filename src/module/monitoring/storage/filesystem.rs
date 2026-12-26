@@ -27,6 +27,7 @@ use crate::module::monitoring::*;
         critical_threshold => "Critical threshold in percent. Default: 95",
     },
     access="read",
+    include_for_mcp=true,
 )]
 pub struct Filesystem {
     ignored_filesystems: Vec<String>,

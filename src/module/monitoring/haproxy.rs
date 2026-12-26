@@ -41,6 +41,7 @@ fn child_sort_key(point: &DataPoint) -> (u8, String) {
         include_servers => "Include individual server rows in addition to FRONTEND/BACKEND rows. Default: true",
     },
     access="read",
+    include_for_mcp=true,
 )]
 pub struct Haproxy {
     socket_file: String,

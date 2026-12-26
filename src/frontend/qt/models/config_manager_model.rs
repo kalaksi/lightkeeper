@@ -1005,14 +1005,14 @@ impl ConfigManagerModel {
         };
         let mut monitors = HashMap::new();
         for id in effective.monitors.keys() {
-            if metadata_for(id).is_some_and(|metadata| metadata.exclude_from_mcp) {
+            if !metadata_for(id).is_some_and(|metadata| metadata.include_for_mcp) {
                 continue;
             }
             monitors.insert(id.clone(), access_for(id));
         }
         let mut commands = HashMap::new();
         for id in effective.commands.keys() {
-            if metadata_for(id).is_some_and(|metadata| metadata.exclude_from_mcp) {
+            if !metadata_for(id).is_some_and(|metadata| metadata.include_for_mcp) {
                 continue;
             }
             let spec = ModuleSpecification::command(id, "latest");

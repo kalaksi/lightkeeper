@@ -21,6 +21,7 @@ use lightkeeper_module::command_module;
     description="Resizes an LVM logical volume.",
     uses_sudo=true,
     access="write",
+    include_for_mcp=true,
 )]
 pub struct LVResize {
 }

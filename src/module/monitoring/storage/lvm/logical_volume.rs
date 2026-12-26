@@ -28,6 +28,7 @@ use crate::utils::ShellCommand;
         snapshot_error_threshold => "Snapshot utilization error threshold in percent. Default: 90",
     },
     access="read",
+    include_for_mcp=true,
 )]
 pub struct LogicalVolume {
     threshold_warning: f32,

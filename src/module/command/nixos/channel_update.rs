@@ -19,6 +19,7 @@ use lightkeeper_module::command_module;
     description="Updates the nix channel.",
     uses_sudo=true,
     access="write",
+    include_for_mcp=true,
 )]
 pub struct ChannelUpdate;
 

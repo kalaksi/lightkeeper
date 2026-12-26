@@ -23,6 +23,7 @@ use lightkeeper_module::command_module;
     settings={
     },
     access="write",
+    include_for_mcp=true,
 )]
 pub struct LVRefresh {
 }

@@ -22,6 +22,7 @@ use crate::utils::{ShellCommand, string_manipulation};
     description="Lists system packages that have an update available.",
     uses_sudo=true,
     access="read",
+    include_for_mcp=true,
 )]
 pub struct Package;
 

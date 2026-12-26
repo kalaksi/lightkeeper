@@ -20,6 +20,7 @@ use lightkeeper_module::command_module;
     description="Updates all system packages.",
     uses_sudo=true,
     access="write",
+    include_for_mcp=true,
 )]
 pub struct UpdateAll {
     regex_install_counts: Regex,

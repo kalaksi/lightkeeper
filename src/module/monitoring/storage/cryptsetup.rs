@@ -34,6 +34,7 @@ const TB_BYTES: u64 = 1000 * GB_BYTES;
         only_crypttab => "Only read /etc/crypttab instead. This allos finer control of presented devices.",
     },
     access="read",
+    include_for_mcp=true,
 )]
 pub struct Cryptsetup {
     only_crypttab: bool,

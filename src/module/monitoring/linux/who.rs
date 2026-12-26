@@ -21,6 +21,7 @@ use crate::module::monitoring::*;
     version="0.0.1",
     description="Gets list of logged in users. Useful if there's a chance someone else is operating the server at the same time.",
     access="read",
+    include_for_mcp=true,
 )]
 pub struct Who;
 

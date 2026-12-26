@@ -24,6 +24,7 @@ use lightkeeper_module::command_module;
     description="Builds local docker-compose service images.",
     uses_sudo=true,
     access="write",
+    include_for_mcp=true,
 )]
 pub struct Build {
     regex_step: Regex,

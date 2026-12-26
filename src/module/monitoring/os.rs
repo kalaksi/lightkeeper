@@ -20,6 +20,7 @@ use crate::module::monitoring::*;
     version="0.0.1",
     description="Provides basic information about the operating system.",
     access="read",
+    include_for_mcp=true,
 )]
 pub struct Os;
 

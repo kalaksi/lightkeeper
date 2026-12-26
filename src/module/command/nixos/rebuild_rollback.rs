@@ -20,6 +20,7 @@ use regex::Regex;
     description="Roll back to a specified NixOS generation.",
     uses_sudo=true,
     access="write",
+    include_for_mcp=true,
 )]
 pub struct RebuildRollback {
     regex_path_count: Regex,

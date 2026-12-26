@@ -24,6 +24,7 @@ use crate::module::monitoring::*;
         value_max => "Maximum value for the load average. Affects charts. Default: 0 (dynamic)",
     },
     access="read",
+    include_for_mcp=true,
 )]
 pub struct Load {
     value_max: f64,
