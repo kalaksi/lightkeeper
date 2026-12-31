@@ -70,14 +70,17 @@ impl MonitoringModule for Load {
 
         let (_, load_averages) = response.message.split_once("load average: ")
             .ok_or_else(|| String::from("Unsupported platform"))?;
-        let mut data_point = DataPoint::new(load_averages.to_string());
-
-        let loads = load_averages.split(", ").collect::<Vec<&str>>();
-        if loads.len() == 3 {
-            let load_1 = loads[0].replace(",", ".").parse::<f32>().unwrap_or(0.0);
-            data_point.value_float = load_1;
+        let loads = load_averages.split(", ").map(str::trim).collect::<Vec<&str>>();
+        if loads.len() != 3 {
+            return Err(String::from("Unsupported platform"));
         }
 
+        let load_1 = loads[0].replace(",", ".").parse::<f32>().map_err(|_| String::from("Unsupported platform"))?;
+        loads[1].replace(",", ".").parse::<f32>().map_err(|_| String::from("Unsupported platform"))?;
+        loads[2].replace(",", ".").parse::<f32>().map_err(|_| String::from("Unsupported platform"))?;
+
+        let mut data_point = DataPoint::new(format!("{}, {}, {}", loads[0], loads[1], loads[2]));
+        data_point.value_float = load_1;
         Ok(data_point)
     }
 }

@@ -119,7 +119,10 @@ impl MonitoringModule for Haproxy {
             ));
         }
         if response.is_error() {
-            return Ok(DataPoint::value_with_level(response.message, Criticality::Error));
+            return Ok(DataPoint::value_with_level(
+                String::from("Failed to read HAProxy stats"),
+                Criticality::Error,
+            ));
         }
         if response.message.trim().is_empty() {
             return Ok(DataPoint::value_with_level(

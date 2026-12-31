@@ -9,6 +9,7 @@ use crate::enums::Criticality;
 use crate::error::LkError;
 use crate::module::connection::ResponseMessage;
 use crate::utils::ShellCommand;
+use crate::utils::string_validation;
 use crate::{
     Host,
     frontend,
@@ -92,6 +93,9 @@ impl MonitoringModule for Dns {
                     else {
                         continue;
                     };
+                    if !string_validation::is_ip_address(server_address) {
+                        continue;
+                    }
 
                     let mut datapoint = DataPoint::label(server_address);
                     datapoint.description = String::from("resolv.conf");
@@ -110,6 +114,9 @@ impl MonitoringModule for Dns {
                                             .split_whitespace();
 
                         for dns_server in dns_servers {
+                            if !string_validation::is_ip_address(dns_server) {
+                                continue;
+                            }
                             let mut datapoint = DataPoint::label(dns_server);
                             datapoint.description = String::from("systemd-resolved");
                             result.multivalue.push(datapoint);

@@ -61,9 +61,17 @@ impl MonitoringModule for Kernel {
         }
 
         let message = response.message.trim();
-        match message.split_once(' ') {
-            Some((version, arch)) => Ok(DataPoint::new(format!("{} ({})", version, arch.trim()))),
-            None => Ok(DataPoint::new(message.to_string())),
+        if message.is_empty() || message.len() > 128 || message.chars().any(|character| character.is_control()) {
+            return Err(String::from("Invalid kernel response"));
+        }
+
+        let mut parts = message.split_whitespace();
+        let Some(version) = parts.next() else {
+            return Err(String::from("Invalid kernel response"));
+        };
+        match parts.next() {
+            Some(arch) => Ok(DataPoint::new(format!("{} ({})", version, arch))),
+            None => Ok(DataPoint::new(version.to_string())),
         }
     }
 }

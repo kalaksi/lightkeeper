@@ -5,7 +5,6 @@
 
 
 use std::collections::HashMap;
-use crate::enums::criticality::Criticality;
 use crate::error::LkError;
 use crate::module::connection::ResponseMessage;
 use crate::module::platform_info;
@@ -74,6 +73,6 @@ impl MonitoringModule for Uptime {
             }
         }
 
-        Ok(DataPoint::value_with_level(response.message, Criticality::Critical))
+        Err(String::from("Unsupported platform"))
     }
 }
