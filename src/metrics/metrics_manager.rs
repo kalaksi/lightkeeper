@@ -164,9 +164,19 @@ impl MetricsManager {
                     return Ok(true);
                 }
                 let version = std::fs::read_to_string(&version_file_path)?;
-                Ok(version.trim() != "dev" && version.trim() != LMSERVER_VERSION)
+                let version = version.trim();
+                Ok(version != LMSERVER_VERSION && !(cfg!(debug_assertions) && version == "dev"))
             }
         }
+    }
+
+    fn verify_installed_lmserver(lmserver_path: &Path) -> Result<(), LkError> {
+        if cfg!(debug_assertions) {
+            return Ok(());
+        }
+        let signature_path = lmserver_path.with_extension("sig");
+        let sign_cert = include_bytes!("../../certs/sign.crt");
+        verify_signature(lmserver_path, &signature_path, sign_cert).map_err(LkError::from)
     }
 
     fn download_and_verify() -> Result<(), LkError> {
@@ -242,6 +252,7 @@ impl MetricsManager {
         }
 
         if !socket_path.exists() {
+            Self::verify_installed_lmserver(&lmserver_path)?;
             // Start Light Metrics Server process. Failure is not critical, but charts will be unavailable.
             // Logs are printed to stderr by default. With flatpak, access is further restricted.
             let is_flatpak = std::env::var("FLATPAK_ID").is_ok();
@@ -470,7 +481,8 @@ impl MetricsManager {
                 }
                 else {
                     let version = std::fs::read_to_string(&version_file_path)?;
-                    if version.trim() != "dev" && version.trim() != LMSERVER_VERSION {
+                    let version = version.trim();
+                    if version != LMSERVER_VERSION && !(cfg!(debug_assertions) && version == "dev") {
                         log::debug!("New version of Light Metrics Server available");
                         true
                     }
