@@ -86,7 +86,7 @@ impl CoreRuntime {
         let mut core = crate::initialize_core(main_config, hosts_config, module_factory, secret_store.clone())?;
 
         if main_config.preferences.refresh_hosts_on_start {
-            let host_ids = core.monitor_manager.refresh_platform_info_all();
+            let host_ids = core.monitor_manager.refresh_platform_info_all("core");
             log::info!("Initialized {} host(s)", host_ids.len());
         }
 

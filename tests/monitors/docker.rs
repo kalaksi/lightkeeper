@@ -419,7 +419,7 @@ r#"[{
     let extension_id = docker::ImageUpdates::get_metadata().module_spec.id.clone();
     let host_id = TEST_HOST_ID.to_string();
 
-    let invocation_ids = harness.monitor_manager.refresh_monitors_by_id(&host_id, &parent_id);
+    let invocation_ids = harness.monitor_manager.refresh_monitors_by_id("test", &host_id, &parent_id);
     assert_eq!(invocation_ids.len(), 1);
     harness.wait_for_completion();
     std::thread::sleep(std::time::Duration::from_millis(1000));
@@ -438,7 +438,7 @@ r#"[{
         "sha256:remotedigest",
         0,
     );
-    let invocation_ids = harness.monitor_manager.refresh_monitors_by_id(&host_id, &extension_id);
+    let invocation_ids = harness.monitor_manager.refresh_monitors_by_id("test", &host_id, &extension_id);
     assert_eq!(invocation_ids.len(), 1);
     harness.wait_for_completion();
     std::thread::sleep(std::time::Duration::from_millis(1000));
@@ -456,7 +456,7 @@ r#"[{
         0,
     );
     let allowed = BTreeSet::from([parent_id.clone(), extension_id.clone()]);
-    let invocation_ids = harness.monitor_manager.refresh_monitors_filtered(TEST_HOST_ID, Some(&allowed));
+    let invocation_ids = harness.monitor_manager.refresh_monitors_filtered("test", TEST_HOST_ID, Some(&allowed));
     assert_eq!(invocation_ids.len(), 1);
     harness.wait_for_completion();
     std::thread::sleep(std::time::Duration::from_millis(1000));
@@ -478,7 +478,7 @@ r#"[{
         0,
     );
     let allowed = BTreeSet::from([extension_id.clone()]);
-    let invocation_ids = harness.monitor_manager.refresh_monitors_filtered(TEST_HOST_ID, Some(&allowed));
+    let invocation_ids = harness.monitor_manager.refresh_monitors_filtered("test", TEST_HOST_ID, Some(&allowed));
     assert_eq!(invocation_ids.len(), 1);
     harness.wait_for_completion();
     std::thread::sleep(std::time::Duration::from_millis(1000));

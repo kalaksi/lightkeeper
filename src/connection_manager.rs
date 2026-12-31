@@ -257,6 +257,7 @@ impl ConnectionManager {
                 }
 
                 if let RequestType::Interrupt { invocation_id } = request.request_type {
+                    log::debug!("[{}][{}] Interrupting", request.client_label, invocation_id);
                     interrupt_pending.lock().unwrap().push(invocation_id);
                     if let Err(error) = request.response_sender.send(RequestResponse::new_empty(&request)) {
                         log::error!("Failed to send response: {}", error);
@@ -329,7 +330,7 @@ impl ConnectionManager {
                     // Key verifications have to be done before anything else.
                     match request.request_type {
                         RequestType::KeyVerification { ref key_id } => {
-                            log::debug!("[{}] Verifying host key", request.host.name);
+                            log::debug!("[{}][{}] Verifying host key", request.client_label, request.host.name);
 
                             if let Err(error) = connector.verify_host_key(&request.host.get_address(), &key_id) {
                                 let response = RequestResponse::new(
@@ -371,10 +372,10 @@ impl ConnectionManager {
                             }
                         },
                         RequestType::Download { remote_file_path: file_path } =>
-                            vec![Self::process_download(&request.host, &connector, &file_path)],
+                            vec![Self::process_download(&request, &connector, &file_path)],
                         RequestType::Upload { metadata: _, local_file_path, remote_hash, force } => {
                             vec![Self::process_upload(
-                                &request.host, &connector, &local_file_path, &remote_hash, *force,
+                                &request, &connector, &local_file_path, &remote_hash, *force,
                             )]
                         },
                         _ => {
@@ -406,7 +407,8 @@ impl ConnectionManager {
                 continue;
             }
 
-            log::debug!("[{}][{}] Command: {}", request.host.name, request.source_id, request_message);
+            log::debug!("[{}][{}][{}][{}] Command: {}",
+                        request.client_label, request.host.name, request.invocation_id, request.source_id, request_message);
             let response_result = if expect_disconnect {
                 connector.send_message_expect_disconnect(request_message)
             }
@@ -448,7 +450,8 @@ impl ConnectionManager {
         interrupt_pending: &Arc<Mutex<Vec<u64>>>,
     ) -> Result<ResponseMessage, LkError> {
 
-        log::debug!("[{}][{}] Command: {}", request.host.name, request.source_id, request_message);
+        log::debug!("[{}][{}][{}][{}] Command: {}",
+                    request.client_label, request.host.name, request.invocation_id, request.source_id, request_message);
         let mut response_message_result = connector.send_message_partial(request_message, request.invocation_id);
 
         // Full message without last incomplete line.
@@ -540,8 +543,10 @@ impl ConnectionManager {
         }
     }
 
-    fn process_download(host: &Host, connector: &Connector, file_path: &str) -> Result<ResponseMessage, LkError> {
-        log::debug!("[{}] Downloading file: {}", host.name, file_path);
+    fn process_download(request: &ConnectorRequest, connector: &Connector, file_path: &str) -> Result<ResponseMessage, LkError> {
+        let host = &request.host;
+        log::debug!("[{}][{}][{}][{}] Downloading file: {}",
+                    request.client_label, host.name, request.invocation_id, request.source_id, file_path);
         if host.should_use_sudo() {
             Self::download_file_with_sudo(host, connector, file_path)
         } else {
@@ -557,10 +562,12 @@ impl ConnectionManager {
         }
     }
 
-    fn process_upload(host: &Host, connector: &Connector, local_file_path: &str, remote_hash: &str, force: bool)
+    fn process_upload(request: &ConnectorRequest, connector: &Connector, local_file_path: &str, remote_hash: &str, force: bool)
         -> Result<ResponseMessage, LkError>
     {
-        log::debug!("[{}] Uploading file: {}", host.name, local_file_path);
+        let host = &request.host;
+        log::debug!("[{}][{}][{}][{}] Uploading file: {}",
+                    request.client_label, host.name, request.invocation_id, request.source_id, local_file_path);
         match file_handler::read_file(local_file_path) {
             Ok((metadata, contents)) => {
                 if !force {

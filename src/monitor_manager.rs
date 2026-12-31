@@ -180,7 +180,7 @@ impl MonitorManager {
 
     /// Intended to be run only once in the beginning when possibly refreshing all host data.
     /// Returns list of host IDs that were refreshed.
-    pub fn refresh_platform_info_all(&mut self) -> Vec<String> {
+    pub fn refresh_platform_info_all(&mut self, client_label: &str) -> Vec<String> {
         let Ok(monitors) = self.monitors.lock() else {
             self.send_state_update(StateUpdateMessage::fatal_error());
             return Vec::new();
@@ -190,14 +190,14 @@ impl MonitorManager {
         drop(monitors);
 
         for host_id in host_ids.iter() {
-            self.refresh_platform_info(host_id);
+            self.refresh_platform_info(client_label, host_id);
         }
 
         host_ids
     }
 
     /// Refreshes platform info and such in preparation for actual monitor refresh.
-    pub fn refresh_platform_info(&mut self, host_id: &str) {
+    pub fn refresh_platform_info(&mut self, client_label: &str, host_id: &str) {
         let Ok(monitors) = self.monitors.lock() else {
             self.send_state_update(StateUpdateMessage::fatal_error());
             return;
@@ -218,6 +218,7 @@ impl MonitorManager {
 
         let platform_info_providers = self.platform_info_providers.lock().unwrap();
         Self::_refresh_platform_info(
+            client_label,
             host,
             host_monitors,
             &platform_info_providers,
@@ -248,7 +249,7 @@ impl MonitorManager {
         categories
     }
 
-    pub fn refresh_certificate_monitors(&mut self) -> Vec<u64> {
+    pub fn refresh_certificate_monitors(&mut self, client_label: &str) -> Vec<u64> {
         let Ok(monitors) = self.monitors.lock() else {
             self.send_state_update(StateUpdateMessage::fatal_error());
             return Vec::new();
@@ -259,17 +260,18 @@ impl MonitorManager {
             log::error!("Host '{}' not found", CERT_MONITOR_HOST_ID);
             return Vec::new();
         };
-        self.refresh_monitors(cert_monitor_host, certificate_monitors)
+        self.refresh_monitors(client_label, cert_monitor_host, certificate_monitors)
     }
 
     /// Returns the invocation IDs of the refresh operations.
-    pub fn refresh_monitors_of_category(&mut self, host_id: &str, category: &str) -> Vec<u64> {
-        self.refresh_monitors_of_category_filtered(host_id, category, None)
+    pub fn refresh_monitors_of_category(&mut self, client_label: &str, host_id: &str, category: &str) -> Vec<u64> {
+        self.refresh_monitors_of_category_filtered(client_label, host_id, category, None)
     }
 
     /// Like `refresh_monitors_of_category`, optionally limited to `allowed` monitor module ids.
     pub fn refresh_monitors_of_category_filtered(
         &mut self,
+        client_label: &str,
         host_id: &str,
         category: &str,
         allowed: Option<&BTreeSet<String>>,
@@ -298,12 +300,12 @@ impl MonitorManager {
             })
             .collect();
 
-        self.refresh_monitors(host, Self::include_refresh_dependencies(host_monitors, monitors_by_category, allowed))
+        self.refresh_monitors(client_label, host, Self::include_refresh_dependencies(host_monitors, monitors_by_category, allowed))
     }
 
     /// Refresh allowed host monitors together so extension modules receive their parent result.
     /// Returns the invocation IDs of the refresh operations.
-    pub fn refresh_monitors_filtered(&mut self, host_id: &str, allowed: Option<&BTreeSet<String>>) -> Vec<u64> {
+    pub fn refresh_monitors_filtered(&mut self, client_label: &str, host_id: &str, allowed: Option<&BTreeSet<String>>) -> Vec<u64> {
         let Some(host) = self.host_manager.borrow().try_get_host(host_id) else {
             log::error!("Host '{}' not found", host_id);
             return Vec::new();
@@ -327,18 +329,19 @@ impl MonitorManager {
             })
             .collect();
 
-        self.refresh_monitors(host, Self::include_refresh_dependencies(host_monitors, selected, allowed))
+        self.refresh_monitors(client_label, host, Self::include_refresh_dependencies(host_monitors, selected, allowed))
     }
 
     /// Refresh by monitor ID.
     /// Returns the invocation IDs of the refresh operations.
-    pub fn refresh_monitors_by_id(&mut self, host_id: &String, monitor_id: &String) -> Vec<u64> {
-        self.refresh_monitors_by_id_filtered(host_id, monitor_id, None)
+    pub fn refresh_monitors_by_id(&mut self, client_label: &str, host_id: &String, monitor_id: &String) -> Vec<u64> {
+        self.refresh_monitors_by_id_filtered(client_label, host_id, monitor_id, None)
     }
 
     /// Like `refresh_monitors_by_id`, optionally limited to `allowed` monitor module ids.
     pub fn refresh_monitors_by_id_filtered(
         &mut self,
+        client_label: &str,
         host_id: &String,
         monitor_id: &String,
         allowed: Option<&BTreeSet<String>>,
@@ -362,7 +365,7 @@ impl MonitorManager {
             .filter(|(_, monitor)| &monitor.get_module_spec().id == monitor_id)
             .collect();
 
-        self.refresh_monitors(host, Self::include_refresh_dependencies(host_monitors, monitor, allowed))
+        self.refresh_monitors(client_label, host, Self::include_refresh_dependencies(host_monitors, monitor, allowed))
     }
 
     /// Seconds until the next hosts / certificate timer triggers. 0 means due (or inactive).
@@ -493,6 +496,7 @@ impl MonitorManager {
 
                         if !host.platform.is_set() {
                             Self::_refresh_platform_info(
+                                "timer",
                                 host,
                                 host_monitors,
                                 &platform_info_providers,
@@ -504,6 +508,7 @@ impl MonitorManager {
                         }
                         else {
                             Self::_refresh_monitors(
+                                "timer",
                                 host,
                                 host_monitors.iter().collect(),
                                 &invocation_id_counter,
@@ -522,6 +527,7 @@ impl MonitorManager {
                         (get_host(CERT_MONITOR_HOST_ID), monitors.get(CERT_MONITOR_HOST_ID))
                     {
                         Self::_refresh_monitors(
+                            "timer",
                             host,
                             host_monitors.iter().collect(),
                             &invocation_id_counter,
@@ -627,8 +633,9 @@ impl MonitorManager {
         selected
     }
 
-    fn refresh_monitors(&self, host: Host, monitors: HashMap<&String, &Monitor>) -> Vec<u64> {
+    fn refresh_monitors(&self, client_label: &str, host: Host, monitors: HashMap<&String, &Monitor>) -> Vec<u64> {
         Self::_refresh_monitors(
+            client_label,
             host,
             monitors,
             &self.invocation_id_counter,
@@ -639,6 +646,7 @@ impl MonitorManager {
     }
 
     fn _refresh_platform_info(
+        client_label: &str,
         mut host: Host,
         host_monitors: &HashMap<String, Monitor>,
         platform_info_providers: &HashMap<String, Monitor>,
@@ -695,6 +703,7 @@ impl MonitorManager {
             if let Err(error) = request_sender.send(ConnectorRequest {
                 connector_spec: info_provider.get_connector_spec(),
                 source_id: info_provider.get_module_spec().id,
+                client_label: client_label.to_string(),
                 host: host.clone(),
                 invocation_id,
                 response_sender: response_sender.clone(),
@@ -714,6 +723,7 @@ impl MonitorManager {
     }
 
     fn _refresh_monitors(
+        client_label: &str,
         host: Host,
         monitors: HashMap<&String, &Monitor>,
         invocation_id_counter: &AtomicU64,
@@ -819,6 +829,7 @@ impl MonitorManager {
             if let Err(error) = request_sender.send(ConnectorRequest {
                 connector_spec: monitor.get_connector_spec(),
                 source_id: monitor.get_module_spec().id,
+                client_label: client_label.to_string(),
                 host: host.clone(),
                 invocation_id: current_invocation_id,
                 response_sender: response_sender.clone(),
@@ -1050,6 +1061,7 @@ impl MonitorManager {
                     if let Err(error) = request_sender.send(ConnectorRequest {
                         connector_spec: next_monitor.get_connector_spec(),
                         source_id: next_monitor.get_module_spec().id,
+                        client_label: response.client_label.clone(),
                         host: response.host.clone(),
                         invocation_id: response.invocation_id,
                         response_sender: response_sender.clone(),
@@ -1116,6 +1128,7 @@ impl MonitorManager {
                     if let Some(host) = refresh_host_after_platform_info {
                         if let Some(host_monitors) = monitors.get(&host.name) {
                             Self::_refresh_monitors(
+                                &response.client_label,
                                 host,
                                 host_monitors.iter().collect(),
                                 &invocation_id_counter,

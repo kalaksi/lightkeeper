@@ -232,14 +232,14 @@ impl MonitorTestHarness {
 
     fn refresh_monitors(&mut self) {
         for category in self.monitor_manager.get_all_host_categories(TEST_HOST_ID) {
-            let _invocation_ids = self.monitor_manager.refresh_monitors_of_category(TEST_HOST_ID, &category);
+            let _invocation_ids = self.monitor_manager.refresh_monitors_of_category("test", TEST_HOST_ID, &category);
         }
 
         self.wait_for_completion();
     }
 
     fn refresh_cert_monitors(&mut self) {
-        let _invocation_ids = self.monitor_manager.refresh_certificate_monitors();
+        let _invocation_ids = self.monitor_manager.refresh_certificate_monitors("test");
         self.wait_for_completion();
     }
 
@@ -401,7 +401,7 @@ impl CommandTestHarness {
     fn execute_command(&mut self, command_id: &str, parameters: Vec<String>) {
         let _invocation_id = self
             .command_manager
-            .execute(&TEST_HOST_ID, &command_id, &parameters)
+            .execute("test", &TEST_HOST_ID, &command_id, &parameters)
             .expect("execute");
 
         self.wait_for_completion();

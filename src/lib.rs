@@ -127,7 +127,7 @@ impl CoreComponents {
     }
 
     /// Refresh monitors related to a command.
-    pub fn refresh_monitors_for_command(&mut self, host_id: &str, command_id: &str) -> Vec<u64> {
+    pub fn refresh_monitors_for_command(&mut self, client_label: &str, host_id: &str, command_id: &str) -> Vec<u64> {
         let Some(command) = self
             .command_handler
             .get_command_for_host(&host_id.to_string(), &command_id.to_string())
@@ -137,16 +137,16 @@ impl CoreComponents {
 
         if command.display_options.parent_id.is_empty() {
             self.monitor_manager
-                .refresh_monitors_of_category(host_id, &command.display_options.category)
+                .refresh_monitors_of_category(client_label, host_id, &command.display_options.category)
         }
         else {
             self.monitor_manager
-                .refresh_monitors_by_id(&host_id.to_string(), &command.display_options.parent_id)
+                .refresh_monitors_by_id(client_label, &host_id.to_string(), &command.display_options.parent_id)
         }
     }
 
     /// After a finished command, refresh related monitors so every client sees the same host state.
-    pub fn refresh_monitors_after_command(&mut self, invocation_id: u64, host_id: &str, result: &CommandResult) {
+    pub fn refresh_monitors_after_command(&mut self, client_label: &str, invocation_id: u64, host_id: &str, result: &CommandResult) {
         if invocation_id == 0 || result.progress < 100 {
             return;
         }
@@ -165,7 +165,7 @@ impl CoreComponents {
             && !command.display_options.category.starts_with('_');
 
         if refresh_related_monitors {
-            let _invocation_ids = self.refresh_monitors_for_command(host_id, &result.command_id);
+            let _invocation_ids = self.refresh_monitors_for_command(client_label, host_id, &result.command_id);
         }
     }
 

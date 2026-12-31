@@ -61,7 +61,7 @@ PRETTY_NAME="Debian GNU/Linux 12 (bookworm)"
     let mut harness = MonitorTestHarness::new(hosts_config, module_factory);
 
     // Manually trigger platform info refresh
-    harness.monitor_manager.refresh_platform_info(TEST_HOST_ID);
+    harness.monitor_manager.refresh_platform_info("test", TEST_HOST_ID);
     
     // Wait for platform info to be set by polling with timeout
     let mut attempts = 0;
@@ -129,7 +129,7 @@ PRETTY_NAME="Ubuntu 22.04 LTS"
     let mut harness = MonitorTestHarness::new(hosts_config, module_factory);
     
     // Manually trigger platform info refresh for all hosts
-    harness.monitor_manager.refresh_platform_info_all();
+    harness.monitor_manager.refresh_platform_info_all("test");
     
     // Wait for platform info to be set by polling with timeout
     let mut attempts = 0;

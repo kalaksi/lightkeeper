@@ -43,7 +43,7 @@ impl CommandBackend for LocalCommandBackend {
     fn refresh_host_monitors(&mut self, host_id: &str) {
         let mut core = self.core.borrow_mut();
         for category in core.monitor_manager.get_all_host_categories(host_id) {
-            let _invocation_ids = core.monitor_manager.refresh_monitors_of_category(host_id, &category);
+            let _invocation_ids = core.monitor_manager.refresh_monitors_of_category("local", host_id, &category);
         }
     }
 
@@ -72,30 +72,30 @@ impl CommandBackend for LocalCommandBackend {
     }
 
     fn execute_command(&mut self, host_id: &str, command_id: &str, parameters: &[String]) -> Result<u64, LkError> {
-        self.core.borrow_mut().command_handler.execute(host_id, command_id, parameters)
+        self.core.borrow_mut().command_handler.execute("local", host_id, command_id, parameters)
     }
 
     fn interrupt_invocation(&self, invocation_id: u64) {
-        self.core.borrow().command_handler.interrupt_invocation(invocation_id);
+        self.core.borrow().command_handler.interrupt_invocation("local", invocation_id);
     }
 
     fn verify_host_key(&self, host_id: &str, connector_id: &str, key_id: &str) {
         self.core
             .borrow()
             .command_handler
-            .verify_host_key(&host_id.to_string(), &connector_id.to_string(), &key_id.to_string());
+            .verify_host_key("local", &host_id.to_string(), &connector_id.to_string(), &key_id.to_string());
     }
 
     fn initialize_host(&mut self, host_id: &str) {
-        self.core.borrow_mut().monitor_manager.refresh_platform_info(host_id);
+        self.core.borrow_mut().monitor_manager.refresh_platform_info("local", host_id);
     }
 
     fn initialize_hosts(&mut self) -> Result<Vec<String>, LkError> {
-        Ok(self.core.borrow_mut().monitor_manager.refresh_platform_info_all())
+        Ok(self.core.borrow_mut().monitor_manager.refresh_platform_info_all("local"))
     }
 
     fn refresh_monitors_for_command(&mut self, host_id: &str, command_id: &str) -> Result<Vec<u64>, LkError> {
-        Ok(self.core.borrow_mut().refresh_monitors_for_command(host_id, command_id))
+        Ok(self.core.borrow_mut().refresh_monitors_for_command("local", host_id, command_id))
     }
 
     fn refresh_monitors_of_category(&mut self, host_id: &str, category: &str) -> Result<Vec<u64>, LkError> {
@@ -103,11 +103,11 @@ impl CommandBackend for LocalCommandBackend {
             .core
             .borrow_mut()
             .monitor_manager
-            .refresh_monitors_of_category(host_id, category))
+            .refresh_monitors_of_category("local", host_id, category))
     }
 
     fn refresh_certificate_monitors(&mut self) -> Result<Vec<u64>, LkError> {
-        Ok(self.core.borrow_mut().monitor_manager.refresh_certificate_monitors())
+        Ok(self.core.borrow_mut().monitor_manager.refresh_certificate_monitors("local"))
     }
 
     fn resolve_text_editor_path(&mut self, host_id: &str, command_id: &str, parameters: &[String]) -> Result<Option<String>, LkError> {
@@ -121,6 +121,7 @@ impl CommandBackend for LocalCommandBackend {
 
     fn download_editable_file(&mut self, host_id: &str, command_id: &str, remote_file_path: &str) -> Result<(u64, String), LkError> {
         self.core.borrow_mut().command_handler.download_editable_file(
+            "local",
             &host_id.to_string(),
             &command_id.to_string(),
             &remote_file_path.to_string(),
@@ -129,6 +130,7 @@ impl CommandBackend for LocalCommandBackend {
 
     fn upload_file(&mut self, host_id: &str, command_id: &str, local_file_path: &str, force: bool) -> Result<u64, LkError> {
         self.core.borrow_mut().command_handler.upload_file(
+            "local",
             &host_id.to_string(),
             &command_id.to_string(),
             &local_file_path.to_string(),
@@ -146,7 +148,7 @@ impl CommandBackend for LocalCommandBackend {
         let mut core = self.core.borrow_mut();
         let path = core.command_handler.cache_file_path_for_remote(host_id, remote_file_path)?;
         core.command_handler
-            .upload_file(&host_id.to_string(), &command_id.to_string(), &path, force)
+            .upload_file("local", &host_id.to_string(), &command_id.to_string(), &path, force)
     }
 
     fn write_cached_file(&mut self, host_id: &str, remote_file_path: &str, new_contents: Vec<u8>) -> Result<(), LkError> {
@@ -206,6 +208,7 @@ impl LocalBackendApi for LocalCommandBackend {
 
     fn open_external_text_editor(&self, host_id: &str, command_id: &str, local_file_path: &str) -> Result<(), LkError> {
         self.core.borrow().command_handler.open_external_text_editor(
+            "local",
             &host_id.to_string(),
             &command_id.to_string(),
             &local_file_path.to_string(),

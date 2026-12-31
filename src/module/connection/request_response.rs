@@ -17,6 +17,8 @@ use crate::module::monitoring::DataPoint;
 pub struct ConnectorRequest {
     pub connector_spec: Option<ModuleSpecification>,
     pub source_id: String,
+    /// Who initiated the request, e.g. "mcp:3", "local" or "timer". Used for logging.
+    pub client_label: String,
     pub host: Host,
     pub invocation_id: u64,
     pub request_type: RequestType,
@@ -29,6 +31,7 @@ impl ConnectorRequest {
         ConnectorRequest {
             connector_spec: None,
             source_id: String::new(),
+            client_label: String::new(),
             host: Host::default(),
             invocation_id: 0,
             request_type: RequestType::Exit,
@@ -83,6 +86,7 @@ pub enum RequestType {
 #[derive(Clone, Default)]
 pub struct RequestResponse {
     pub source_id: String,
+    pub client_label: String,
     pub host: Host,
     pub invocation_id: u64,
     pub request_type: RequestType,
@@ -94,6 +98,7 @@ impl RequestResponse {
     pub fn new(request: &ConnectorRequest, responses: Vec<Result<ResponseMessage, LkError>>) -> RequestResponse {
         RequestResponse {
             source_id: request.source_id.clone(),
+            client_label: request.client_label.clone(),
             host: request.host.clone(),
             invocation_id: request.invocation_id.clone(),
             responses: responses,
@@ -105,6 +110,7 @@ impl RequestResponse {
     pub fn new_empty(request: &ConnectorRequest) -> RequestResponse {
         RequestResponse {
             source_id: request.source_id.clone(),
+            client_label: request.client_label.clone(),
             host: request.host.clone(),
             invocation_id: request.invocation_id.clone(),
             request_type: request.request_type.clone(),
@@ -115,6 +121,7 @@ impl RequestResponse {
     pub fn new_error(request: &ConnectorRequest, error: LkError) -> RequestResponse {
         RequestResponse {
             source_id: request.source_id.clone(),
+            client_label: request.client_label.clone(),
             host: request.host.clone(),
             invocation_id: request.invocation_id.clone(),
             request_type: request.request_type.clone(),

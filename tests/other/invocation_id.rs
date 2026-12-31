@@ -65,17 +65,17 @@ fn invocation_ids_are_globally_unique() {
     let command_id = systemd::service::Start::get_metadata().module_spec.id.clone();
     ids.push(
         command_handler
-            .execute(TEST_HOST_ID, &command_id, &["test-service.service".to_string()])
+            .execute("test", TEST_HOST_ID, &command_id, &["test-service.service".to_string()])
             .expect("execute"),
     );
     ids.push(
         command_handler
-            .execute(TEST_HOST_ID, &command_id, &["other.service".to_string()])
+            .execute("test", TEST_HOST_ID, &command_id, &["other.service".to_string()])
             .expect("execute"),
     );
     ids.push(
         command_handler
-            .execute(TEST_HOST_ID, &command_id, &["third.service".to_string()])
+            .execute("test", TEST_HOST_ID, &command_id, &["third.service".to_string()])
             .expect("execute"),
     );
 
@@ -83,7 +83,7 @@ fn invocation_ids_are_globally_unique() {
         ids.extend(
             harness
                 .monitor_manager
-                .refresh_monitors_of_category(TEST_HOST_ID, &category),
+                .refresh_monitors_of_category("test", TEST_HOST_ID, &category),
         );
     }
 

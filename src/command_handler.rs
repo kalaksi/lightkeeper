@@ -195,7 +195,7 @@ impl CommandHandler {
         command_collection.entry(module_spec.id).or_insert(command);
     }
 
-    pub fn execute(&mut self, host_id: &str, command_id: &str, parameters: &[String]) -> Result<u64, LkError> {
+    pub fn execute(&mut self, client_label: &str, host_id: &str, command_id: &str, parameters: &[String]) -> Result<u64, LkError> {
         let commands = self.commands.lock().map_err(|error| {
             self.send_state_update(StateUpdateMessage::fatal_error());
             LkError::from(error)
@@ -268,6 +268,7 @@ impl CommandHandler {
         self.send_connector_request(ConnectorRequest {
             connector_spec: command.get_connector_spec(),
             source_id: command.get_module_spec().id,
+            client_label: client_label.to_string(),
             host: host.clone(),
             invocation_id,
             request_type: request_type,
@@ -290,6 +291,7 @@ impl CommandHandler {
 
     pub fn download_editable_file(
         &mut self,
+        client_label: &str,
         host_id: &String,
         command_id: &String,
         remote_file_path: &String,
@@ -328,6 +330,7 @@ impl CommandHandler {
         self.send_connector_request(ConnectorRequest {
             connector_spec: command.get_connector_spec(),
             source_id: command.get_module_spec().id,
+            client_label: client_label.to_string(),
             host: host.clone(),
             invocation_id,
             response_sender: self.new_response_sender(),
@@ -339,7 +342,7 @@ impl CommandHandler {
         Ok((invocation_id, local_file_path))
     }
 
-    pub fn upload_file(&mut self, host_id: &String, command_id: &String, local_path: &String, force: bool)
+    pub fn upload_file(&mut self, client_label: &str, host_id: &String, command_id: &String, local_path: &String, force: bool)
         -> Result<u64, LkError>
     {
         let commands = self.commands.lock().map_err(|error| {
@@ -377,6 +380,7 @@ impl CommandHandler {
                     self.send_connector_request(ConnectorRequest {
                         connector_spec: command.get_connector_spec(),
                         source_id: command.get_module_spec().id,
+                        client_label: client_label.to_string(),
                         host: host.clone(),
                         invocation_id,
                         response_sender: self.new_response_sender(),
@@ -405,7 +409,7 @@ impl CommandHandler {
         }
     }
 
-    pub fn verify_host_key(&self, host_id: &String, connector_id: &String, key_id: &String) {
+    pub fn verify_host_key(&self, client_label: &str, host_id: &String, connector_id: &String, key_id: &String) {
         let Some(host) = self.host_manager.borrow().try_get_host(host_id) else {
             log::error!("Host '{}' not found", host_id);
             return;
@@ -416,6 +420,7 @@ impl CommandHandler {
         self.send_connector_request(ConnectorRequest {
             connector_spec: Some(module_spec),
             source_id: String::new(),
+            client_label: client_label.to_string(),
             host: host.clone(),
             invocation_id: 0,
             response_sender: self.new_response_sender(),
@@ -579,7 +584,7 @@ impl CommandHandler {
     }
 
     /// Launches external text editor for an already downloaded file and uploads the file after the editor exits.
-    pub fn open_external_text_editor(&self, host_id: &String, command_id: &String, local_file_path: &String) {
+    pub fn open_external_text_editor(&self, client_label: &str, host_id: &String, command_id: &String, local_file_path: &String) {
         let Ok(commands) = self.commands.lock() else {
             self.send_state_update(StateUpdateMessage::fatal_error());
             return;
@@ -598,6 +603,7 @@ impl CommandHandler {
         let local_file_path = local_file_path.clone();
         let connector_spec = command.get_connector_spec();
         let source_id = command.get_module_spec().id;
+        let client_label = client_label.to_string();
         let request_sender = self.request_sender.clone().unwrap();
         let response_sender = self.new_response_sender();
         let invocation_id = self.next_invocation_id();
@@ -630,6 +636,7 @@ impl CommandHandler {
             let request = ConnectorRequest {
                 connector_spec,
                 source_id,
+                client_label,
                 host,
                 invocation_id,
                 response_sender,
@@ -1046,10 +1053,11 @@ impl CommandHandler {
         Ok((address, ssh, agent_public_key_path_value, identity_agent))
     }
 
-    pub fn interrupt_invocation(&self, invocation_id: u64) {
+    pub fn interrupt_invocation(&self, client_label: &str, invocation_id: u64) {
         self.send_connector_request(ConnectorRequest {
             connector_spec: None,
             source_id: String::new(),
+            client_label: client_label.to_string(),
             host: Host::default(),
             invocation_id,
             request_type: RequestType::Interrupt { invocation_id },

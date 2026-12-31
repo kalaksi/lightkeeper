@@ -208,7 +208,7 @@ impl LkBackend {
                 backend.hosts.borrow_mut().process_update(new_data);
                 if let Some((invocation_id, host_id, result)) = command_refresh {
                     if let Some(core) = &backend.core {
-                        core.borrow_mut().refresh_monitors_after_command(invocation_id, &host_id, &result);
+                        core.borrow_mut().refresh_monitors_after_command("local", invocation_id, &host_id, &result);
                     }
                 }
             }

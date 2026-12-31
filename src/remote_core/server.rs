@@ -473,7 +473,12 @@ fn dispatch_command_result_update(
     }
 
     if let Some((invocation_id, host_id, result)) = finished_command {
-        runtime.core.refresh_monitors_after_command(invocation_id, &host_id, &result);
+        let client_label = registry
+            .invocation_ownership
+            .get(&invocation_id)
+            .and_then(|client_id| registry.get(*client_id).map(|registered| format!("{}:{client_id}", registered.role.as_str())))
+            .unwrap_or_else(|| "core".to_string());
+        runtime.core.refresh_monitors_after_command(&client_label, invocation_id, &host_id, &result);
     }
 
     Ok(())
@@ -505,7 +510,7 @@ fn run_registry_event_loop(
                 }
             }
             RuntimeEvent::ClientReadError { client_id, message } => {
-                // Reset after Disconnect is expected when the client closes with unread updates.
+                // Reset after Disconnect is expected when the client_label closes with unread updates.
                 if registry.remove(client_id).is_some() {
                     return Err(LkError::other(format!("Client {client_id} read failed: {message}")));
                 }
@@ -565,14 +570,18 @@ fn handle_one_client_message(
 ) -> Result<bool, LkError> {
     let (writable, role) = (registered.writable, registered.role);
     let session = &mut registered.session;
+    let client_label = format!("{}:{client_id}", role.as_str());
     let mut authorized = authorize(runtime, role, client_id, writable, &registry.invocation_ownership, &message);
-    if authorized.is_ok() && role == SessionRole::Mcp && mcp_rate_limited(&mut registered.recent_actions, &message) {
+    let rate_limited = authorized.is_ok() && role == SessionRole::Mcp && mcp_rate_limited(&mut registered.recent_actions, &message);
+    if rate_limited {
         authorized = Err(AuthorizeDenial {
             code: RemoteErrorCode::InvalidRequest,
             detail: "too many execute or refresh requests, try again later".to_string(),
         });
     }
     if let Err(denial) = authorized {
+        let level = if rate_limited { log::Level::Debug } else { log::Level::Warn };
+        log::log!(level, "[{client_label}] Rejected: {}", denial.detail);
         if let Some(request_id) = client_message_request_id(&message) {
             session.send_request_error(request_id, denial.code, denial.detail)?;
         }
@@ -592,12 +601,13 @@ fn handle_one_client_message(
             host_id,
             command_id,
             parameters,
-        } => match runtime.core.command_handler.execute(&host_id, &command_id, &parameters) {
+        } => match runtime.core.command_handler.execute(&client_label, &host_id, &command_id, &parameters) {
             Ok(invocation_id) => {
                 note_owned(&mut registry.invocation_ownership, client_id, [invocation_id]);
                 session.send_message(&ServerMessage::ExecuteCommand { request_id, invocation_id })?;
             }
             Err(error) => {
+                log::debug!("[{client_label}][{host_id}][{command_id}] Failed: {error}");
                 session.send_request_error(request_id, RemoteErrorCode::Internal, error.to_string())?;
             }
         },
@@ -641,13 +651,13 @@ fn handle_one_client_message(
             connector_id,
             key_id,
         } => {
-            runtime.core.command_handler.verify_host_key(&host_id, &connector_id, &key_id);
+            runtime.core.command_handler.verify_host_key(&client_label, &host_id, &connector_id, &key_id);
             session.send_message(&ServerMessage::Ack { request_id })?;
         }
         ClientMessage::InterruptInvocation { request_id, invocation_id } => {
             // Intentional: any GUI may interrupt any invocation, including another GUI or MCP session.
             // MCP may only interrupt its own (checked in authorize).
-            runtime.core.command_handler.interrupt_invocation(invocation_id);
+            runtime.core.command_handler.interrupt_invocation(&client_label, invocation_id);
             session.send_message(&ServerMessage::Ack { request_id })?;
         }
         ClientMessage::RefreshHostMonitors { request_id, host_id } => {
@@ -657,11 +667,13 @@ fn handle_one_client_message(
                     .mcp_effective_for_host(&host_id)
                     .map(|effective| effective.monitors.clone())
                     .unwrap_or_default();
-                invocation_ids = runtime.core.monitor_manager.refresh_monitors_filtered(&host_id, Some(&allowed));
+                invocation_ids = runtime.core.monitor_manager.refresh_monitors_filtered(&client_label, &host_id, Some(&allowed));
             }
             else {
                 for category in runtime.core.monitor_manager.get_all_host_categories(&host_id) {
-                    invocation_ids.extend(runtime.core.monitor_manager.refresh_monitors_of_category(&host_id, &category));
+                    invocation_ids.extend(
+                        runtime.core.monitor_manager.refresh_monitors_of_category(&client_label, &host_id, &category),
+                    );
                 }
             }
             note_owned(&mut registry.invocation_ownership, client_id, invocation_ids.iter().copied());
@@ -674,20 +686,20 @@ fn handle_one_client_message(
             }
         }
         ClientMessage::RefreshPlatformInfo { request_id, host_id } => {
-            runtime.core.monitor_manager.refresh_platform_info(&host_id);
+            runtime.core.monitor_manager.refresh_platform_info(&client_label, &host_id);
             session.send_message(&ServerMessage::Ack { request_id })?;
         }
         ClientMessage::RefreshPlatformInfoAll { request_id } => {
             let host_ids = if role == SessionRole::Mcp {
                 let mut refreshed = Vec::new();
                 for host_id in runtime.mcp_exposed_host_ids() {
-                    runtime.core.monitor_manager.refresh_platform_info(&host_id);
+                    runtime.core.monitor_manager.refresh_platform_info(&client_label, &host_id);
                     refreshed.push(host_id);
                 }
                 refreshed
             }
             else {
-                runtime.core.monitor_manager.refresh_platform_info_all()
+                runtime.core.monitor_manager.refresh_platform_info_all(&client_label)
             };
             session.send_message(&ServerMessage::InitializeHostsResult { request_id, host_ids })?;
         }
@@ -703,6 +715,7 @@ fn handle_one_client_message(
                 Some(command) => {
                     if command.display_options.parent_id.is_empty() {
                         runtime.core.monitor_manager.refresh_monitors_of_category_filtered(
+                            &client_label,
                             &host_id,
                             &command.display_options.category,
                             allowed_monitors.as_ref(),
@@ -714,6 +727,7 @@ fn handle_one_client_message(
                         .unwrap_or(true)
                     {
                         runtime.core.monitor_manager.refresh_monitors_by_id_filtered(
+                            &client_label,
                             &host_id,
                             &command.display_options.parent_id,
                             allowed_monitors.as_ref(),
@@ -738,12 +752,12 @@ fn handle_one_client_message(
                 runtime
                     .core
                     .monitor_manager
-                    .refresh_monitors_of_category_filtered(&host_id, &category, allowed_monitors.as_ref());
+                    .refresh_monitors_of_category_filtered(&client_label, &host_id, &category, allowed_monitors.as_ref());
             note_owned(&mut registry.invocation_ownership, client_id, invocation_ids.iter().copied());
             session.send_message(&ServerMessage::RefreshInvocationIds { request_id, invocation_ids })?;
         }
         ClientMessage::RefreshCertificateMonitors { request_id } => {
-            let invocation_ids = runtime.core.monitor_manager.refresh_certificate_monitors();
+            let invocation_ids = runtime.core.monitor_manager.refresh_certificate_monitors(&client_label);
             note_owned(&mut registry.invocation_ownership, client_id, invocation_ids.iter().copied());
             session.send_message(&ServerMessage::RefreshInvocationIds { request_id, invocation_ids })?;
         }
@@ -770,7 +784,7 @@ fn handle_one_client_message(
             match runtime
                 .core
                 .command_handler
-                .download_editable_file(&host_id, &command_id, &remote_file_path)
+                .download_editable_file(&client_label, &host_id, &command_id, &remote_file_path)
             {
                 Ok((invocation_id, _)) => {
                     note_owned(&mut registry.invocation_ownership, client_id, [invocation_id]);
@@ -846,7 +860,7 @@ fn handle_one_client_message(
                 .core
                 .command_handler
                 .cache_file_path_for_remote(&host_id, &remote_file_path)
-                .and_then(|path| runtime.core.command_handler.upload_file(&host_id, &command_id, &path, force))
+                .and_then(|path| runtime.core.command_handler.upload_file(&client_label, &host_id, &command_id, &path, force))
             {
                 Ok(invocation_id) => {
                     note_owned(&mut registry.invocation_ownership, client_id, [invocation_id]);
