@@ -320,6 +320,7 @@ fn admit_connected_client(
         })?;
     }
 
+    let origin = socket::read_peer_identity(&stream).log_suffix();
     let client_id = registry.insert(RegisteredSession {
         session,
         shutdown_stream,
@@ -327,9 +328,23 @@ fn admit_connected_client(
         negotiated_version,
         role,
         recent_actions: VecDeque::new(),
+        origin,
     });
+    if let Some(registered) = registry.get(client_id) {
+        log_client_session("connected", client_id, role, &registered.origin);
+    }
     thread::spawn(move || client_read_loop(stream, client_id, event_tx));
     Ok(client_id)
+}
+
+fn log_client_session(action: &str, client_id: u64, role: SessionRole, origin: &str) {
+    let client_label = format!("{}:{client_id}", role.as_str());
+    if origin.is_empty() {
+        log::info!("Client {client_label} {action}");
+    }
+    else {
+        log::info!("Client {client_label} {action} ({origin})");
+    }
 }
 
 fn client_read_loop(mut stream: UnixStream, client_id: u64, event_tx: mpsc::Sender<RuntimeEvent>) {
@@ -504,14 +519,17 @@ fn run_registry_event_loop(
                 dispatch_update(runtime, registry, update)?;
             }
             RuntimeEvent::ClientDisconnected { client_id } => {
-                registry.remove(client_id);
+                if let Some(registered) = registry.remove(client_id) {
+                    log_client_session("disconnected", client_id, registered.role, &registered.origin);
+                }
                 if registry.is_empty() {
                     return Ok(());
                 }
             }
             RuntimeEvent::ClientReadError { client_id, message } => {
                 // Reset after Disconnect is expected when the client_label closes with unread updates.
-                if registry.remove(client_id).is_some() {
+                if let Some(registered) = registry.remove(client_id) {
+                    log_client_session("disconnected", client_id, registered.role, &registered.origin);
                     return Err(LkError::other(format!("Client {client_id} read failed: {message}")));
                 }
             }
@@ -520,15 +538,22 @@ fn run_registry_event_loop(
                 else {
                     continue;
                 };
-                let keep = handle_one_client_message(runtime, &mut registered, registry, client_id, message)?;
-                if keep {
-                    registry.reinsert(client_id, registered);
-                }
-                else {
-                    // Socket shutdown from Drop triggers ClientDisconnected; session already gone.
-                    registry.clear_ownership_for(client_id);
-                    if registry.is_empty() {
-                        return Ok(());
+                match handle_one_client_message(runtime, &mut registered, registry, client_id, message) {
+                    Ok(true) => {
+                        registry.reinsert(client_id, registered);
+                    }
+                    Ok(false) => {
+                        // Socket shutdown from Drop triggers ClientDisconnected; session already gone.
+                        log_client_session("disconnected", client_id, registered.role, &registered.origin);
+                        registry.clear_ownership_for(client_id);
+                        if registry.is_empty() {
+                            return Ok(());
+                        }
+                    }
+                    Err(error) => {
+                        log_client_session("disconnected", client_id, registered.role, &registered.origin);
+                        registry.clear_ownership_for(client_id);
+                        return Err(error);
                     }
                 }
             }
@@ -1457,12 +1482,14 @@ impl CoreServer {
                     self.active_sessions.lock().unwrap().streams.remove(&client_id);
                     // Only release when the session was still registered (Disconnect path already released).
                     if let Some(registered) = registry.remove(client_id) {
+                        log_client_session("disconnected", client_id, registered.role, &registered.origin);
                         client_slots.release(registered.role);
                     }
                 }
                 RuntimeEvent::ClientReadError { client_id, message } => {
                     self.active_sessions.lock().unwrap().streams.remove(&client_id);
                     if let Some(registered) = registry.remove(client_id) {
+                        log_client_session("disconnected", client_id, registered.role, &registered.origin);
                         client_slots.release(registered.role);
                     }
                     log::error!("Client {client_id} read failed: {message}");
@@ -1478,12 +1505,14 @@ impl CoreServer {
                         }
                         Ok(false) => {
                             let role = registered.role;
+                            log_client_session("disconnected", client_id, role, &registered.origin);
                             self.active_sessions.lock().unwrap().streams.remove(&client_id);
                             registry.clear_ownership_for(client_id);
                             client_slots.release(role);
                         }
                         Err(error) => {
                             let role = registered.role;
+                            log_client_session("disconnected", client_id, role, &registered.origin);
                             self.active_sessions.lock().unwrap().streams.remove(&client_id);
                             registry.clear_ownership_for(client_id);
                             client_slots.release(role);
@@ -1497,6 +1526,11 @@ impl CoreServer {
             }
         }
 
+        for client_id in registry.client_ids() {
+            if let Some(registered) = registry.get(client_id) {
+                log_client_session("disconnected", client_id, registered.role, &registered.origin);
+            }
+        }
         log::info!("Core server stopped");
         Ok(())
     }

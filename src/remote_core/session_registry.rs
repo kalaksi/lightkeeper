@@ -78,6 +78,8 @@ pub struct RegisteredSession {
     pub role: SessionRole,
     /// Times of recent execute and refresh requests, used for MCP rate limiting.
     pub recent_actions: VecDeque<Instant>,
+    /// Kernel/SSH origin captured at admit, printed on connect and disconnect.
+    pub origin: String,
 }
 
 pub struct SessionRegistry {

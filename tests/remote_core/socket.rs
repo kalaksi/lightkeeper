@@ -10,6 +10,7 @@ use std::thread;
 use std::time::Duration;
 
 use lightkeeper::configuration::Configuration;
+use lightkeeper::file_handler;
 use lightkeeper::remote_core::protocol::{
     protocol_version, read_message, write_message, ClientMessage, RemoteErrorCode, ServerMessage,
     PROTOCOL_MAJOR, PROTOCOL_VERSION,
@@ -64,6 +65,38 @@ fn verify_peer_uid_accepts_same_uid() {
     let (server_stream, _) = listener.accept().unwrap();
     socket::verify_peer_uid(&server_stream).unwrap();
     drop(client.join().unwrap());
+}
+
+#[test]
+fn read_peer_identity_reports_local_unix_peer() {
+    let dir = crate::unique_target_dir("core-sock-peer-identity");
+    let socket_path = dir.join("core.sock");
+    socket::prepare_socket_path(&socket_path).unwrap();
+    let listener = socket::bind_listener(&socket_path, socket::SOCKET_FILE_MODE).unwrap();
+
+    let connect_path = socket_path.clone();
+    let client = thread::spawn(move || UnixStream::connect(&connect_path).unwrap());
+
+    let (server_stream, _) = listener.accept().unwrap();
+    let identity = socket::read_peer_identity(&server_stream);
+    drop(client.join().unwrap());
+
+    #[cfg(target_os = "linux")]
+    {
+        assert_eq!(identity.uid, Some(file_handler::effective_uid().unwrap()));
+        assert!(identity.pid.is_some_and(|pid| pid > 0));
+        assert!(identity.peer.as_ref().is_some_and(|peer| !peer.is_empty()));
+        assert_eq!(identity.ssh_client, None);
+        let suffix = identity.log_suffix();
+        assert!(suffix.contains("uid="));
+        assert!(suffix.contains("pid="));
+        assert!(suffix.contains("peer="));
+        assert!(!suffix.contains("ssh_client="));
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        assert_eq!(identity, socket::PeerIdentity::default());
+    }
 }
 
 #[test]
